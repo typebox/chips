@@ -55,13 +55,17 @@ You sign with `ssh-keygen`. chips only checks.
 - **Needs:** day 1.
 
 ### Day 4. Read a requirement
-You learn what chips asks of a document: an id, a title, and a sentence that can be true or false.
-- **Requirement:** a document without exactly one id is refused, and the message names the file.
+You learn what chips asks of a document: an id, a title, and a statement that can be true or false.
+- **Requirement:** a document without exactly one id is refused, and the message names the file and
+  the line.
 - **Cases:** a good document; no id; two ids; a header that does not end; text after the header that
   looks like a header.
-- **Judge:** the cases, with answers written by a person.
-- **Proof:** no document, however broken, makes the reader crash.
-- **Needs:** day 0.
+- **Judge:** PyYAML, which must find the same id and title. For the refusals, the cases, with
+  answers written by a person or a model that is not the builder.
+- **Proof:** no line of up to 32 bytes, however broken, makes the two steps of the reader crash, and
+  no wrong id passes.
+- **New words:** header, id.
+- **Needs:** day 1.
 
 ### Day 5. An item of evidence
 You learn that a verdict means nothing without its source.
