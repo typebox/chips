@@ -19,8 +19,11 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
+| [lens](lens.md) | 2 | An explanation of one document for one reader. It never changes the document. |
 | [line end](line-end.md) | 1 | The character or characters that end a line of text: `\n`, `\r`, or the two together. |
 | [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
+| [proof tool](proof-tool.md) | 2 | A program that looks for an input that makes a statement false. When there is none up to the set size, the statement has a proof. |
+| [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
 | [requirement](requirement.md) | 0 | A document with one statement about chips that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
