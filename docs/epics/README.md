@@ -18,4 +18,5 @@ document can move to another epic and keep its id.
 | [The Fingerprint of a File](file-fingerprint/README.md) | 1 | One file gets one short text that changes when the file changes. All that chips says later stands on this. |
 | [One Fingerprint for Many Files](file-list/README.md) | 2 | A set of files, such as a release, gets one fingerprint. It depends on each name and on each byte. |
 | [The Signature](signature/README.md) | 3 | A signature ties a person to exact bytes. chips checks a signature, and says which person made it. |
+| [The Requirement](requirement/README.md) | 4 | A requirement has one id, one title and a statement. chips reads them, and refuses a document that is not clear. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

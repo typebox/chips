@@ -18,6 +18,8 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
+| [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
+| [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |
 | [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
 | [key](key.md) | 3 | Two numbers that belong to one person. The person signs with the private key and keeps it secret. Each other person checks with the public key. |
 | [lens](lens.md) | 2 | An explanation of one document for one reader. It never changes the document. |
