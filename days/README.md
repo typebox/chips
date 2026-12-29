@@ -8,6 +8,7 @@ A case tests a build from outside, so a build in any language can pass it.
 | File of a case | Meaning |
 |---|---|
 | `args` | The command line, one argument on each line. Empty for no argument. |
+| `line-end` | Optional. A mark, such as `<LF>`. chips gets a `\n` in each place where `args` has this mark. |
 | `exit` | The expected exit code. |
 | `stdout` | Optional. The exact standard output. |
 | `stdout-has`, `stderr-has` | Optional. Each line must be somewhere in that output. |

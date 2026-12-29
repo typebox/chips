@@ -39,8 +39,14 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
     if case.join("files").is_dir() {
         copy(&case.join("files"), work);
     }
+    // An argument with a line end in it cannot be on one line of `args`, so a mark stands for it.
+    let mark = read("line-end").map(|m| m.trim_end().to_string());
+    let args = args.lines().map(|arg| match &mark {
+        Some(mark) => arg.replace(mark, "\n"),
+        None => arg.to_string(),
+    });
     let result = Command::new(bin)
-        .args(args.lines())
+        .args(args)
         .current_dir(work)
         .output()
         .unwrap_or_else(|e| panic!("{}: {e}", bin.display()));
