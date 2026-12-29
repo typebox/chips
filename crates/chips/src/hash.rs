@@ -46,10 +46,16 @@ impl Plugin for Hash {
 
 /// The SHA-256 of the file at `path`. Only a regular file, or a link to one, has one.
 pub fn fingerprint_of(path: &Path) -> io::Result<String> {
+    open_regular(path).and_then(sha256_hex)
+}
+
+/// Opens the file at `path`, when it is a regular file or a link to one. Any other file is refused
+/// before it is opened.
+pub fn open_regular(path: &Path) -> io::Result<File> {
     // The check comes before the open, because opening a pipe or a device can wait for data that
     // never comes.
     match fs::metadata(path) {
-        Ok(meta) if meta.is_file() => File::open(path).and_then(sha256_hex),
+        Ok(meta) if meta.is_file() => File::open(path),
         Ok(_) => Err(io::Error::other("not a regular file")),
         Err(e) => Err(e),
     }

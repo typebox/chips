@@ -5,7 +5,16 @@
 //! starts no AI and knows no plugin.
 //!
 //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
+//! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts.
 //! `docs/plan.md` has the order.
+
+mod base64;
+mod signature;
+mod signers;
+mod ssh;
+
+pub use signature::{Signature, check_signature, parse_signature};
+pub use signers::{Signer, parse_signers};
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
@@ -57,8 +66,16 @@ pub fn list_line(fingerprint: &[u8], name: &[u8], line: &mut [u8]) -> Option<usi
 /// # Errors
 ///
 /// The first read error of `reader`. Then there is no fingerprint.
-pub fn sha256_hex(mut reader: impl Read) -> io::Result<String> {
-    let mut hasher = Sha256::new();
+pub fn sha256_hex(reader: impl Read) -> io::Result<String> {
+    Ok(hash_of::<Sha256>(reader)?
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// The hash of everything that `reader` gives, read in parts, so that memory stays small.
+pub(crate) fn hash_of<D: Digest>(mut reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut hasher = D::new();
     let mut buf = [0; 64 * 1024];
     loop {
         match reader.read(&mut buf) {
@@ -68,11 +85,7 @@ pub fn sha256_hex(mut reader: impl Read) -> io::Result<String> {
             Err(e) => return Err(e),
         }
     }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    Ok(hasher.finalize().to_vec())
 }
 
 #[cfg(test)]
