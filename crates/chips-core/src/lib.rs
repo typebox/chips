@@ -5,14 +5,20 @@
 //! starts no AI and knows no plugin.
 //!
 //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
-//! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts.
+//! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
+//! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
+//! [`header_line`].
 //! `docs/plan.md` has the order.
 
 mod base64;
+mod requirement;
 mod signature;
 mod signers;
 mod ssh;
 
+pub use requirement::{
+    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, next_line, read_requirement,
+};
 pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};
 
