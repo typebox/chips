@@ -1,8 +1,8 @@
 //! The one hook through which a feature joins chips.
 //!
-//! A feature is a crate with a type that implements [`Plugin`]. A build of chips is a list of
-//! plugins, given to [`main`]. The list is fixed when chips is compiled: chips loads no code at
-//! run time.
+//! A feature is a type that implements [`Plugin`]. It has a crate of its own, or it is a module of
+//! the crate `chips` when it is a command of the core. A build of chips is a list of plugins, given
+//! to [`main`]. The list is fixed when chips is compiled: chips loads no code at run time.
 
 use std::ffi::OsString;
 use std::io::{self, Write};
