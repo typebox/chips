@@ -15,4 +15,5 @@ document can move to another epic and keep its id.
 | Epic | Day | What it is for |
 |---|---|---|
 | [The Command Line](command-line/README.md) | 0 | How chips talks to a person and to a script: the exit codes, the messages and the help. These requirements are true of each command. |
+| [The Fingerprint of a File](file-fingerprint/README.md) | 1 | One file gets one short text that changes when the file changes. All that chips says later stands on this. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

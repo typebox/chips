@@ -16,7 +16,10 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
+| [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
+| [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
+| [line end](line-end.md) | 1 | The character or characters that end a line of text: `\n`, `\r`, or the two together. |
 | [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
 | [requirement](requirement.md) | 0 | A document with one statement about chips that is true or false. |

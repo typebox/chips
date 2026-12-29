@@ -35,6 +35,7 @@ to 8 are modules, and each plugin from day 9 on is a crate.
 
 | Crate | Version | Since | Why |
 |---|---|---|---|
+| `sha2` | 0.11 | Day 1 | Our own SHA-256 code would be more to trust, not less |
 
 A crate can have optional parts, which Cargo calls features. The core turns the default features of
 each dependency off, and turns on only what it uses. Code that is not in the build is code that
