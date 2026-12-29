@@ -1,0 +1,18 @@
+# The specification
+
+An epic is one subject of chips. It has its own folder:
+
+| In the folder | What it holds |
+|---|---|
+| `README.md` | What the epic is for |
+| `requirements/` | What must be true, one file for each requirement |
+| `decisions/` | What we chose, and the reason |
+| `lenses/` | Each document explained to three readers: why, engineer and business analyst |
+
+A folder that would be empty is not there. The id of a document does not name its epic, so a
+document can move to another epic and keep its id.
+
+| Epic | Day | What it is for |
+|---|---|---|
+| [The Command Line](command-line/README.md) | 0 | How chips talks to a person and to a script: the exit codes, the messages and the help. These requirements are true of each command. |
+| [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |
