@@ -1,0 +1,435 @@
+From 171ac1639e7badb019e3d7fee2355c6ba093fabe Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 10:07:14 +1100
+Subject: [PATCH 1/2] Day 4, try 1: fails
+
+I wrote next_line and header_line in chips-core, and read_requirement that reads the header
+line by line and refuses with the line number. I added the command `chips read` as a plugin.
+Clippy passes and all tests pass, including the day 4 cases.
+
+`cargo fmt --check` fails. Two long lines in crates/chips-core/src/requirement.rs do not match
+rustfmt. The error is the line
+  Diff in crates/chips-core/src/requirement.rs:107
+(the Some(HeaderLine::Id(_)) arm is one line too long, and the matches! list in is_title is
+wrapped in another way).
+
+Next: run cargo fmt on crates/ and check the three commands again.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs         |   8 +-
+ crates/chips-core/src/requirement.rs | 223 +++++++++++++++++++++++++++
+ crates/chips/src/main.rs             |   8 +-
+ crates/chips/src/read.rs             |  60 +++++++
+ 4 files changed, 297 insertions(+), 2 deletions(-)
+ create mode 100644 crates/chips-core/src/requirement.rs
+ create mode 100644 crates/chips/src/read.rs
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index d8655e0..acd0402 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -5,14 +5,20 @@
+ //! starts no AI and knows no plugin.
+ //!
+ //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
+-//! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts.
++//! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
++//! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
++//! [`header_line`].
+ //! `docs/plan.md` has the order.
+ 
+ mod base64;
++mod requirement;
+ mod signature;
+ mod signers;
+ mod ssh;
+ 
++pub use requirement::{
++    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, next_line, read_requirement,
++};
+ pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
+ pub use signers::{Signer, parse_signers};
+ 
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+new file mode 100644
+index 0000000..8213dd9
+--- /dev/null
++++ b/crates/chips-core/src/requirement.rs
+@@ -0,0 +1,223 @@
++//! Reads the header of a requirement: its id and its title. The header is a small part of YAML, as
++//! `DD-header-is-a-small-part-of-yaml` says, so chips reads each of its lines by hand.
++
++/// The largest requirement that chips reads, in bytes. A larger file is refused.
++pub const MAX_LEN: usize = 1 << 20;
++
++/// The id and the title of a requirement, as the bytes of the file.
++#[derive(Debug, PartialEq, Eq)]
++pub struct Requirement<'a> {
++    /// The id, such as `RQ-one-door`.
++    pub id: &'a [u8],
++    /// The title, as it is written in the header.
++    pub title: &'a [u8],
++}
++
++/// Why chips refuses a document. Nothing is printed for it on standard output.
++#[derive(Debug, PartialEq, Eq)]
++pub enum Refusal {
++    /// A line is wrong. `line` is its number, and the first line has the number 1.
++    Line {
++        /// The number of the wrong line, from 1.
++        line: usize,
++        /// What is wrong with the line, in words.
++        reason: &'static str,
++    },
++    /// Something is missing, or the document is not chips's kind of file. No line is to blame.
++    Document(&'static str),
++}
++
++/// What a line of the header says.
++#[derive(Debug, PartialEq, Eq)]
++pub enum HeaderLine<'a> {
++    /// The id, without `id: `.
++    Id(&'a [u8]),
++    /// The title, without `title: `.
++    Title(&'a [u8]),
++}
++
++/// The first line of `text` without its line end, and the text after that line end.
++///
++/// A line ends with `\n` or with `\r\n`, and the last line can have no line end. A `\r` in another
++/// place is a part of the line. It returns `None` only for an empty text.
++pub fn next_line(text: &[u8]) -> Option<(&[u8], &[u8])> {
++    if text.is_empty() {
++        return None;
++    }
++    let mut i = 0;
++    while i < text.len() {
++        if text[i] == b'\n' {
++            // A `\r` before the `\n` is a part of the line end, and not of the line.
++            let end = if i > 0 && text[i - 1] == b'\r' {
++                i - 1
++            } else {
++                i
++            };
++            return Some((&text[..end], &text[i + 1..]));
++        }
++        i += 1;
++    }
++    Some((text, &text[text.len()..]))
++}
++
++/// Reads one line of the header, without its line end. It returns `None` when the line is not
++/// `id: ` with a good id, or `title: ` with a good title.
++pub fn header_line(line: &[u8]) -> Option<HeaderLine<'_>> {
++    if let Some(id) = after_prefix(line, b"id: ") {
++        return is_id(id).then_some(HeaderLine::Id(id));
++    }
++    let title = after_prefix(line, b"title: ")?;
++    is_title(title).then_some(HeaderLine::Title(title))
++}
++
++/// Reads the id and the title of the requirement in `text`, and nothing else of it.
++///
++/// The header is the first line `---`, then one line `id: ` and one line `title: ` in any order,
++/// then a line `---`. The text after the header must hold a character that is not a space, a tab
++/// or a line end. Only the first header counts.
++///
++/// # Errors
++///
++/// A [`Refusal`] with the number of the first wrong line, or with no line when something is
++/// missing. A file that is larger than [`MAX_LEN`], or that is not UTF-8, has no line.
++pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
++    if text.len() > MAX_LEN {
++        return Err(Refusal::Document("the file is larger than 1 MiB"));
++    }
++    if std::str::from_utf8(text).is_err() {
++        return Err(Refusal::Document("the file is not UTF-8"));
++    }
++    let Some((first, mut rest)) = next_line(text) else {
++        return Err(line_refusal(1, "the first line is not ---"));
++    };
++    if first != b"---" {
++        return Err(line_refusal(1, "the first line is not ---"));
++    }
++    let (mut id, mut title) = (None, None);
++    let mut number = 1;
++    loop {
++        number += 1;
++        let Some((line, next)) = next_line(rest) else {
++            return Err(Refusal::Document("the header does not end with ---"));
++        };
++        rest = next;
++        if line == b"---" {
++            break;
++        }
++        match header_line(line) {
++            Some(HeaderLine::Id(value)) if id.is_none() => id = Some(value),
++            Some(HeaderLine::Title(value)) if title.is_none() => title = Some(value),
++            Some(HeaderLine::Id(_)) => return Err(line_refusal(number, "the header has a second id")),
++            Some(HeaderLine::Title(_)) => {
++                return Err(line_refusal(number, "the header has a second title"));
++            }
++            None => {
++                return Err(line_refusal(
++                    number,
++                    "the line is not an id or a title of the header",
++                ));
++            }
++        }
++    }
++    let Some(id) = id else {
++        return Err(Refusal::Document("the header has no id"));
++    };
++    let Some(title) = title else {
++        return Err(Refusal::Document("the header has no title"));
++    };
++    if !rest
++        .iter()
++        .any(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
++    {
++        return Err(Refusal::Document("the text after the header is empty"));
++    }
++    Ok(Requirement { id, title })
++}
++
++fn line_refusal(line: usize, reason: &'static str) -> Refusal {
++    Refusal::Line { line, reason }
++}
++
++/// The bytes of `line` after `prefix`, when `line` starts with `prefix`.
++fn after_prefix<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
++    let mut i = 0;
++    while i < prefix.len() {
++        if i >= line.len() || line[i] != prefix[i] {
++            return None;
++        }
++        i += 1;
++    }
++    Some(&line[prefix.len()..])
++}
++
++/// Whether `id` is `RQ-` and one or more words, with one `-` between the words. A word has only
++/// the bytes `a` to `z` and `0` to `9`.
++fn is_id(id: &[u8]) -> bool {
++    if id.len() < 4 || id[0] != b'R' || id[1] != b'Q' || id[2] != b'-' {
++        return false;
++    }
++    // True when the next byte must start a word.
++    let mut need_word = true;
++    let mut i = 3;
++    while i < id.len() {
++        match id[i] {
++            b'-' if !need_word => need_word = true,
++            b'a'..=b'z' | b'0'..=b'9' => need_word = false,
++            _ => return false,
++        }
++        i += 1;
++    }
++    !need_word
++}
++
++/// Whether `title` is not empty, and YAML reads it as the same text. It refuses the forms that
++/// `RQ-yaml-reads-the-same-header` lists.
++fn is_title(title: &[u8]) -> bool {
++    if title.is_empty() {
++        return false;
++    }
++    let first = title[0];
++    let last = title[title.len() - 1];
++    if matches!(
++        first,
++        b' ' | b'-' | b'?' | b':' | b',' | b'[' | b']' | b'{' | b'}' | b'#' | b'&' | b'*' | b'!'
++            | b'|' | b'>' | b'\'' | b'"' | b'%' | b'@' | b'`'
++    ) {
++        return false;
++    }
++    if last == b' ' || last == b':' {
++        return false;
++    }
++    let mut i = 0;
++    while i < title.len() {
++        if title[i] == b':' && i + 1 < title.len() && title[i + 1] == b' ' {
++            return false;
++        }
++        if title[i] == b'#' && i > 0 && title[i - 1] == b' ' {
++            return false;
++        }
++        if is_forbidden_at(title, i) {
++            return false;
++        }
++        i += 1;
++    }
++    true
++}
++
++/// Whether the byte at `i` starts a control character, or a character that a title cannot hold.
++/// A character of two or three bytes is seen at its first byte, with the bytes after it.
++fn is_forbidden_at(s: &[u8], i: usize) -> bool {
++    let b = s[i];
++    let next = if i + 1 < s.len() { s[i + 1] } else { 0 };
++    let after = if i + 2 < s.len() { s[i + 2] } else { 0 };
++    b < 0x20
++        || b == 0x7F
++        // U+0080 to U+009F, the C1 controls
++        || (b == 0xC2 && matches!(next, 0x80..=0x9F))
++        // U+2028 and U+2029
++        || (b == 0xE2 && next == 0x80 && (after == 0xA8 || after == 0xA9))
++        // U+FEFF
++        || (b == 0xEF && next == 0xBB && after == 0xBF)
++        // U+FFFE and U+FFFF
++        || (b == 0xEF && next == 0xBF && (after == 0xBE || after == 0xBF))
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 95372eb..ea2952b 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -2,12 +2,18 @@
+ 
+ mod hash;
+ mod hash_list;
++mod read;
+ mod verify;
+ 
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 3] = [&hash::Hash, &hash_list::HashList, &verify::Verify];
++    let plugins: [&dyn Plugin; 4] = [
++        &hash::Hash,
++        &hash_list::HashList,
++        &verify::Verify,
++        &read::ReadRequirement,
++    ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/read.rs b/crates/chips/src/read.rs
+new file mode 100644
+index 0000000..89d4819
+--- /dev/null
++++ b/crates/chips/src/read.rs
+@@ -0,0 +1,60 @@
++//! The command `chips read <file>`: prints the id and the title of a requirement.
++
++use crate::hash::open_regular;
++use chips_core::{MAX_LEN, Refusal, read_requirement};
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Read, Write};
++use std::path::Path;
++
++/// The plugin of `chips read`.
++pub struct ReadRequirement;
++
++impl Plugin for ReadRequirement {
++    fn name(&self) -> &'static str {
++        "read"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the id and the title of a requirement"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: chips read <file>\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [file] = args else {
++            writeln!(err, "chips: usage: chips read <file>")?;
++            return Ok(Exit::Usage);
++        };
++        let path = Path::new(file);
++        // One byte more than the largest file is read, so that a larger file is seen as larger.
++        let mut text = Vec::new();
++        let read = open_regular(path)
++            .and_then(|opened| opened.take(MAX_LEN as u64 + 1).read_to_end(&mut text));
++        if let Err(e) = read {
++            writeln!(err, "{}: {e}", path.display())?;
++            return Ok(Exit::Error);
++        }
++        match read_requirement(&text) {
++            Ok(req) => {
++                out.write_all(req.id)?;
++                out.write_all(b"  ")?;
++                out.write_all(req.title)?;
++                out.write_all(b"\n")?;
++                Ok(Exit::Pass)
++            }
++            Err(Refusal::Line { line, reason }) => {
++                writeln!(err, "{}:{line}: {reason}", path.display())?;
++                Ok(Exit::Error)
++            }
++            Err(Refusal::Document(reason)) => {
++                writeln!(err, "{}: {reason}", path.display())?;
++                Ok(Exit::Error)
++            }
++        }
++    }
++}
+
+From 28d1e380501eac17029ee02831a53a21c9b78341 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 10:07:54 +1100
+Subject: [PATCH 2/2] Day 4, try 2: passes
+
+I ran cargo fmt on crates/chips-core/src/requirement.rs. It only wraps the long
+`Some(HeaderLine::Id(_))` arm in a block and splits the matches! list in is_title, as
+rustfmt asks. No logic changed.
+
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` all pass,
+including the day 4 cases. The requirements were checked one by one: the header rules, the line
+ends, the id form, the title rules, the text check, the UTF-8 and 1 MiB checks, the line numbers
+in the refusals, the usage error and `--help`.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/requirement.rs | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+index 8213dd9..1cb72fb 100644
+--- a/crates/chips-core/src/requirement.rs
++++ b/crates/chips-core/src/requirement.rs
+@@ -107,7 +107,9 @@ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
+         match header_line(line) {
+             Some(HeaderLine::Id(value)) if id.is_none() => id = Some(value),
+             Some(HeaderLine::Title(value)) if title.is_none() => title = Some(value),
+-            Some(HeaderLine::Id(_)) => return Err(line_refusal(number, "the header has a second id")),
++            Some(HeaderLine::Id(_)) => {
++                return Err(line_refusal(number, "the header has a second id"));
++            }
+             Some(HeaderLine::Title(_)) => {
+                 return Err(line_refusal(number, "the header has a second title"));
+             }
+@@ -180,8 +182,25 @@ fn is_title(title: &[u8]) -> bool {
+     let last = title[title.len() - 1];
+     if matches!(
+         first,
+-        b' ' | b'-' | b'?' | b':' | b',' | b'[' | b']' | b'{' | b'}' | b'#' | b'&' | b'*' | b'!'
+-            | b'|' | b'>' | b'\'' | b'"' | b'%' | b'@' | b'`'
++        b' ' | b'-'
++            | b'?'
++            | b':'
++            | b','
++            | b'['
++            | b']'
++            | b'{'
++            | b'}'
++            | b'#'
++            | b'&'
++            | b'*'
++            | b'!'
++            | b'|'
++            | b'>'
++            | b'\''
++            | b'"'
++            | b'%'
++            | b'@'
++            | b'`'
+     ) {
+         return false;
+     }

@@ -9,8 +9,8 @@ to the exact bytes, and tells you when something changed after.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 3. The tool can take the fingerprint of a file and of a list of files, and it can
-check a signature. It can do nothing more. Do not use it for real work.
+**State:** day 4. The tool can take the fingerprint of a file and of a list of files, it can check a
+signature, and it can read one requirement. It can do nothing more. Do not use it for real work.
 
 ## One day at a time
 
