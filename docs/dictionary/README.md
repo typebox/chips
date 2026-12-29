@@ -19,12 +19,16 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
+| [key](key.md) | 3 | Two numbers that belong to one person. The person signs with the private key and keeps it secret. Each other person checks with the public key. |
 | [lens](lens.md) | 2 | An explanation of one document for one reader. It never changes the document. |
 | [line end](line-end.md) | 1 | The character or characters that end a line of text: `\n`, `\r`, or the two together. |
 | [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
 | [proof tool](proof-tool.md) | 2 | A program that looks for an input that makes a statement false. When there is none up to the set size, the statement has a proof. |
 | [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |
+| [purpose](purpose.md) | 3 | The word that says what a signature is for, such as `release`. It is a part of the signed bytes. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
 | [requirement](requirement.md) | 0 | A document with one statement about chips that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
+| [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
+| [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
