@@ -1,0 +1,306 @@
+From 6c7433006d3d4612341ae6928adef16477819fad Mon Sep 17 00:00:00 2001
+From: chips-fable <fable@example.invalid>
+Date: Wed, 30 Dec 2026 07:04:11 +1100
+Subject: [PATCH 1/2] Day 1, try 1: fails
+
+What I did: chips-core gets the function sha256, which reads an input in
+parts of 64 KiB and gives the SHA-256 as 64 hex characters. It uses the
+crate sha2 0.11, as docs/architecture.md says. The crate chips gets the
+module hash.rs with the plugin Hash for `chips hash <file>`: it opens the
+file, calls the core, prints the answer, and puts the name of the file
+before an error. One unit test hashes a million `a`, more than one part,
+against the answer published with FIPS 180.
+
+What failed: `cargo fmt --check`. clippy and all tests, with each case of
+day 0 and day 1, passed. The exact line:
+
+    Diff in \\?\C:\projects\chips-trial-6\crates\chips-core\src\lib.rs:27:
+
+The line that turns the hash into hex is longer than rustfmt allows.
+
+Next: run `cargo fmt` and change nothing else.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ Cargo.lock                   | 86 ++++++++++++++++++++++++++++++++++++
+ crates/chips-core/Cargo.toml |  3 ++
+ crates/chips-core/src/lib.rs | 42 +++++++++++++++++-
+ crates/chips/Cargo.toml      |  1 +
+ crates/chips/src/hash.rs     | 33 ++++++++++++++
+ crates/chips/src/main.rs     |  4 +-
+ 6 files changed, 167 insertions(+), 2 deletions(-)
+ create mode 100644 crates/chips/src/hash.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index ee7a184..45af649 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,17 +2,103 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "block-buffer"
++version = "0.12.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
++dependencies = [
++ "hybrid-array",
++]
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
+ [[package]]
+ name = "chips"
+ version = "0.0.0"
+ dependencies = [
++ "chips-core",
+  "chips-plugin",
+ ]
+ 
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
++dependencies = [
++ "sha2",
++]
+ 
+ [[package]]
+ name = "chips-plugin"
+ version = "0.0.0"
++
++[[package]]
++name = "const-oid"
++version = "0.10.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
++
++[[package]]
++name = "cpufeatures"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
++dependencies = [
++ "libc",
++]
++
++[[package]]
++name = "crypto-common"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
++dependencies = [
++ "hybrid-array",
++]
++
++[[package]]
++name = "digest"
++version = "0.11.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
++dependencies = [
++ "block-buffer",
++ "const-oid",
++ "crypto-common",
++]
++
++[[package]]
++name = "hybrid-array"
++version = "0.4.16"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
++dependencies = [
++ "typenum",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
++
++[[package]]
++name = "sha2"
++version = "0.11.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
++dependencies = [
++ "cfg-if",
++ "cpufeatures",
++ "digest",
++]
++
++[[package]]
++name = "typenum"
++version = "1.20.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+diff --git a/crates/chips-core/Cargo.toml b/crates/chips-core/Cargo.toml
+index 3588c49..9272cb0 100644
+--- a/crates/chips-core/Cargo.toml
++++ b/crates/chips-core/Cargo.toml
+@@ -7,3 +7,6 @@ publish.workspace = true
+ 
+ [lints]
+ workspace = true
++
++[dependencies]
++sha2 = "0.11"
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 07facaa..088bdd3 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -4,4 +4,44 @@
+ //! build. It is small enough to read each line once. It prints nothing, reads no command line,
+ //! starts no AI and knows no plugin.
+ //!
+-//! It is empty today. Day 1 adds the first function. `docs/plan.md` has the order.
++//! Today it holds one function, [`sha256`]. `docs/plan.md` has the order of the rest.
++
++use sha2::{Digest, Sha256};
++use std::io::{self, Read};
++
++/// The SHA-256 of each byte that `input` gives, as 64 characters, `0` to `9` and `a` to `f`.
++///
++/// The bytes are read in small parts, so the memory in use does not grow with the input.
++///
++/// # Errors
++///
++/// The error of a failed read. Then there is no fingerprint.
++pub fn sha256(mut input: impl Read) -> io::Result<String> {
++    let mut hasher = Sha256::new();
++    let mut part = [0; 64 * 1024];
++    loop {
++        match input.read(&mut part) {
++            Ok(0) => break,
++            Ok(n) => hasher.update(&part[..n]),
++            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
++            Err(e) => return Err(e),
++        }
++    }
++    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// The cases hold only small files. This input needs more than one part, and its answer was
++    /// published with the standard (FIPS 180).
++    #[test]
++    fn an_input_larger_than_one_part_gives_the_published_answer() {
++        let input = io::repeat(b'a').take(1_000_000);
++        assert_eq!(
++            sha256(input).unwrap(),
++            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
++        );
++    }
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 6ae7cce..ac77815 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -9,4 +9,5 @@ publish.workspace = true
+ workspace = true
+ 
+ [dependencies]
++chips-core = { path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips/src/hash.rs b/crates/chips/src/hash.rs
+new file mode 100644
+index 0000000..92a717b
+--- /dev/null
++++ b/crates/chips/src/hash.rs
+@@ -0,0 +1,33 @@
++//! The command `chips hash`: the fingerprint of one file.
++
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::fs::File;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The plugin of `chips hash <file>`. It prints the SHA-256 of the exact bytes of the file.
++pub struct Hash;
++
++impl Plugin for Hash {
++    fn name(&self) -> &'static str {
++        "hash"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the SHA-256 of the exact bytes of a file"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        let [file] = args else {
++            writeln!(err, "Usage: chips hash <file>")?;
++            return Ok(Exit::Usage);
++        };
++        // The error of the system does not name the file, so the name is put before it.
++        let hash = File::open(file)
++            .and_then(chips_core::sha256)
++            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", Path::new(file).display())))?;
++        writeln!(out, "{hash}")?;
++        Ok(Exit::Pass)
++    }
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 19edc2d..c9db03e 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -1,9 +1,11 @@
+ //! The default build of chips. The list below is all that is in it.
+ 
++mod hash;
++
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 0] = [];
++    let plugins: [&dyn Plugin; 1] = [&hash::Hash];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+
+From 7ded0e0e037d535d65478f11251d0d23532d76c1 Mon Sep 17 00:00:00 2001
+From: chips-fable <fable@example.invalid>
+Date: Wed, 30 Dec 2026 07:04:23 +1100
+Subject: [PATCH 2/2] Day 1, try 2: passes
+
+What I did: ran `cargo fmt`. It broke the one long line of sha256 in
+chips-core over five lines. Nothing else changed.
+
+What failed: nothing. `cargo fmt --check`, `cargo clippy --all-targets --
+-D warnings` and `cargo test` all pass, with each case of day 0 and day 1.
+By hand, `chips hash Cargo.toml` gives the same answer as `sha256sum`.
+
+Next: nothing. The memory for a file of 1 GiB is not measured here: the
+judge does that. The code reads the file in parts of 64 KiB.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 088bdd3..581bb5c 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -27,7 +27,11 @@ pub fn sha256(mut input: impl Read) -> io::Result<String> {
+             Err(e) => return Err(e),
+         }
+     }
+-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
++    Ok(hasher
++        .finalize()
++        .iter()
++        .map(|b| format!("{b:02x}"))
++        .collect())
+ }
+ 
+ #[cfg(test)]

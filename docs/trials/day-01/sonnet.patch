@@ -1,0 +1,313 @@
+From 599c4e7a0cd6429db6ab1697602dfa7e9bd7825c Mon Sep 17 00:00:00 2001
+From: chips-sonnet <sonnet@example.invalid>
+Date: Wed, 30 Dec 2026 06:49:15 +1100
+Subject: [PATCH 1/2] Day 1, try 1: fails
+
+Added `chips hash <file>`: chips-core reads a file in parts of 64 KiB and
+hashes it with sha2 0.11; the module `hash` of the crate chips joins it
+through the plugin hook. Added one unit test for an input of many parts,
+and corrected two comments that were no longer true.
+
+`cargo clippy --all-targets -- -D warnings` and `cargo test` passed.
+`cargo fmt --check` failed, because one line in chips-core is not in the
+standard form. The error line:
+
+    Diff in \\?\C:\projects\chips-trial-3\crates\chips-core\src\lib.rs:27:
+
+Next: run `cargo fmt` and change nothing else.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ Cargo.lock                     | 86 ++++++++++++++++++++++++++++++++++
+ crates/chips-core/Cargo.toml   |  3 ++
+ crates/chips-core/src/lib.rs   | 42 ++++++++++++++++-
+ crates/chips-plugin/src/lib.rs |  6 +--
+ crates/chips/Cargo.toml        |  1 +
+ crates/chips/src/hash.rs       | 33 +++++++++++++
+ crates/chips/src/main.rs       |  4 +-
+ 7 files changed, 170 insertions(+), 5 deletions(-)
+ create mode 100644 crates/chips/src/hash.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index ee7a184..45af649 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,17 +2,103 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "block-buffer"
++version = "0.12.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
++dependencies = [
++ "hybrid-array",
++]
++
++[[package]]
++name = "cfg-if"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
++
+ [[package]]
+ name = "chips"
+ version = "0.0.0"
+ dependencies = [
++ "chips-core",
+  "chips-plugin",
+ ]
+ 
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
++dependencies = [
++ "sha2",
++]
+ 
+ [[package]]
+ name = "chips-plugin"
+ version = "0.0.0"
++
++[[package]]
++name = "const-oid"
++version = "0.10.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
++
++[[package]]
++name = "cpufeatures"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
++dependencies = [
++ "libc",
++]
++
++[[package]]
++name = "crypto-common"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
++dependencies = [
++ "hybrid-array",
++]
++
++[[package]]
++name = "digest"
++version = "0.11.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
++dependencies = [
++ "block-buffer",
++ "const-oid",
++ "crypto-common",
++]
++
++[[package]]
++name = "hybrid-array"
++version = "0.4.16"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bddab54b28b8a2c2c8b5c976a5a325b3f166910cf5b0f64f0a415e9317072a89"
++dependencies = [
++ "typenum",
++]
++
++[[package]]
++name = "libc"
++version = "0.2.192"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
++
++[[package]]
++name = "sha2"
++version = "0.11.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
++dependencies = [
++ "cfg-if",
++ "cpufeatures",
++ "digest",
++]
++
++[[package]]
++name = "typenum"
++version = "1.20.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+diff --git a/crates/chips-core/Cargo.toml b/crates/chips-core/Cargo.toml
+index 3588c49..9272cb0 100644
+--- a/crates/chips-core/Cargo.toml
++++ b/crates/chips-core/Cargo.toml
+@@ -7,3 +7,6 @@ publish.workspace = true
+ 
+ [lints]
+ workspace = true
++
++[dependencies]
++sha2 = "0.11"
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 07facaa..6984457 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -4,4 +4,44 @@
+ //! build. It is small enough to read each line once. It prints nothing, reads no command line,
+ //! starts no AI and knows no plugin.
+ //!
+-//! It is empty today. Day 1 adds the first function. `docs/plan.md` has the order.
++//! Today it can hash. `docs/plan.md` has the order of what comes next.
++
++use sha2::{Digest, Sha256};
++use std::io::{self, ErrorKind, Read};
++
++/// The SHA-256 of all the bytes of `input`, as 64 characters from `0` to `9` and `a` to `f`.
++///
++/// It reads the input in small parts, so the size of the input does not add to the memory used.
++///
++/// # Errors
++///
++/// A read that fails. There is no fingerprint of a part of the input.
++pub fn hash(mut input: impl Read) -> io::Result<String> {
++    let mut hasher = Sha256::new();
++    let mut part = [0; 64 * 1024];
++    loop {
++        match input.read(&mut part) {
++            Ok(0) => break,
++            Ok(n) => hasher.update(&part[..n]),
++            Err(e) if e.kind() == ErrorKind::Interrupted => {}
++            Err(e) => return Err(e),
++        }
++    }
++    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// The cases hold only small files. This input is read in more than one part, and its answer
++    /// (one million times `a`) was published with the standard.
++    #[test]
++    fn an_input_of_many_parts_gives_the_published_answer() {
++        let input = io::repeat(b'a').take(1_000_000);
++        assert_eq!(
++            hash(input).unwrap(),
++            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
++        );
++    }
++}
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index fd0282e..90ffbc7 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -1,8 +1,8 @@
+ //! The one hook through which a feature joins chips.
+ //!
+-//! A feature is a crate with a type that implements [`Plugin`]. A build of chips is a list of
+-//! plugins, given to [`main`]. The list is fixed when chips is compiled: chips loads no code at
+-//! run time.
++//! A feature is a type that implements [`Plugin`], in a crate of its own or, for a command of the
++//! core, in a module of the crate `chips`. A build of chips is a list of plugins, given to
++//! [`main`]. The list is fixed when chips is compiled: chips loads no code at run time.
+ 
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 6ae7cce..ac77815 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -9,4 +9,5 @@ publish.workspace = true
+ workspace = true
+ 
+ [dependencies]
++chips-core = { path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips/src/hash.rs b/crates/chips/src/hash.rs
+new file mode 100644
+index 0000000..03c3823
+--- /dev/null
++++ b/crates/chips/src/hash.rs
+@@ -0,0 +1,33 @@
++//! The command `chips hash <file>`.
++
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::fs::File;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// Prints the fingerprint of one file.
++pub struct Hash;
++
++impl Plugin for Hash {
++    fn name(&self) -> &'static str {
++        "hash"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the SHA-256 of a file"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        let [file] = args else {
++            writeln!(err, "chips: usage: chips hash <file>")?;
++            return Ok(Exit::Usage);
++        };
++        let file = Path::new(file);
++        let fingerprint = File::open(file)
++            .and_then(chips_core::hash)
++            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
++        writeln!(out, "{fingerprint}")?;
++        Ok(Exit::Pass)
++    }
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 19edc2d..c9db03e 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -1,9 +1,11 @@
+ //! The default build of chips. The list below is all that is in it.
+ 
++mod hash;
++
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 0] = [];
++    let plugins: [&dyn Plugin; 1] = [&hash::Hash];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+
+From e4c50ec327939406638cd6d694c85cb350a71a6c Mon Sep 17 00:00:00 2001
+From: chips-sonnet <sonnet@example.invalid>
+Date: Wed, 30 Dec 2026 06:49:24 +1100
+Subject: [PATCH 2/2] Day 1, try 2: passes
+
+Ran `cargo fmt`, which split one line in chips-core over several lines.
+Nothing else changed. `cargo fmt --check`, `cargo clippy --all-targets --
+-D warnings` and `cargo test` all pass, with all cases of days 0 and 1.
+
+Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 6984457..5b8a398 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -27,7 +27,11 @@ pub fn hash(mut input: impl Read) -> io::Result<String> {
+             Err(e) => return Err(e),
+         }
+     }
+-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
++    Ok(hasher
++        .finalize()
++        .iter()
++        .map(|b| format!("{b:02x}"))
++        .collect())
+ }
+ 
+ #[cfg(test)]
