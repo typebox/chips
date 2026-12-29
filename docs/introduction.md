@@ -1,0 +1,120 @@
+# An introduction to chips
+
+Read this page first. It says what chips is for, and how its documents work together. It needs no
+knowledge of the code.
+
+**Today, chips can take fingerprints and check signatures. The rest of this page is the goal**, and
+[the plan](plan.md) says on which day each part comes.
+
+## The question
+
+Your team ships a program. Somebody asks: "You promised that it refuses a wrong password. How do you
+know that it does, in this version?"
+
+Most teams have the parts of an answer, but the parts are not tied together. The promise is in one
+place, the test is in another place, and the result of the test is gone. Perhaps the promise changed
+after the test. Perhaps the test ran on another version.
+
+chips ties the parts together, and tells you when one of them changes.
+
+## The idea
+
+| Step | The question | What chips keeps |
+|---|---|---|
+| 1 | What did we promise? | A **requirement**: a small document that is true or false |
+| 2 | Who checked it, and what did they say? | **Evidence**: the tool, its version and its verdict |
+| 3 | For which program? | The **fingerprint** of the exact program: a short text that changes when one byte changes |
+| 4 | Who stands behind this? | A **receipt** with all of that, and the **signature** of a person on it |
+| 5 | Is it still true today? | One yes or no for a pipeline, the **gate** |
+
+A **verdict** is "pass" or "fail". A pipeline is the list of steps that a program goes through
+before you ship it.
+
+Change one byte of the requirement or of the program, and its fingerprint changes. Then the receipt
+does not agree any more, and the gate says no until somebody checks again.
+
+The person signs with their own tool, `ssh-keygen`. chips never signs, and it never sees a private
+key.
+
+Three things are always true:
+
+- **chips is never the judge.** A test runner or a proof tool gives the verdict. chips files it.
+- **"I do not know" is not "yes".** When chips cannot do the work, it says so, and not that all is
+  well.
+- **You can check chips.** Common tools that know nothing about chips, such as `sha256sum` and
+  `ssh-keygen`, must agree with each fingerprint and with each good signature.
+
+## The documents
+
+The promises are the center of chips, so they are documents that a person can read. There are four
+kinds, and each one has one job.
+
+| Kind | Its job | Example |
+|---|---|---|
+| **Requirement**, `RQ-` | Says one thing that must be true | "The lines of the list are in the order of the bytes of the names." |
+| **Decision**, `DD-` | Says what we chose, and the reason | We use the form of `sha256sum`, so that a person can check it |
+| **Lens** | Explains one document to one reader, and never changes it | For a business analyst: it does not matter who makes the list, or where |
+| **Term** | Gives one word one meaning | A fingerprint is the SHA-256 of some bytes, and we do not say "checksum" |
+
+They are in folders by subject. A subject is an **epic**:
+
+```text
+docs/
+  dictionary/               the terms, for all epics
+  epics/
+    file-list/              one epic
+      README.md             what the epic is for
+      requirements/         what must be true
+      decisions/            what we chose, and the reason
+      lenses/               each document, explained to three readers
+```
+
+## One requirement, from end to end
+
+This repository grows one **day** at a time. Each day has a puzzle, and **cases** that test the
+program: files go in, and an answer comes out.
+
+This is a full requirement of day 2. It has an id, a title, and a statement that is true or false:
+
+```text
+---
+id: RQ-list-order-is-bytes
+title: The List Is in the Order of the Bytes
+---
+The lines of the list are in the order of the bytes of the names in UTF-8. The order on the command
+line does not matter.
+```
+
+1. **The id is also the name of the file**, so each other document can point to it.
+2. **Its lenses** are in a file with the same name in the folder `lenses`. They say why, what an
+   engineer must watch, and what it means for a business analyst.
+3. **A case shows it.** The case `capital-first` has a file `proves` with this id in it. So you can
+   go from the promise to the test, and back.
+4. **A judge says if the case is right.** The expected answer comes from `sha256sum`, and not from
+   chips.
+5. **Later, a receipt ties them together:** the fingerprint of this file, the verdict, and the
+   fingerprint of the program.
+
+The lenses are not in the requirement, and there is a reason. A better explanation must not change
+the fingerprint of the promise.
+
+## Write your own
+
+- Give each requirement one subject. When you need "and also", think about two requirements.
+- Write what must be true, and not how the code does it.
+- Ask: "What would show that this is false?" When there is no answer, it is not a requirement yet.
+- Put the reason for a choice in a decision, and the explanation in a lens.
+- Look in [the dictionary](dictionary/README.md) before you use a new word.
+
+[CONTRIBUTING](../CONTRIBUTING.md) has all the rules for this repository.
+
+## What is there today
+
+Days 1 and 2 make fingerprints, and day 3 checks signatures. Evidence, receipts and the gate come
+later.
+
+The cases of all days run with one command, `cargo test`. chips cannot read its own documents yet,
+so people still check two things: that each requirement has a case, and that each document is up to
+date.
+
+You can solve each day yourself. Start with [day 0](../days/00-the-empty-tool/README.md).

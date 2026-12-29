@@ -1,5 +1,7 @@
 # Day 0: the empty tool
 
+New here? [The introduction](../../docs/introduction.md) says what chips is for, on one page.
+
 Before chips can say anything that you trust, it must be honest about what it cannot do.
 
 Make a program with the name `chips` that has no commands. When you give it a word that it does not
