@@ -1,0 +1,4 @@
+RQ-list-is-all-or-nothing
+RQ-only-regular-files
+RQ-unreadable-file-has-no-answer
+RQ-errors-keep-stdout-empty
