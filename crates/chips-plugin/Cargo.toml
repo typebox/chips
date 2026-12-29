@@ -1,0 +1,9 @@
+[package]
+name = "chips-plugin"
+description = "The one hook through which a feature joins chips"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
