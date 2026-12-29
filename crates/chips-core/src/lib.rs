@@ -4,10 +4,50 @@
 //! build. It is small enough to read each line once. It prints nothing, reads no command line,
 //! starts no AI and knows no plugin.
 //!
-//! Day 1 adds the hash, [`sha256_hex`]. `docs/plan.md` has the order.
+//! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
+//! `docs/plan.md` has the order.
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
+
+/// Writes one line of a list of files at the start of `line`, and returns its length in bytes.
+///
+/// The line is the `fingerprint`, two spaces, the `name` and a `\n`. The fingerprint is taken as it
+/// is. It returns `None` for a name that is empty or has a `\n`, a `\r` or a `\` in it, and also
+/// when `line` is shorter than the line. The caller gives a `line` of at least
+/// `fingerprint.len() + name.len() + 3` bytes.
+pub fn list_line(fingerprint: &[u8], name: &[u8], line: &mut [u8]) -> Option<usize> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        if matches!(name[i], b'\n' | b'\r' | b'\\') {
+            return None;
+        }
+        i += 1;
+    }
+    let len = fingerprint.len() + name.len() + 3;
+    let line = line.get_mut(..len)?;
+    let mut at = 0;
+    i = 0;
+    while i < fingerprint.len() {
+        line[at] = fingerprint[i];
+        at += 1;
+        i += 1;
+    }
+    line[at] = b' ';
+    line[at + 1] = b' ';
+    at += 2;
+    i = 0;
+    while i < name.len() {
+        line[at] = name[i];
+        at += 1;
+        i += 1;
+    }
+    line[at] = b'\n';
+    Some(len)
+}
 
 /// Reads every byte of `reader` and returns its SHA-256 fingerprint: 64 lowercase hex digits.
 ///
@@ -46,6 +86,14 @@ mod tests {
             sha256_hex(&million[..]).unwrap(),
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
+    }
+
+    #[test]
+    fn a_line_is_fingerprint_two_spaces_name_and_line_end() {
+        let mut line = [0; 12];
+        assert_eq!(list_line(b"ab", b"a b", &mut line), Some(8));
+        assert_eq!(&line[..8], b"ab  a b\n");
+        assert_eq!(list_line(b"ab", b"", &mut line), None);
     }
 
     #[test]

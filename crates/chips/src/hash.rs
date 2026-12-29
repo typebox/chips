@@ -31,14 +31,7 @@ impl Plugin for Hash {
             }
         };
         let path = Path::new(file);
-        // Only a regular file, or a link to one, has fixed bytes. The check comes before the open,
-        // because opening a pipe or a device can wait for data that never comes.
-        let result = match fs::metadata(path) {
-            Ok(meta) if meta.is_file() => File::open(path).and_then(sha256_hex),
-            Ok(_) => Err(io::Error::other("not a regular file")),
-            Err(e) => Err(e),
-        };
-        match result {
+        match fingerprint_of(path) {
             Ok(hash) => {
                 writeln!(out, "{hash}")?;
                 Ok(Exit::Pass)
@@ -48,6 +41,17 @@ impl Plugin for Hash {
                 Ok(Exit::Error)
             }
         }
+    }
+}
+
+/// The SHA-256 of the file at `path`. Only a regular file, or a link to one, has one.
+pub fn fingerprint_of(path: &Path) -> io::Result<String> {
+    // The check comes before the open, because opening a pipe or a device can wait for data that
+    // never comes.
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => File::open(path).and_then(sha256_hex),
+        Ok(_) => Err(io::Error::other("not a regular file")),
+        Err(e) => Err(e),
     }
 }
 
