@@ -9,4 +9,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
 chips-plugin = { path = "../chips-plugin" }
