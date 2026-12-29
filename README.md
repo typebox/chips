@@ -18,6 +18,9 @@ This repository is also the tutorial of how chips works. Each day has a puzzle, 
 when it is solved, and code that passes them. Start at [day 0](days/00-the-empty-tool/README.md).
 The [plan](docs/plan.md) lists the days to come.
 
+Do you want to play it? [The website](site/README.md) shows the days as missions. You make it on your
+own computer with one command.
+
 A small AI model writes the code from the puzzle and the cases, and an outside tool judges it. Each
 day says [who the builder was](days/01-the-fingerprint-of-a-file/BUILD.md) and what the judge said.
 

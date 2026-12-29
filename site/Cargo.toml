@@ -1,0 +1,11 @@
+[package]
+name = "chips-site"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+
+# Not a part of the workspace: chips does not depend on anything that the site needs.
+[workspace]

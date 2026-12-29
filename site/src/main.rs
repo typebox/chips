@@ -1,0 +1,566 @@
+//! Makes the website of chips from the folders `days/` and `docs/`.
+//!
+//! It writes to `target/site`. It stops when a link in a document goes nowhere.
+
+use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
+use std::{fs, process};
+
+/// The documents by their path in the repository, with `/` between the folders.
+type Docs = BTreeMap<String, String>;
+
+struct Day {
+    number: usize,
+    /// The folder of the day, such as `days/01-the-fingerprint-of-a-file`.
+    folder: String,
+    title: String,
+    cases: Vec<Case>,
+}
+
+struct Case {
+    name: String,
+    command: String,
+    exit: String,
+}
+
+fn main() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let out = root.join("target/site");
+    if let Err(message) = make(&root, &out) {
+        eprintln!("site: {message}");
+        process::exit(1);
+    }
+    println!("{}", out.join("index.html").display());
+}
+
+fn make(root: &Path, out: &Path) -> Result<(), String> {
+    let mut docs = Docs::new();
+    for top in ["days", "docs"] {
+        collect(root, &root.join(top), &mut docs)?;
+    }
+    docs.insert(
+        "CONTRIBUTING.md".into(),
+        read(&root.join("CONTRIBUTING.md"))?,
+    );
+    let days = days(root, &docs)?;
+    if out.exists() {
+        fs::remove_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    }
+    for name in ["style.css", "site.js"] {
+        write(out, name, &read(&root.join("site/static").join(name))?)?;
+    }
+    let mut lost = Vec::new();
+    for (path, text) in &docs {
+        // A lens has no page of its own. It is on the page of its document.
+        if path.contains("/lenses/") {
+            continue;
+        }
+        let page = match days
+            .iter()
+            .position(|d| *path == format!("{}/README.md", d.folder))
+        {
+            Some(i) => mission(&days, i, text, &docs, &mut lost),
+            None => document(path, text, &docs, &mut lost),
+        };
+        write(out, &page_of(path), &page)?;
+    }
+    if !lost.is_empty() {
+        return Err(format!("links that go nowhere:\n{}", lost.join("\n")));
+    }
+    let plan = docs.get("docs/plan.md").ok_or("there is no plan")?;
+    write(out, "index.html", &front(&days, &later(plan, days.len())))
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(text.replace("\r\n", "\n"))
+}
+
+fn write(out: &Path, name: &str, text: &str) -> Result<(), String> {
+    let path = out.join(name);
+    let folder = path.parent().unwrap_or(out);
+    fs::create_dir_all(folder)
+        .and_then(|()| fs::write(&path, text))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Reads each Markdown file below `folder`. It leaves out the files of the cases, which can be
+/// broken on purpose, and the trials, which hold answers.
+fn collect(root: &Path, folder: &Path, docs: &mut Docs) -> Result<(), String> {
+    for path in entries(folder)? {
+        let name = name_of(&path);
+        if path.is_dir() {
+            if !["cases", "trials", "target"].contains(&name.as_str()) {
+                collect(root, &path, docs)?;
+            }
+        } else if name.ends_with(".md") {
+            let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+            let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+            docs.insert(parts.join("/"), read(&path)?);
+        }
+    }
+    Ok(())
+}
+
+fn entries(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let error = |e| format!("{}: {e}", folder.display());
+    let mut all = Vec::new();
+    for entry in fs::read_dir(folder).map_err(error)? {
+        all.push(entry.map_err(error)?.path());
+    }
+    all.sort();
+    Ok(all)
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The days that have a puzzle, in order.
+fn days(root: &Path, docs: &Docs) -> Result<Vec<Day>, String> {
+    let mut days = Vec::new();
+    for path in entries(&root.join("days"))? {
+        let name = name_of(&path);
+        let folder = format!("days/{name}");
+        let Some(puzzle) = docs.get(&format!("{folder}/README.md")) else {
+            continue;
+        };
+        let number = name.split('-').next().and_then(|n| n.parse().ok());
+        let title = heading(puzzle).split_once(": ").map(|(_, t)| capital(t));
+        let (Some(number), Some(title)) = (number, title) else {
+            return Err(format!("{folder}: the title must be '# Day N: title'"));
+        };
+        let mut cases = Vec::new();
+        for case in entries(&path.join("cases"))? {
+            let args = read(&case.join("args"))?;
+            let words = args.lines().map(|a| match a {
+                "" => "''".into(),
+                a if a.contains(' ') => format!("'{a}'"),
+                a => a.into(),
+            });
+            cases.push(Case {
+                name: name_of(&case),
+                command: ["chips".into()]
+                    .into_iter()
+                    .chain(words)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                exit: read(&case.join("exit"))?.trim().into(),
+            });
+        }
+        days.push(Day {
+            number,
+            folder,
+            title,
+            cases,
+        });
+    }
+    Ok(days)
+}
+
+/// The number and the title of each day of the plan from the day `first` on.
+fn later(plan: &str, first: usize) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for line in plan.lines() {
+        let Some((number, title)) = line
+            .strip_prefix("### Day ")
+            .and_then(|l| l.split_once(". "))
+        else {
+            continue;
+        };
+        let title = title.split(" *(").next().unwrap_or(title);
+        if let Ok(number) = number.parse()
+            && number >= first
+        {
+            found.push((number, title.to_string()));
+        }
+    }
+    found
+}
+
+fn heading(text: &str) -> &str {
+    text.lines()
+        .find_map(|l| l.strip_prefix("# "))
+        .unwrap_or("chips")
+}
+
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters
+        .next()
+        .map(|c| c.to_uppercase().chain(letters).collect())
+        .unwrap_or_default()
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Splits a document into the lines of its header and its text.
+fn split(text: &str) -> (Vec<(&str, &str)>, &str) {
+    let header = text
+        .strip_prefix("---\n")
+        .and_then(|t| t.split_once("\n---\n"));
+    match header {
+        Some((header, body)) => (
+            header.lines().filter_map(|l| l.split_once(": ")).collect(),
+            body,
+        ),
+        None => (Vec::new(), text),
+    }
+}
+
+/// The page of a document. `README.md` is the index of its folder.
+fn page_of(path: &str) -> String {
+    match path.strip_suffix("README.md") {
+        Some(folder) => format!("{folder}index.html"),
+        None => format!("{}.html", path.strip_suffix(".md").unwrap_or(path)),
+    }
+}
+
+/// The way from the page of a document back to the front page.
+fn up(path: &str) -> String {
+    "../".repeat(path.matches('/').count())
+}
+
+/// Where a link in the document `from` goes, or nothing when it goes nowhere.
+fn target(from: &str, link: &str, docs: &Docs) -> Option<String> {
+    if link.contains("://") || link.starts_with('#') {
+        return Some(link.into());
+    }
+    let (file, part) = link.split_once('#').unwrap_or((link, ""));
+    let mut parts: Vec<String> = Vec::new();
+    let folder = Path::new(from).parent().unwrap_or(Path::new(""));
+    for part in folder.join(file).components() {
+        match part {
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::Normal(name) => parts.push(name.to_string_lossy().into_owned()),
+            _ => {}
+        }
+    }
+    let path = parts.join("/");
+    docs.get(&path)?;
+    if path.contains("/lenses/") {
+        let owner = ["requirements", "decisions"]
+            .iter()
+            .map(|kind| path.replace("/lenses/", &format!("/{kind}/")))
+            .find(|p| docs.contains_key(p))?;
+        return Some(format!("{}{}#lenses", up(from), page_of(&owner)));
+    }
+    let part = if part.is_empty() {
+        String::new()
+    } else {
+        format!("#{part}")
+    };
+    Some(format!("{}{}{part}", up(from), page_of(&path)))
+}
+
+/// Turns Markdown into HTML, with links to the pages of the site.
+fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+    let mut out = String::new();
+    let mut used = BTreeSet::new();
+    let events: Vec<Event> = Parser::new_ext(text, Options::ENABLE_TABLES).collect();
+    let mut events = events.into_iter().peekable();
+    let mut done = Vec::new();
+    while let Some(event) = events.next() {
+        let event = match event {
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }) => {
+                let dest_url = match target(from, &dest_url, docs) {
+                    Some(to) => CowStr::from(to),
+                    None => {
+                        lost.push(format!("{from}: {dest_url}"));
+                        dest_url
+                    }
+                };
+                Event::Start(Tag::Link {
+                    link_type,
+                    dest_url,
+                    title,
+                    id,
+                })
+            }
+            // Each heading gets a name, so that a link can point to it.
+            Event::Start(Tag::Heading { level, .. }) => {
+                let mut inside = Vec::new();
+                let mut words = String::new();
+                for e in events.by_ref() {
+                    if matches!(e, Event::End(TagEnd::Heading(_))) {
+                        break;
+                    }
+                    if let Event::Text(t) | Event::Code(t) = &e {
+                        words.push_str(t);
+                    }
+                    inside.push(e);
+                }
+                let mut name: String = words
+                    .to_lowercase()
+                    .chars()
+                    .filter_map(|c| match c {
+                        ' ' | '-' => Some('-'),
+                        c if c.is_alphanumeric() => Some(c),
+                        _ => None,
+                    })
+                    .collect();
+                while !used.insert(name.clone()) {
+                    name.push_str("-2");
+                }
+                let mut html_text = String::new();
+                html::push_html(&mut html_text, inside.into_iter());
+                Event::Html(format!("<{level} id=\"{name}\">{html_text}</{level}>\n").into())
+            }
+            // A wide table scrolls in its own box, and not the page.
+            Event::Start(Tag::Table(a)) => {
+                done.push(Event::Html("<div class=\"wide\">".into()));
+                Event::Start(Tag::Table(a))
+            }
+            Event::End(TagEnd::Table) => {
+                done.push(Event::End(TagEnd::Table));
+                Event::Html("</div>".into())
+            }
+            e => e,
+        };
+        done.push(event);
+    }
+    html::push_html(&mut out, done.into_iter());
+    out
+}
+
+/// One page, with the parts that all pages share.
+fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
+    format!(
+        r##"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{title}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23040a06'/%3E%3Cpath d='M3 4l4 4-4 4M8 12h5' stroke='%2346ff8a' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{up}style.css">
+</head>
+<body class="{class}" data-up="{up}">
+<a class="skip" href="#main">Go to the text</a>
+<header><a class="home" href="{up}index.html">chips</a>
+<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a></nav></header>
+<main id="main">
+{main}
+</main>
+<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody. Your browser keeps the list of solved missions.</p></footer>
+<script src="{up}site.js"></script>
+</body>
+</html>
+"##
+    )
+}
+
+/// The page of each document that is not a puzzle.
+fn document(path: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+    let (header, body) = split(text);
+    let field = |name| header.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
+    let mut main = String::new();
+    let title = match (field("id"), field("title"), field("term")) {
+        (Some(id), Some(title), _) => {
+            main += &format!(
+                "<p class=\"id\">{}</p>\n<h1>{}</h1>\n",
+                escape(id),
+                escape(title)
+            );
+            title.to_string()
+        }
+        (_, _, Some(term)) => {
+            let day = field("day").unwrap_or("0");
+            main += &format!(
+                "<p class=\"id\">word of day {}</p>\n<h1>{}</h1>\n",
+                escape(day),
+                escape(term)
+            );
+            capital(term)
+        }
+        _ => heading(text).to_string(),
+    };
+    if path.ends_with("BUILD.md") {
+        main += "<p class=\"warning\">This is the record of a solved mission. It has no code in it, but it says what went wrong. Solve the mission first if you want to find that yourself.</p>\n";
+    }
+    main += &markdown(path, body, docs, lost);
+    let lenses = path
+        .replace("/requirements/", "/lenses/")
+        .replace("/decisions/", "/lenses/");
+    if lenses != path
+        && let Some(text) = docs.get(&lenses)
+    {
+        main += "<section class=\"lenses\" id=\"lenses\">\n<h2>Three readers, three lenses</h2>\n<p>A lens explains the document above. It never changes it.</p>\n<div>\n";
+        for lens in split(text).1.split("## Lens: ").skip(1) {
+            let (reader, words) = lens.split_once('\n').unwrap_or((lens, ""));
+            main += &format!(
+                "<article><h3>{}</h3>\n{}</article>\n",
+                escape(&capital(reader)),
+                markdown(&lenses, words, docs, lost)
+            );
+        }
+        main += "</div>\n</section>\n";
+    }
+    shell(&up(path), &escape(&title), "text", &main)
+}
+
+/// The page of a day.
+fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+    let day = &days[i];
+    let path = format!("{}/README.md", day.folder);
+    let n = day.number;
+    let up = up(&path);
+    let puzzle = text.split_once('\n').map_or(text, |(_, rest)| rest);
+    let mut rows = String::new();
+    for case in &day.cases {
+        rows += &format!(
+            "<tr><td>{}</td><td><code>{}</code></td><td class=\"exit e{2}\">{2}</td></tr>\n",
+            escape(&case.name),
+            escape(&case.command),
+            escape(&case.exit)
+        );
+    }
+    let has = |file: &str| docs.contains_key(&format!("{}/{file}", day.folder));
+    let mut files = String::new();
+    if has("PROOF.md") {
+        files += "<li><a href=\"PROOF.html\">The proof</a>: what a proof tool must show, and which functions it needs</li>\n";
+    }
+    files += if has("BUILD.md") {
+        "<li><a href=\"BUILD.html\">The record</a>: who built it, how many tries it took, and what the judges said</li>\n"
+    } else {
+        "<li>There is no record of a build for this mission.</li>\n"
+    };
+    let link = |d: &Day, class: &str, word: &str| {
+        format!(
+            "<a class=\"{class}\" href=\"{up}{}/index.html\"><small>{word}</small>Day {}: {}</a>",
+            d.folder,
+            d.number,
+            escape(&d.title)
+        )
+    };
+    let before = i.checked_sub(1).map(|b| link(&days[b], "before", "Before"));
+    let after = days.get(i + 1).map(|d| link(d, "after", "Next"));
+    let main = format!(
+        r#"<div class="briefing" data-day="{n}">
+<p class="id">Mission {n} <span class="state"></span></p>
+<h1>{title}</h1>
+<div class="lock" hidden>
+<p><strong>This mission is locked.</strong> Each day needs the days before it, so solve those first.</p>
+<p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
+</div>
+<div class="open">
+{puzzle}
+</div>
+</div>
+<section class="after-puzzle open">
+<h2 id="cases">{count} cases say when you are done</h2>
+<p>Write your build in any language. Set <code>CHIPS_BIN</code> to its full path, and run this in the repository:</p>
+<pre><code>cargo test -p chips --test days</code></pre>
+<p>The test runs the cases of all days. This mission is solved when no line of the output starts with <code>{prefix}-</code> or a lower number. The code of this repository solves the days already, so do not look into <code>crates</code> before you are done.</p>
+<details><summary>Show the {count} cases</summary>
+<div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
+{rows}</tbody></table></div></details>
+<ul>
+{files}</ul>
+<p class="done"><button type="button" class="solve">My build passes: mark day {n} as solved</button></p>
+<p class="note">chips is never the judge, and this page is not one either. The cases are.</p>
+</section>
+<nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
+        title = escape(&day.title),
+        puzzle = markdown(&path, puzzle, docs, lost),
+        count = day.cases.len(),
+        prefix = format_args!("{n:02}"),
+        before = before.unwrap_or_default(),
+        after = after.unwrap_or_default(),
+    );
+    let title = format!("Day {n}: {}", escape(&day.title));
+    shell(&up, &title, "mission", &main)
+}
+
+/// The front page.
+fn front(days: &[Day], later: &[(usize, String)]) -> String {
+    let mut rows = String::new();
+    for day in days {
+        rows += &format!(
+            "<li data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{} cases</span><span class=\"state\"></span></a></li>\n",
+            day.folder,
+            escape(&day.title),
+            day.cases.len(),
+            n = day.number,
+        );
+    }
+    let mut soon = String::new();
+    for (n, title) in later {
+        soon += &format!(
+            "<li><span class=\"n\">{n:02}</span><span class=\"t\">{}</span></li>\n",
+            escape(title)
+        );
+    }
+    let cases: usize = days.iter().map(|d| d.cases.len()).sum();
+    let level = HeadingLevel::H1;
+    let main = format!(
+        r#"<section class="hero">
+<div>
+<{level}>One byte changed. Would you know?</{level}>
+<p>chips shows why you can trust a build. You make it yourself, one mission at a time, in any language.</p>
+<p><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a href="docs/introduction.html">What is chips?</a></p>
+</div>
+<div class="screen" id="terminal">
+<pre id="log" role="log" aria-label="Terminal"><b>$ chips verify note.txt note.txt.sig signers release</b>
+ana
+<b>$ echo $?</b>
+0
+
+<i># somebody changes one byte of note.txt</i>
+
+<b>$ chips verify note.txt note.txt.sig signers release</b>
+<em>chips: the signature is not good for these bytes</em>
+<b>$ echo $?</b>
+1
+</pre>
+<form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type help" aria-label="Command"></form>
+</div>
+</section>
+<section id="missions">
+<h2>Missions</h2>
+<p>{count} missions, with {cases} cases to pass. Solve one to open the next. <span id="score"></span></p>
+<ol class="missions">
+{rows}</ol>
+</section>
+<section class="rules">
+<h2>The rules of the game</h2>
+<ul>
+<li><strong>Read the puzzle, then write the code.</strong> Any language is fine. The cases test your program from outside.</li>
+<li><strong>An outside tool is the judge.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
+<li><strong>"I do not know" is not "yes".</strong> A program that cannot do its work must say so.</li>
+<li><strong>Can you beat Haiku?</strong> A small AI model solved the days from 1 on, with the same puzzles. The record of each day says how many tries it needed, and where it went wrong.</li>
+</ul>
+</section>
+<section>
+<h2>Not open yet</h2>
+<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
+<ol class="soon">
+{soon}</ol>
+</section>"#,
+        first = days.first().map_or("", |d| &d.folder),
+        n = days.first().map_or(0, |d| d.number),
+        count = days.len(),
+    );
+    shell(
+        "",
+        "chips: build it yourself, one mission at a time",
+        "front",
+        &main,
+    )
+}

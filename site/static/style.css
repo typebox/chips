@@ -1,0 +1,75 @@
+/* One look on purpose: the screen of an old terminal. Green is for what works, amber for what is
+   locked or needs care, and red for a no. */
+:root{color-scheme:dark;--back:#040a06;--glass:#07140c;--line:#1c4a2e;--text:#bfe3cb;--soft:#86b397;--glow:#46ff8a;--amber:#ffc04d;--red:#ff7a6b;
+--mono:ui-monospace,"Cascadia Mono","SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;min-height:100vh;color:var(--text);font:16px/1.65 var(--mono);overflow-x:clip;background:var(--back) repeating-linear-gradient(0deg,#0000 0 2px,#4effa009 2px 3px)}
+header,main,footer{max-width:1120px;margin:auto;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center;padding-block:14px}
+header nav{display:flex;flex-wrap:wrap;gap:0 20px}
+header a{padding-block:10px;text-decoration:none}
+.home{color:var(--glow);font-weight:700;font-size:20px}
+.home::before{content:"> "}
+.home::after{content:"";display:inline-block;width:.55em;height:1em;margin-left:.2em;vertical-align:-.12em;background:var(--glow);animation:blink 1.2s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+a{color:var(--glow);text-underline-offset:4px;text-decoration-thickness:1px}
+a:hover{background:var(--glow);color:var(--back)}
+:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;background:var(--back);z-index:2}
+h1,h2,h3{color:var(--glow);line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(28px,4.6vw,46px);margin:.3em 0 .6em;text-shadow:0 0 22px #46ff8a55}
+h2{font-size:22px;margin:2.2em 0 .6em}h2::before{content:"## ";color:var(--soft)}
+h3{font-size:17px;margin:1.4em 0 .4em}
+p,ul,ol{max-width:74ch}li{margin-block:.4em}li::marker{color:var(--soft)}
+strong{color:#e9fff1}
+code{overflow-wrap:anywhere;color:#9dffc3}
+pre{overflow-x:auto;background:var(--glass);border:1px solid var(--line);padding:14px 16px;line-height:1.5}
+pre code{overflow-wrap:normal;color:inherit}
+.wide{overflow-x:auto;margin-block:1em}
+table{border-collapse:collapse;font-size:15px}
+th,td{text-align:start;vertical-align:top;border-bottom:1px solid var(--line);padding:8px 20px 8px 0}
+th{color:var(--soft);font-weight:400}
+.button,button{display:inline-block;min-height:44px;padding:9px 18px;font:inherit;font-weight:700;color:var(--back);background:var(--glow);border:1px solid var(--glow);text-decoration:none;cursor:pointer}
+.button:hover,button:hover{background:var(--back);color:var(--glow)}
+.break{background:none;color:var(--amber);border-color:var(--amber);font-weight:400}.break:hover{background:var(--amber);color:var(--back)}
+.id{color:var(--soft);margin:2em 0 0;overflow-wrap:anywhere}
+.warning,.lock{border:1px solid var(--amber);color:var(--amber);padding:12px 16px;max-width:74ch}.lock strong{color:inherit}
+.note,small{color:var(--soft)}
+[hidden]{display:none!important}
+footer{color:var(--soft);font-size:14px;margin-top:72px;padding-block:20px 40px;border-top:1px solid var(--line)}
+
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center;padding-block:clamp(20px,5vw,64px)}
+.hero h1{margin-top:0}
+.hero p{font-size:17px}
+.hero p>a{display:inline-block;margin:0 18px 10px 0}
+.screen{background:radial-gradient(120% 90% at 50% 0,#0d2a18,#050f09 75%);border:1px solid #2b6b43;border-radius:14px;padding:18px 20px;box-shadow:0 0 0 8px #0a150e,0 0 0 9px #21472f,0 0 70px #46ff8a22;height:430px;display:flex;flex-direction:column}
+.screen pre{flex:1;margin:0;padding:0 12px 0 0;border:0;background:none;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;scrollbar-width:thin;scrollbar-color:var(--line) #0000}
+.screen b{color:#e9fff1;font-weight:400}.screen i{color:var(--soft);font-style:normal}.screen em{color:var(--red);font-style:normal}
+.screen form{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding-top:8px;color:var(--glow)}
+.screen input{flex:1;min-height:44px;font:16px var(--mono);color:#e9fff1;background:none;border:0;outline-offset:-2px;caret-color:var(--glow)}
+.screen input::placeholder{color:var(--soft);opacity:1}
+
+.missions,.soon{list-style:none;padding:0;max-width:none}
+.missions li{margin:0;border-top:1px solid var(--line)}.missions li:last-child{border-bottom:1px solid var(--line)}
+.missions a{display:grid;grid-template-columns:3ch minmax(0,1fr) 10ch 9ch;gap:18px;align-items:baseline;padding:15px 8px;color:var(--text);text-decoration:none}
+.missions .n{color:var(--soft)}.missions .t{color:var(--glow);font-size:19px;font-weight:700}.missions .c{color:var(--soft);text-align:end}
+.missions a:hover,.missions a:hover *{color:var(--back)!important}
+.state{text-align:end}.state.solved{color:var(--glow)}.state.locked{color:var(--amber)}.state.open{color:#e9fff1}
+.locked-row .t{color:var(--soft)}
+.soon{columns:2;column-gap:48px;color:var(--soft)}.soon li{display:flex;gap:18px;break-inside:avoid;margin:0;padding:5px 8px}
+.rules ul{list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px}
+.rules strong{display:block;color:var(--glow)}
+
+.exit{font-weight:700}.e0{color:var(--glow)}.e1{color:var(--red)}.e2,.e3{color:var(--amber)}
+.cases td:first-child{overflow-wrap:anywhere}.cases td:nth-child(2){white-space:nowrap}
+summary{cursor:pointer;color:var(--glow);padding-block:10px}
+.after-puzzle{border-top:1px solid var(--line);margin-top:48px}
+.after-puzzle h2{margin-top:1.4em}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:48px}
+.steps a{border:1px solid var(--line);padding:12px 16px;text-decoration:none}.steps small{display:block}.steps a:hover small{color:inherit}.after{grid-column:2;text-align:end}
+.lenses div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 40px}.lenses article{border-top:2px solid var(--line)}
+.lenses{margin-top:56px}
+@media(max-width:820px){.hero,.rules ul,.lenses div{grid-template-columns:minmax(0,1fr)}.screen{height:400px;margin:9px}.soon{columns:1}}
+@media(max-width:560px){.missions a{grid-template-columns:3ch minmax(0,1fr);gap:2px 12px}.missions .c,.missions .state{grid-column:2;text-align:start}.steps{grid-template-columns:1fr}.after{grid-column:1}header{gap:0 28px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
