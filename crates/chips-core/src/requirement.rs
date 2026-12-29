@@ -107,7 +107,9 @@ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
         match header_line(line) {
             Some(HeaderLine::Id(value)) if id.is_none() => id = Some(value),
             Some(HeaderLine::Title(value)) if title.is_none() => title = Some(value),
-            Some(HeaderLine::Id(_)) => return Err(line_refusal(number, "the header has a second id")),
+            Some(HeaderLine::Id(_)) => {
+                return Err(line_refusal(number, "the header has a second id"));
+            }
             Some(HeaderLine::Title(_)) => {
                 return Err(line_refusal(number, "the header has a second title"));
             }
@@ -180,8 +182,25 @@ fn is_title(title: &[u8]) -> bool {
     let last = title[title.len() - 1];
     if matches!(
         first,
-        b' ' | b'-' | b'?' | b':' | b',' | b'[' | b']' | b'{' | b'}' | b'#' | b'&' | b'*' | b'!'
-            | b'|' | b'>' | b'\'' | b'"' | b'%' | b'@' | b'`'
+        b' ' | b'-'
+            | b'?'
+            | b':'
+            | b','
+            | b'['
+            | b']'
+            | b'{'
+            | b'}'
+            | b'#'
+            | b'&'
+            | b'*'
+            | b'!'
+            | b'|'
+            | b'>'
+            | b'\''
+            | b'"'
+            | b'%'
+            | b'@'
+            | b'`'
     ) {
         return false;
     }
