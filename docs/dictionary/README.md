@@ -1,0 +1,24 @@
+# The dictionary
+
+These are the words with a special meaning in chips. Each one has one meaning, and each meaning has
+one word. All epics share them, so the dictionary is not in an epic.
+
+`term` is the word, and `day` is the day that needs it first. The line **Do not use** gives the
+words that we do not write for this meaning. A word comes here on its day, and not before.
+
+| Word | Day | Meaning |
+|---|---|---|
+| [answer](answer.md) | 0 | What chips says when its work is done: yes, no, or a value such as a fingerprint. When chips cannot do the work, there is no answer. |
+| [build](build.md) | 0 | A chips program that you can run, with its list of plugins. |
+| [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
+| [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
+| [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
+| [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
+| [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
+| [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
+| [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
+| [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
+| [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
+| [requirement](requirement.md) | 0 | A document with one statement about chips that is true or false. |
+| [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
+| [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
