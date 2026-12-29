@@ -3,7 +3,7 @@
 Each folder is one day: a puzzle (`README.md`) and the cases that say when the day is done
 (`cases/`). Read them in order. Each day needs only the days before it.
 
-A case tests a built `chips` from outside, so a build in any language can pass it.
+A case tests a build from outside, so a build in any language can pass it.
 
 | File of a case | Meaning |
 |---|---|
@@ -11,7 +11,11 @@ A case tests a built `chips` from outside, so a build in any language can pass i
 | `exit` | The expected exit code. |
 | `stdout` | Optional. The exact standard output. |
 | `stdout-has`, `stderr-has` | Optional. Each line must be somewhere in that output. |
+| `proves` | The requirements that the case shows, one id on each line. |
 | `files/` | Optional. chips runs in a new folder that holds a copy of these files. |
+
+Some days have a proof too. `PROOF.md` in the folder of the day says what it proves, and `proof/`
+holds it. It is for the build in this repository. Another build needs only the cases.
 
 Run all the cases against the build in this repository:
 
