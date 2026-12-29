@@ -23,7 +23,11 @@ impl Plugin for HashList {
         if let [arg] = args
             && arg == "--help"
         {
-            writeln!(out, "Usage: chips hash-list <file>...\n\n{}", self.summary())?;
+            writeln!(
+                out,
+                "Usage: chips hash-list <file>...\n\n{}",
+                self.summary()
+            )?;
             return Ok(Exit::Pass);
         }
         // Every name is checked before the first file is read.
