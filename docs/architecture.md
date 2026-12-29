@@ -6,11 +6,16 @@
 |---|---|---|
 | `chips-core` | The part that you must trust: hash, verify, read a requirement, tie evidence to a build | No other crate of chips |
 | `chips-plugin` | The one hook: the trait `Plugin`, and the code that starts the right one | No other crate of chips |
-| a plugin | One feature | `chips-core`, `chips-plugin`, and the plugins of earlier days |
+| a plugin, from day 9 on | One feature | `chips-core`, `chips-plugin`, and the plugins of earlier days |
 | `chips` | The default build: a list of plugins | All of them |
 
 The arrows go one way. The core never knows a plugin, so a plugin can be wrong without making the
-core wrong. The core's own commands join through the same hook as each other feature.
+core wrong.
+
+The core has commands too, such as `chips hash`. They join through the same hook as each other
+feature, but they are not crates of their own. Each one is a module of the crate `chips`, with one
+file. It reads the command line, calls `chips-core` and prints the answer. So the plugins of days 1
+to 8 are modules, and each plugin from day 9 on is a crate.
 
 ## The rules
 
@@ -21,8 +26,22 @@ core wrong. The core's own commands join through the same hook as each other fea
 3. **A plugin is compiled in.** chips loads no code at run time. A tool that checks a supply chain
    must not have an open door in it.
 4. **One hook, not a framework.** The hook grows only when a day needs more from it.
-5. **The cases are the contract.** They test a built `chips` from outside, so a build in another
-   language that passes them is also chips.
+5. **The cases are the contract.** They test a build from outside, so a build in another language
+   that passes them is also chips.
+6. **A proof is extra evidence for one build.** It covers the Rust code of this repository, for each
+   input up to a set size. It does not replace a case.
+
+## What the core depends on
+
+| Crate | Version | Since | Why |
+|---|---|---|---|
+
+A crate can have optional parts, which Cargo calls features. The core turns the default features of
+each dependency off, and turns on only what it uses. Code that is not in the build is code that
+nobody has to trust.
+
+`Cargo.lock` holds the exact version. A new line here, or a new version, is a decision and not a
+choice of the builder.
 
 ## Write a plugin
 
