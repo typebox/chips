@@ -1,0 +1,273 @@
+From 7dc44b64cbc926318ff60847060b4d4f805b5df9 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 08:37:21 +1100
+Subject: [PATCH 1/2] Day 2, try 1: fails
+
+What I did: added list_line to chips-core, with plain loops, and a unit test for the exact
+bytes of a line. Moved the file fingerprint of day 1 into fingerprint_of in hash.rs, so the
+new command calls it too. Added the command hash-list in crates/chips/src/hash_list.rs: it
+checks every name first, reads each file, sorts the names by their bytes, joins the lines
+made by list_line, and prints the fingerprint of the list.
+
+What failed: cargo fmt --check. Its diff wants the writeln! call in HashList::run split over
+several lines:
+  Diff in crates/chips/src/hash_list.rs:23
+
+Clippy with -D warnings passed. cargo test passed, including all day 2 cases.
+
+What I will change next: run cargo fmt on crates, so the format check passes. No other change.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs  | 50 ++++++++++++++++++++++-
+ crates/chips/src/hash.rs      | 20 ++++++----
+ crates/chips/src/hash_list.rs | 74 +++++++++++++++++++++++++++++++++++
+ crates/chips/src/main.rs      |  3 +-
+ 4 files changed, 137 insertions(+), 10 deletions(-)
+ create mode 100644 crates/chips/src/hash_list.rs
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index d379c08..4025960 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -4,11 +4,51 @@
+ //! build. It is small enough to read each line once. It prints nothing, reads no command line,
+ //! starts no AI and knows no plugin.
+ //!
+-//! Day 1 adds the hash, [`sha256_hex`]. `docs/plan.md` has the order.
++//! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
++//! `docs/plan.md` has the order.
+ 
+ use sha2::{Digest, Sha256};
+ use std::io::{self, Read};
+ 
++/// Writes one line of a list of files at the start of `line`, and returns its length in bytes.
++///
++/// The line is the `fingerprint`, two spaces, the `name` and a `\n`. The fingerprint is taken as it
++/// is. It returns `None` for a name that is empty or has a `\n`, a `\r` or a `\` in it, and also
++/// when `line` is shorter than the line. The caller gives a `line` of at least
++/// `fingerprint.len() + name.len() + 3` bytes.
++pub fn list_line(fingerprint: &[u8], name: &[u8], line: &mut [u8]) -> Option<usize> {
++    if name.is_empty() {
++        return None;
++    }
++    let mut i = 0;
++    while i < name.len() {
++        if matches!(name[i], b'\n' | b'\r' | b'\\') {
++            return None;
++        }
++        i += 1;
++    }
++    let len = fingerprint.len() + name.len() + 3;
++    let line = line.get_mut(..len)?;
++    let mut at = 0;
++    i = 0;
++    while i < fingerprint.len() {
++        line[at] = fingerprint[i];
++        at += 1;
++        i += 1;
++    }
++    line[at] = b' ';
++    line[at + 1] = b' ';
++    at += 2;
++    i = 0;
++    while i < name.len() {
++        line[at] = name[i];
++        at += 1;
++        i += 1;
++    }
++    line[at] = b'\n';
++    Some(len)
++}
++
+ /// Reads every byte of `reader` and returns its SHA-256 fingerprint: 64 lowercase hex digits.
+ ///
+ /// The bytes are taken as they are. Nothing is tidied, so a file with Windows line ends and the
+@@ -48,6 +88,14 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_line_is_fingerprint_two_spaces_name_and_line_end() {
++        let mut line = [0; 12];
++        assert_eq!(list_line(b"ab", b"a b", &mut line), Some(8));
++        assert_eq!(&line[..8], b"ab  a b\n");
++        assert_eq!(list_line(b"ab", b"", &mut line), None);
++    }
++
+     #[test]
+     fn a_read_error_is_the_error_and_there_is_no_fingerprint() {
+         struct Broken;
+diff --git a/crates/chips/src/hash.rs b/crates/chips/src/hash.rs
+index 2d5222f..04a6fbb 100644
+--- a/crates/chips/src/hash.rs
++++ b/crates/chips/src/hash.rs
+@@ -31,14 +31,7 @@ impl Plugin for Hash {
+             }
+         };
+         let path = Path::new(file);
+-        // Only a regular file, or a link to one, has fixed bytes. The check comes before the open,
+-        // because opening a pipe or a device can wait for data that never comes.
+-        let result = match fs::metadata(path) {
+-            Ok(meta) if meta.is_file() => File::open(path).and_then(sha256_hex),
+-            Ok(_) => Err(io::Error::other("not a regular file")),
+-            Err(e) => Err(e),
+-        };
+-        match result {
++        match fingerprint_of(path) {
+             Ok(hash) => {
+                 writeln!(out, "{hash}")?;
+                 Ok(Exit::Pass)
+@@ -51,6 +44,17 @@ impl Plugin for Hash {
+     }
+ }
+ 
++/// The SHA-256 of the file at `path`. Only a regular file, or a link to one, has one.
++pub fn fingerprint_of(path: &Path) -> io::Result<String> {
++    // The check comes before the open, because opening a pipe or a device can wait for data that
++    // never comes.
++    match fs::metadata(path) {
++        Ok(meta) if meta.is_file() => File::open(path).and_then(sha256_hex),
++        Ok(_) => Err(io::Error::other("not a regular file")),
++        Err(e) => Err(e),
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/chips/src/hash_list.rs b/crates/chips/src/hash_list.rs
+new file mode 100644
+index 0000000..eff7f7e
+--- /dev/null
++++ b/crates/chips/src/hash_list.rs
+@@ -0,0 +1,74 @@
++//! The command `chips hash-list <file>...`: prints the SHA-256 of a list with one line for each file.
++
++use crate::hash::fingerprint_of;
++use chips_core::{list_line, sha256_hex};
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The plugin of `chips hash-list`.
++pub struct HashList;
++
++impl Plugin for HashList {
++    fn name(&self) -> &'static str {
++        "hash-list"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the SHA-256 of a list with the fingerprint and the name of each file"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: chips hash-list <file>...\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        // Every name is checked before the first file is read.
++        let mut names: Vec<&str> = Vec::new();
++        for arg in args {
++            match arg.to_str() {
++                Some(name) if takes(name) && !names.contains(&name) => names.push(name),
++                _ => return usage(err),
++            }
++        }
++        if names.is_empty() {
++            return usage(err);
++        }
++        let mut rows = Vec::new();
++        for name in names {
++            match fingerprint_of(Path::new(name)) {
++                Ok(hash) => rows.push((name, hash)),
++                Err(e) => {
++                    writeln!(err, "chips: cannot read {name}: {e}")?;
++                    return Ok(Exit::Error);
++                }
++            }
++        }
++        // The order of the bytes of the names. Names are unique, so the order is one order.
++        rows.sort_by(|a, b| a.0.cmp(b.0));
++        let mut list = Vec::new();
++        for (name, hash) in &rows {
++            let mut line = vec![0; hash.len() + name.len() + 3];
++            let n = list_line(hash.as_bytes(), name.as_bytes(), &mut line)
++                .ok_or_else(|| io::Error::other(format!("cannot make a line for {name}")))?;
++            list.extend_from_slice(&line[..n]);
++        }
++        writeln!(out, "{}", sha256_hex(&list[..])?)?;
++        Ok(Exit::Pass)
++    }
++}
++
++/// Whether a name can be a line of the list. The fingerprint is a placeholder, because only the
++/// name decides.
++fn takes(name: &str) -> bool {
++    let mut line = vec![0; 64 + name.len() + 3];
++    list_line(&[b'0'; 64], name.as_bytes(), &mut line).is_some()
++}
++
++fn usage(err: &mut dyn Write) -> io::Result<Exit> {
++    writeln!(err, "chips: usage: chips hash-list <file>...")?;
++    Ok(Exit::Usage)
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index c9db03e..5a45880 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -1,11 +1,12 @@
+ //! The default build of chips. The list below is all that is in it.
+ 
+ mod hash;
++mod hash_list;
+ 
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 1] = [&hash::Hash];
++    let plugins: [&dyn Plugin; 2] = [&hash::Hash, &hash_list::HashList];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+
+From 732ecc0495c08357c638c0c2a1767f4db300ef09 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 08:37:35 +1100
+Subject: [PATCH 2/2] Day 2, try 2: passes
+
+What I did: ran cargo fmt on crates. The only change is the writeln! call in HashList::run,
+split over several lines, as the formatter asks.
+
+Results: cargo fmt --check passes. cargo clippy --all-targets -- -D warnings passes. cargo test
+passes, including all day 2 cases and the unit tests of list_line and of the read error.
+
+Nothing else changed. I will not change more, because the day is done as far as the cases and
+the three commands show. The proof (Kani) is not run here; the parent runs it.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips/src/hash_list.rs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/crates/chips/src/hash_list.rs b/crates/chips/src/hash_list.rs
+index eff7f7e..8439cf5 100644
+--- a/crates/chips/src/hash_list.rs
++++ b/crates/chips/src/hash_list.rs
+@@ -23,7 +23,11 @@ impl Plugin for HashList {
+         if let [arg] = args
+             && arg == "--help"
+         {
+-            writeln!(out, "Usage: chips hash-list <file>...\n\n{}", self.summary())?;
++            writeln!(
++                out,
++                "Usage: chips hash-list <file>...\n\n{}",
++                self.summary()
++            )?;
+             return Ok(Exit::Pass);
+         }
+         // Every name is checked before the first file is read.
