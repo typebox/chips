@@ -2,7 +2,7 @@
 //! signer who signed the file for the purpose, and ends with 1 when nobody did.
 
 use crate::hash::open_regular;
-use chips_core::{check_signature, parse_signature, parse_signers};
+use chips_core::{Check, Reason, check_signature, parse_signature, parse_signers};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
@@ -69,15 +69,12 @@ impl Plugin for Verify {
             );
         };
         match check_signature(&signature, &signers, purpose.as_encoded_bytes(), signed) {
-            Ok(Some(name)) => {
+            Ok(Check::Yes(name)) => {
                 writeln!(out, "{name}")?;
                 Ok(Exit::Pass)
             }
-            Ok(None) => {
-                writeln!(
-                    err,
-                    "chips: no listed signer signed these bytes for this purpose"
-                )?;
+            Ok(Check::No(reason)) => {
+                writeln!(err, "chips: {}", why(&reason))?;
                 Ok(Exit::Fail)
             }
             Err(e) => cannot_read(err, file, e),
@@ -101,6 +98,15 @@ fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
 fn cannot_read(err: &mut dyn Write, path: &OsStr, reason: impl Display) -> io::Result<Exit> {
     writeln!(err, "chips: cannot read {}: {reason}", path.display())?;
     Ok(Exit::Error)
+}
+
+/// The reason of a no, in words that say no more than chips knows.
+fn why(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::UnknownKey => "the key that made the signature is not in the list of signers",
+        Reason::OtherPurpose => "the signature is for another purpose",
+        Reason::BadSignature => "the signature is not good for these bytes",
+    }
 }
 
 fn usage(err: &mut dyn Write) -> io::Result<Exit> {

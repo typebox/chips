@@ -13,7 +13,7 @@ mod signature;
 mod signers;
 mod ssh;
 
-pub use signature::{Signature, check_signature, parse_signature};
+pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};
 
 use sha2::{Digest, Sha256};

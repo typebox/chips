@@ -70,9 +70,29 @@ pub fn parse_signature(text: &[u8]) -> Option<Signature> {
     })
 }
 
-/// Checks that a signer in `signers` signed the bytes of `file` for `purpose`. It returns the
-/// signer's name when the answer is yes, and nothing when it is no. The file is read to its end,
-/// in parts, so a large file needs little memory.
+/// The answer of [`check_signature`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum Check<'a> {
+    /// A signer in the list signed the bytes for the purpose. The name is the one in the list.
+    Yes(&'a str),
+    /// No signer in the list signed them. The reason is the first one that is true.
+    No(Reason),
+}
+
+/// Why the answer of [`check_signature`] is no.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The key that made the signature is not in the list of signers.
+    UnknownKey,
+    /// The signature is for another purpose.
+    OtherPurpose,
+    /// The signature is not good for these bytes. chips cannot tell changed bytes from a forged
+    /// signature, so both give this reason.
+    BadSignature,
+}
+
+/// Checks that a signer in `signers` signed the bytes of `file` for `purpose`. The file is read to
+/// its end, in parts, so a large file needs little memory.
 ///
 /// # Errors
 ///
@@ -82,16 +102,16 @@ pub fn check_signature<'a>(
     signers: &'a [Signer],
     purpose: &[u8],
     file: impl Read,
-) -> io::Result<Option<&'a str>> {
+) -> io::Result<Check<'a>> {
     let digest = match signature.hash {
         Hash::Sha256 => hash_of::<Sha256>(file)?,
         Hash::Sha512 => hash_of::<Sha512>(file)?,
     };
     let Some(signer) = signers.iter().find(|s| key_of(s) == &signature.key) else {
-        return Ok(None);
+        return Ok(Check::No(Reason::UnknownKey));
     };
     if signature.purpose.as_slice() != purpose {
-        return Ok(None);
+        return Ok(Check::No(Reason::OtherPurpose));
     }
     let mut signed = MAGIC.to_vec();
     push_text(&mut signed, &signature.purpose);
@@ -99,11 +119,14 @@ pub fn check_signature<'a>(
     push_text(&mut signed, signature.hash.name());
     push_text(&mut signed, &digest);
     let Ok(key) = VerifyingKey::from_bytes(key_of(signer)) else {
-        return Ok(None);
+        return Ok(Check::No(Reason::BadSignature));
     };
     let sig = ed25519_dalek::Signature::from_bytes(&signature.signature);
-    let good = key.verify_strict(&signed, &sig).is_ok();
-    Ok(good.then_some(signer.name()))
+    if key.verify_strict(&signed, &sig).is_ok() {
+        Ok(Check::Yes(signer.name()))
+    } else {
+        Ok(Check::No(Reason::BadSignature))
+    }
 }
 
 /// The bytes of a signature file between its `BEGIN` and `END` lines, undone from base64.
@@ -121,4 +144,55 @@ fn unarmor(text: &[u8]) -> Option<Vec<u8>> {
 fn push_text(out: &mut Vec<u8>, text: &[u8]) {
     out.extend_from_slice(&(text.len() as u32).to_be_bytes());
     out.extend_from_slice(text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_signers;
+
+    // The case `another-signer`: `ben` signed `NOTE` for `release`.
+    const SIG: &[u8] = b"-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgpul6KeX4fJ++tmtecesenNz1WG
+0kYQdVpwjMv+gQmt8AAAAHcmVsZWFzZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy
+NTUxOQAAAEDA0V50g172KHkUFJpRMBSRN6Y1OzjOLzFRRomTrzXG6FIDJqqLGJ1AGv37OV
+IZibhpH2hRR2jEcNU7zsJzMF4G
+-----END SSH SIGNATURE-----
+";
+    const SIGNERS: &[u8] = b"ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEpeMJGK9sAjTSzJU2pY6Dp0TfHZvS5RLJ2ppK2QTAtN laptop
+ben@example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKbpeinl+HyfvrZrXnHrHpzc9VhtJGEHVacIzL/oEJrf
+";
+    const NOTE: &[u8] = b"version 1.0 is ready\n";
+
+    #[test]
+    fn a_no_says_which_of_the_three_reasons_it_is() {
+        let sig = parse_signature(SIG).unwrap();
+        let signers = parse_signers(SIGNERS).unwrap();
+        assert_eq!(
+            answer(&sig, &signers, b"release", NOTE),
+            Check::Yes("ben@example.com")
+        );
+        assert_eq!(
+            answer(&sig, &[], b"release", NOTE),
+            Check::No(Reason::UnknownKey)
+        );
+        assert_eq!(
+            answer(&sig, &signers, b"backup", NOTE),
+            Check::No(Reason::OtherPurpose)
+        );
+        assert_eq!(
+            answer(&sig, &signers, b"release", b"version 2.0 is ready\n"),
+            Check::No(Reason::BadSignature)
+        );
+    }
+
+    /// The answer for these bytes. Each test case is one call of it.
+    fn answer<'a>(
+        sig: &Signature,
+        signers: &'a [Signer],
+        purpose: &[u8],
+        file: &[u8],
+    ) -> Check<'a> {
+        check_signature(sig, signers, purpose, file).unwrap()
+    }
 }
