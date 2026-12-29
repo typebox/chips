@@ -1,3 +1,5 @@
 # chips hashes files byte for byte, so each checkout must have the same bytes.
 * text=auto eol=lf
 *.png binary
+# The input files of the cases keep their exact bytes, Windows line ends too.
+days/*/cases/*/files/** -text
