@@ -3,6 +3,8 @@
 Each folder is one day: a puzzle (`README.md`) and the cases that say when the day is done
 (`cases/`). Read them in order. Each day needs only the days before it.
 
+Some days have a `GUIDE.md` too. It leads you through the code step by step.
+
 A case tests a build from outside, so a build in any language can pass it.
 
 | File of a case | Meaning |

@@ -4,6 +4,11 @@ chips shows why you can trust a build. Here you make it, one day at a time. Each
 and cases that say when you are done. The branch `start` has the puzzles and the cases, and only the
 code of day 0.
 
+**Do you want to code now?** Do the three commands of the next part. Then open [day 0, step by
+step](../../days/00-the-empty-tool/GUIDE.md), which takes five minutes, and [day 1, step by
+step](../../days/01-the-fingerprint-of-a-file/GUIDE.md). They tell you which file to open, what to
+write and what you see. The later days have no such guide yet.
+
 New here? [The introduction](../../docs/introduction.md) says what chips is for.
 
 ## What you need
@@ -35,7 +40,7 @@ That is for PowerShell. In each other shell:
 CHIPS_DAY=0 cargo test -p chips --test days
 ```
 
-## Solve a day
+## Solve a day without a guide
 
 1. Read the puzzle of [day 1](../../days/01-the-fingerprint-of-a-file/README.md). Its last part has
    links to the requirements. When the puzzle is not clear, the requirement is right.
@@ -51,7 +56,8 @@ Without `CHIPS_DAY`, the cases of all days run. Then the days that you did not s
 PowerShell, `$env:CHIPS_DAY = $null` takes the number away again.
 
 **Do you want no hints?** Then read `BUILD.md` in the folder of a day only after you solve that day.
-It tells how the build of the AI model went. The branch `main` has the full answers.
+It tells how the build of the AI model went. A `GUIDE.md` has answers too, but on the website they
+stay closed until you open them. The branch `main` has the full answers.
 
 ## Another language
 
