@@ -1,8 +1,8 @@
 # The build of day 8
 
-`claude-haiku-5-5` solved day 8 on 2026-12-30, alone in a copy of this repository. This is the build
-that is in this repository. [Its record](../../../days/08-is-it-still-true/BUILD.md) has the verdict
-of each judge.
+`claude-haiku-5-5` solved day 8 on 2026-12-30, alone in a copy of this repository. This repository
+has this build, with the repeated code removed later. [Its
+record](../../../days/08-is-it-still-true/BUILD.md) has the verdict of each judge.
 
 **This folder holds the answer.** If you want to solve day 8, do that first.
 

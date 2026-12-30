@@ -5,7 +5,7 @@
 | Puzzle, cases, proof and documents | `claude-opus-5-6`. `sha256sum` and `ssh-keygen` agreed with each case that ends with 0 or 1. |
 | Review of the puzzle before the build | `claude-sonnet-5-6` |
 | Code | `claude-haiku-5-5`, in one round |
-| Changes to the code by somebody else | None |
+| Changes to the code by somebody else | `claude-opus-5-6` removed repeated code after the build. See below. |
 
 **Before the build, 2026-12-30.** The review found 11 kinds of wrong program that passed all the
 cases. One of them accepted a signature on a text that was not exactly the receipt. The puzzle got
@@ -16,11 +16,16 @@ the proof or a case between the start and the end of the build.
 although `cargo test` runs it. So it also wrote a small script of its own for them. That script is
 not in this repository.
 
-Two things in the code can be better. The function `no_answer` is there two times, in `check.rs` and
-in `verify_receipt.rs`. The lines that read a receipt, a signature and a list are also there two
-times. Both copies do the same, and nobody changed them.
+**A change after the build, 2026-12-30.** Two parts of the code of Haiku were there two times, in
+`check.rs` and in `verify_receipt.rs`: the function `no_answer`, and the lines that read a receipt,
+a signature and a list. `claude-opus-5-6` put them in one place. [The patch of
+Haiku](../../docs/trials/day-08/haiku.patch) has the code before this change.
 
-The judge ran these checks after the builder stopped.
+The program before and the program after gave the same exit code, output and messages in all 259
+cases of days 7 and 8. The judge then ran the cases of all days, the three proofs and the random
+tests again. All pass, with 3278 more sets of files for this day and 2334 more receipts for day 7.
+
+The judge ran these checks on the build of Haiku, after the builder stopped.
 
 | Judge | Version | Verdict |
 |---|---|---|
