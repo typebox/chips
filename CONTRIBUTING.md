@@ -1,5 +1,8 @@
 # Contributing
 
+This page is for people who change chips itself, on the branch `main`. To play, start with [day 0,
+step by step](days/00-the-empty-tool/GUIDE.md).
+
 - One day for each change, in order. Merge day N before you start day N+1.
 - A day fits on one page. If it does not, it is two days.
 - A day holds the puzzle, its cases, its documents, its new words and the code. Write the puzzle in
@@ -19,7 +22,7 @@
 - When a day shows that the plan is wrong, stop and change `docs/plan.md` first.
 - After a day is on `main`, run `play/start.sh`. It brings the puzzle to the branch `start`, and not
   the answer.
-- `days/run.rs` and `.github` judge the forks of the players. The website counts each version of
+- `days/run.rs` and `.github` decide which days a fork solved. The website counts each version of
   them that is in the history of `main`.
 
 ## Who writes the code

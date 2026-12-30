@@ -2,9 +2,10 @@
 
 **Status: accepted on 2026-12-29.** The order can still change when a day shows that it is wrong.
 
-Each day needs only days before it. "Judge" is the outside tool that says whether chips is right. A
-day with a **Proof** has one more judge: a proof tool. It looks for an input, up to a set size, that
-makes a statement false. The cases stay the contract, because a build in any language can run them.
+Each day needs only days before it. The line **Judge** names the outside tool that gives the verdict
+on the build. On a day with a **Proof**, a proof tool gives one too. It looks for an input, up to a
+set size, that makes a statement false. The cases stay the contract, because a build in any language
+can run them.
 
 - **Each day** brings its own documents: requirements, decisions, their lenses, and the new words.
 - **Three ideas come first, by hand.** Day 0 shows the requirement and the decision, day 1 the
@@ -157,8 +158,8 @@ You learn to take a verdict from a test runner, and not to run the tests yoursel
 ### Day 13. The gate
 You learn to turn all of this into one yes or no for a pipeline. The hook grows here: a plugin can
 now add findings.
-- **Requirement:** each requirement has a current receipt, or the gate says no. The gate
-  uses no AI and no network.
+- **Requirement:** each requirement has a current receipt, or the gate says no. The gate uses no AI
+  and no network.
 - **Cases:** all good; no evidence; an old receipt; an empty repository; the same findings in the
   same order each time.
 - **New words:** gate, finding.
@@ -296,7 +297,7 @@ More plugins, in no order yet:
 - **B. What does an id look like?** A short name that says the requirement, such as
   `RQ-list-order-is-bytes`, which is also the file name. [The
   decision](epics/foundations/decisions/DD-ids-are-short-names.md) says why.
-- **Where is the specification?** In [the epics](epics/README.md), in the form that chips learns to
+- **Where are the requirements?** In [the epics](epics/README.md), in the form that chips learns to
   read from day 4 on. Each day brings its own.
 - **Where are the explanations?** In the folder `lenses` of each epic, apart from the requirements.
   [The decision](epics/foundations/decisions/DD-lenses-have-their-own-files.md) says why.

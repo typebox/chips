@@ -3,6 +3,9 @@
 Read this page first. It says what chips is for, and how its documents work together. It needs no
 knowledge of the code.
 
+chips is a tool, and this repository is a course in which you write it yourself. There is a finished
+example of days 0 to 8. It cannot check a whole repository yet, so do not use it for real work.
+
 **Today, the example build of chips can take fingerprints, check signatures, read a requirement,
 write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
 still true. The rest of this page is the goal**, and [the plan](plan.md) says on which day each part
@@ -11,8 +14,8 @@ yourself.
 
 ## The question
 
-Your team ships a program. Somebody asks: "You promised that it refuses a wrong password. How do you
-know that it does, in this version?"
+Your team ships a program. One exact version of it, byte for byte, is a **build**. Somebody asks:
+"You promised that it refuses a wrong password. How do you know that it does, in this version?"
 
 Most teams have the parts of an answer, but the parts are not tied together. The promise is in one
 place, the test is in another place, and the result of the test is gone. Perhaps the promise changed
@@ -27,14 +30,15 @@ chips ties the parts together, and tells you when one of them changes.
 | 1 | What did we promise? | A **requirement**: a small document that is true or false |
 | 2 | Who checked it, and what did they say? | **Evidence**: the tool, its version and its verdict |
 | 3 | For which program? | The **fingerprint** of the exact program: a short text that changes when one byte changes |
-| 4 | Who stands behind this? | A **receipt** with all of that, and the **signature** of a person on it |
-| 5 | Is it still true today? | One yes or no for a pipeline, the **gate** |
+| 4 | Who stands behind this? | A **receipt** with all of that. A person signs it, and the **signature** is in a second file |
+| 5 | Is it still true today? | One yes or no. `chips check` gives it for one receipt, and later the **gate** gives it for a whole repository |
 
 A **verdict** is "pass" or "fail". A pipeline is the list of steps that a program goes through
 before you ship it.
 
 Change one byte of the requirement or of the program, and its fingerprint changes. Then the receipt
-does not agree any more, and the gate says no until somebody checks again.
+does not agree any more, and chips says no until somebody checks again. That works today for one
+receipt. The gate is in the plan for day 13.
 
 The person signs with their own tool, `ssh-keygen`. chips never signs, and it never sees a private
 key.
@@ -42,6 +46,8 @@ key.
 Three things are always true:
 
 - **chips is never the judge.** A test runner or a proof tool gives the verdict. chips files it.
+  Today a person types that verdict, and chips cannot know if it is true. Day 12 of the plan takes
+  it from the report of the tool.
 - **"I do not know" is not "yes".** When chips cannot do the work, it says so, and not that all is
   well.
 - **You can check chips.** Common tools that know nothing about chips, such as `sha256sum` and
@@ -75,7 +81,8 @@ docs/
 ## One requirement, from end to end
 
 This repository grows one **day** at a time. Each day has a puzzle, and **cases** that test the
-program: files go in, and an answer comes out.
+program: files go in, and an answer comes out. In your own team, your own tests take the place of
+the cases.
 
 This is a full requirement of day 2. It has an id, a title, and a statement that is true or false:
 
@@ -92,9 +99,10 @@ line does not matter.
 2. **Its lenses** are in a file with the same name in the folder `lenses`. They say why, what an
    engineer must watch, and what it means for a business analyst.
 3. **A case shows it.** The case `capital-first` has a file `proves` with this id in it. So you can
-   go from the promise to the test, and back.
-4. **A judge says if the case is right.** The expected answer comes from `sha256sum`, and not from
-   chips.
+   go from the promise to the test, and back. On the website, the page of a requirement names its
+   cases.
+4. **An outside tool says what is right.** The expected answer of the case comes from `sha256sum`,
+   and not from chips.
 5. **A receipt ties them together:** the fingerprint of this file, the verdict, and the fingerprint
    of the program.
 
