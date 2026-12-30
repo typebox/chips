@@ -1,0 +1,39 @@
+# Runs the cases of each day in a job of its own. The website reads the names and the results of these
+# jobs, so "Day 3" is green when all the cases of day 3 pass.
+name: days
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  list:
+    name: Find the days
+    runs-on: ubuntu-24.04
+    outputs:
+      days: ${{ steps.find.outputs.days }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: find
+        run: echo "days=[$(ls -d days/[0-9]*/ | sed 's#^days/0*\([0-9][0-9]*\)-.*#\1#' | paste -sd,)]" >> "$GITHUB_OUTPUT"
+  day:
+    name: Day ${{ matrix.day }}
+    needs: list
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        day: ${{ fromJSON(needs.list.outputs.days) }}
+    env:
+      CHIPS_DAY: ${{ matrix.day }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # A build in another language: `build.sh` makes it, and puts it at `./chips`.
+      - if: hashFiles('build.sh') != ''
+        run: sh build.sh && echo "CHIPS_BIN=$PWD/chips" >> "$GITHUB_ENV"
+      - run: cargo test -p chips --test days
