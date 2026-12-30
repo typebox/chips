@@ -61,26 +61,32 @@ impl Plugin for VerifyReceipt {
             Ok(bytes) => bytes,
             Err(e) => return no_answer(err, signers_path, e),
         };
-        let Some(sig) = parse_signature(&signature_text) else {
-            return no_answer(
-                err,
-                signature_path,
-                "not an SSH signature of the form chips reads",
-            );
-        };
-        let Some(list) = parse_signers(&signers_text) else {
-            return no_answer(
-                err,
-                signers_path,
-                "not a list of signers of the form chips reads",
-            );
-        };
-        if let Err(refusal) =
-            check_document(&receipt_bytes, RECEIPT_MAX).and_then(|()| check_lines(&receipt_bytes))
-        {
-            writeln!(err, "{}", refusal_message(receipt_path, &refusal))?;
-            return Ok(Exit::Error);
+        // Every file with a wrong form is named on standard error, the receipt first. Then there is no
+        // answer, so a no is not given.
+        let receipt_check =
+            check_document(&receipt_bytes, RECEIPT_MAX).and_then(|()| check_lines(&receipt_bytes));
+        let sig = parse_signature(&signature_text);
+        let list = parse_signers(&signers_text);
+        if let Err(refusal) = &receipt_check {
+            writeln!(err, "{}", refusal_message(receipt_path, refusal))?;
         }
+        if sig.is_none() {
+            writeln!(
+                err,
+                "{}: not an SSH signature of the form chips reads",
+                signature_path.display()
+            )?;
+        }
+        if list.is_none() {
+            writeln!(
+                err,
+                "{}: not a list of signers of the form chips reads",
+                signers_path.display()
+            )?;
+        }
+        let (Some(sig), Some(list), Ok(())) = (sig, list, receipt_check) else {
+            return Ok(Exit::Error);
+        };
         match check_signature(&sig, &list, PURPOSE, &receipt_bytes[..]) {
             Ok(Check::Yes(name)) => {
                 writeln!(out, "signer: {name}")?;

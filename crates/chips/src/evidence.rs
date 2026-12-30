@@ -3,7 +3,7 @@
 
 use crate::hash::open_regular;
 use crate::read::{file_bytes, refusal_message};
-use chips_core::{evidence_line, read_requirement, sha256_hex};
+use chips_core::{MAX_LEN, evidence_line, read_requirement, sha256_hex};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
@@ -49,7 +49,7 @@ impl Plugin for Evidence {
             Err(reason) => return value_refusal(err, "tool-version", reason),
         };
         let requirement_path = Path::new(requirement);
-        let requirement_text = match file_bytes(requirement_path) {
+        let requirement_text = match file_bytes(requirement_path, MAX_LEN) {
             Ok(text) => text,
             Err(e) => {
                 writeln!(err, "{}: {e}", requirement_path.display())?;
