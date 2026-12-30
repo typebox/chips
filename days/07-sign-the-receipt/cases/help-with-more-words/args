@@ -1,0 +1,5 @@
+verify-receipt
+--help
+receipt.txt
+receipt.txt.sig
+signers
