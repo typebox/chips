@@ -3,8 +3,8 @@
 Read this page first. It says what chips is for, and how its documents work together. It needs no
 knowledge of the code.
 
-**Today, chips can take fingerprints, check signatures and read a requirement. The rest of this page
-is the goal**, and [the plan](plan.md) says on which day each part comes.
+**Today, chips can take fingerprints, check signatures, read a requirement and write evidence. The
+rest of this page is the goal**, and [the plan](plan.md) says on which day each part comes.
 
 ## The question
 
@@ -110,8 +110,8 @@ the fingerprint of the promise.
 
 ## What is there today
 
-Days 1 and 2 make fingerprints, day 3 checks signatures, and day 4 reads one requirement. Evidence,
-receipts and the gate come later.
+Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one requirement, and day 5
+writes one item of evidence. Receipts and the gate come later.
 
 The cases of all days run with one command, `cargo test`. chips cannot walk through all its
 documents yet, so people still check two things: that each requirement has a case, and that each

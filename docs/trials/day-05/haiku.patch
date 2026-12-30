@@ -1,0 +1,315 @@
+From 21871de7d5124ee03d9b3470f32e53c4cce58a29 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 11:05:10 +1100
+Subject: [PATCH] Day 5, try 1: passes
+
+Added evidence_line to chips-core: one line of an item of evidence, the name,
+a colon, a space, the value and a line end. It uses the title check of day 4,
+is_title, so a value cannot hold a line end or change another line.
+
+Added the command chips evidence. It checks the verdict, the tool and the
+version before it reads a file, then reads the requirement as chips read does,
+hashes the requirement and the build, and prints the six lines with
+evidence_line. The reading of a file and the message of a refusal are now
+shared by chips read and chips evidence.
+
+All three checks pass: cargo fmt --check, cargo clippy --all-targets -D
+warnings, and cargo test, which runs every case of days 0 to 5.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/evidence.rs    |  36 +++++++++
+ crates/chips-core/src/lib.rs         |   4 +-
+ crates/chips-core/src/requirement.rs |   2 +-
+ crates/chips/src/evidence.rs         | 115 +++++++++++++++++++++++++++
+ crates/chips/src/main.rs             |   4 +-
+ crates/chips/src/read.rs             |  41 ++++++----
+ 6 files changed, 185 insertions(+), 17 deletions(-)
+ create mode 100644 crates/chips-core/src/evidence.rs
+ create mode 100644 crates/chips/src/evidence.rs
+
+diff --git a/crates/chips-core/src/evidence.rs b/crates/chips-core/src/evidence.rs
+new file mode 100644
+index 0000000..19271c3
+--- /dev/null
++++ b/crates/chips-core/src/evidence.rs
+@@ -0,0 +1,36 @@
++//! Writes the lines of an item of evidence. A value of a line has the limits of a title, so that
++//! no value can add a line or change another one, as `RQ-no-value-changes-another-line` says.
++
++use crate::requirement::is_title;
++
++/// Writes one line of an item of evidence at the start of `line`, and returns its length in bytes.
++///
++/// The line is the `name`, a colon, a space, the `value` and a `\n`. The name is taken as it is. It
++/// returns `None` for a value that a title cannot be, as `RQ-yaml-reads-the-same-header` says, and
++/// also when `line` is shorter than the line. There is no other reason. The caller gives a `line`
++/// of at least `name.len() + value.len() + 3` bytes.
++pub fn evidence_line(name: &[u8], value: &[u8], line: &mut [u8]) -> Option<usize> {
++    if !is_title(value) {
++        return None;
++    }
++    let len = name.len() + value.len() + 3;
++    let line = line.get_mut(..len)?;
++    let mut at = 0;
++    let mut i = 0;
++    while i < name.len() {
++        line[at] = name[i];
++        at += 1;
++        i += 1;
++    }
++    line[at] = b':';
++    line[at + 1] = b' ';
++    at += 2;
++    i = 0;
++    while i < value.len() {
++        line[at] = value[i];
++        at += 1;
++        i += 1;
++    }
++    line[at] = b'\n';
++    Some(len)
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index acd0402..19aa9c2 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -7,15 +7,17 @@
+ //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
+ //! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
+ //! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
+-//! [`header_line`].
++//! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`].
+ //! `docs/plan.md` has the order.
+ 
+ mod base64;
++mod evidence;
+ mod requirement;
+ mod signature;
+ mod signers;
+ mod ssh;
+ 
++pub use evidence::evidence_line;
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, next_line, read_requirement,
+ };
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+index 1cb72fb..7661a23 100644
+--- a/crates/chips-core/src/requirement.rs
++++ b/crates/chips-core/src/requirement.rs
+@@ -174,7 +174,7 @@ fn is_id(id: &[u8]) -> bool {
+ 
+ /// Whether `title` is not empty, and YAML reads it as the same text. It refuses the forms that
+ /// `RQ-yaml-reads-the-same-header` lists.
+-fn is_title(title: &[u8]) -> bool {
++pub(crate) fn is_title(title: &[u8]) -> bool {
+     if title.is_empty() {
+         return false;
+     }
+diff --git a/crates/chips/src/evidence.rs b/crates/chips/src/evidence.rs
+new file mode 100644
+index 0000000..ffe7b22
+--- /dev/null
++++ b/crates/chips/src/evidence.rs
+@@ -0,0 +1,115 @@
++//! The command `chips evidence <requirement> <build> <verdict> <tool> <tool-version>`: prints an
++//! item of evidence, six plain lines that say which requirement and which build a verdict is for.
++
++use crate::hash::open_regular;
++use crate::read::{file_bytes, refusal_message};
++use chips_core::{evidence_line, read_requirement, sha256_hex};
++use chips_plugin::{Exit, Plugin};
++use std::ffi::{OsStr, OsString};
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips evidence <requirement> <build> <verdict> <tool> <tool-version>";
++
++/// The plugin of `chips evidence`.
++pub struct Evidence;
++
++impl Plugin for Evidence {
++    fn name(&self) -> &'static str {
++        "evidence"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print an item of evidence: a verdict with its requirement, its build and its tool"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [requirement, build, verdict, tool, version] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The values are checked before a file is read, so a wrong value has no file to blame.
++        let verdict = match verdict.to_str() {
++            Some(v @ ("pass" | "fail")) => v,
++            _ => return value_refusal(err, "verdict", "it is not pass or fail"),
++        };
++        let tool = match plain(tool) {
++            Ok(text) => text,
++            Err(reason) => return value_refusal(err, "tool", reason),
++        };
++        let version = match plain(version) {
++            Ok(text) => text,
++            Err(reason) => return value_refusal(err, "tool-version", reason),
++        };
++        let requirement_path = Path::new(requirement);
++        let requirement_text = match file_bytes(requirement_path) {
++            Ok(text) => text,
++            Err(e) => {
++                writeln!(err, "{}: {e}", requirement_path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
++        let req = match read_requirement(&requirement_text) {
++            Ok(req) => req,
++            Err(refusal) => {
++                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
++                return Ok(Exit::Error);
++            }
++        };
++        let build_path = Path::new(build);
++        let build_hash = match open_regular(build_path).and_then(sha256_hex) {
++            Ok(hash) => hash,
++            Err(e) => {
++                writeln!(err, "{}: {e}", build_path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
++        let requirement_hash = sha256_hex(&requirement_text[..])?;
++        put(out, "requirement", req.id)?;
++        put(out, "requirement-sha256", requirement_hash.as_bytes())?;
++        put(out, "build-sha256", build_hash.as_bytes())?;
++        put(out, "verdict", verdict.as_bytes())?;
++        put(out, "tool", tool)?;
++        put(out, "tool-version", version)?;
++        // A fail is good evidence too, so it ends with the same exit code as a pass.
++        Ok(Exit::Pass)
++    }
++}
++
++/// The value of a tool or of a version, when it is UTF-8 and has the limits of a title. Otherwise
++/// the reason, in words.
++fn plain(value: &OsStr) -> Result<&[u8], &'static str> {
++    let Some(text) = value.to_str() else {
++        return Err("it is not UTF-8");
++    };
++    if text.is_empty() {
++        return Err("it is empty");
++    }
++    // Only the check matters here, so the line is made and dropped. Its name is four bytes.
++    let mut line = vec![0; text.len() + 7];
++    match evidence_line(b"tool", text.as_bytes(), &mut line) {
++        Some(_) => Ok(text.as_bytes()),
++        None => Err("it has a character or a form that a title cannot have"),
++    }
++}
++
++/// Writes why a value is wrong, and ends with [`Exit::Usage`], because the command line is wrong.
++fn value_refusal(err: &mut dyn Write, name: &str, reason: &str) -> io::Result<Exit> {
++    writeln!(err, "{name}: {reason}")?;
++    Ok(Exit::Usage)
++}
++
++/// Writes one line of the item: the name, then the value.
++fn put(out: &mut dyn Write, name: &str, value: &[u8]) -> io::Result<()> {
++    let mut line = vec![0; name.len() + value.len() + 3];
++    let n = evidence_line(name.as_bytes(), value, &mut line)
++        .ok_or_else(|| io::Error::other(format!("cannot make the line {name}")))?;
++    out.write_all(&line[..n])
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index ea2952b..01f50d7 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -1,5 +1,6 @@
+ //! The default build of chips. The list below is all that is in it.
+ 
++mod evidence;
+ mod hash;
+ mod hash_list;
+ mod read;
+@@ -9,11 +10,12 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 4] = [
++    let plugins: [&dyn Plugin; 5] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+         &read::ReadRequirement,
++        &evidence::Evidence,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/read.rs b/crates/chips/src/read.rs
+index 89d4819..b171777 100644
+--- a/crates/chips/src/read.rs
++++ b/crates/chips/src/read.rs
+@@ -31,14 +31,13 @@ impl Plugin for ReadRequirement {
+             return Ok(Exit::Usage);
+         };
+         let path = Path::new(file);
+-        // One byte more than the largest file is read, so that a larger file is seen as larger.
+-        let mut text = Vec::new();
+-        let read = open_regular(path)
+-            .and_then(|opened| opened.take(MAX_LEN as u64 + 1).read_to_end(&mut text));
+-        if let Err(e) = read {
+-            writeln!(err, "{}: {e}", path.display())?;
+-            return Ok(Exit::Error);
+-        }
++        let text = match file_bytes(path) {
++            Ok(text) => text,
++            Err(e) => {
++                writeln!(err, "{}: {e}", path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
+         match read_requirement(&text) {
+             Ok(req) => {
+                 out.write_all(req.id)?;
+@@ -47,14 +46,28 @@ impl Plugin for ReadRequirement {
+                 out.write_all(b"\n")?;
+                 Ok(Exit::Pass)
+             }
+-            Err(Refusal::Line { line, reason }) => {
+-                writeln!(err, "{}:{line}: {reason}", path.display())?;
+-                Ok(Exit::Error)
+-            }
+-            Err(Refusal::Document(reason)) => {
+-                writeln!(err, "{}: {reason}", path.display())?;
++            Err(refusal) => {
++                writeln!(err, "{}", refusal_message(path, &refusal))?;
+                 Ok(Exit::Error)
+             }
+         }
+     }
+ }
++
++/// The bytes of the regular file at `path`. One byte more than the largest file is read, so that a
++/// larger file is seen as larger.
++pub(crate) fn file_bytes(path: &Path) -> io::Result<Vec<u8>> {
++    let mut text = Vec::new();
++    open_regular(path)?
++        .take(MAX_LEN as u64 + 1)
++        .read_to_end(&mut text)?;
++    Ok(text)
++}
++
++/// The message on standard error for a requirement at `path` that chips refuses.
++pub(crate) fn refusal_message(path: &Path, refusal: &Refusal) -> String {
++    match refusal {
++        Refusal::Line { line, reason } => format!("{}:{line}: {reason}", path.display()),
++        Refusal::Document(reason) => format!("{}: {reason}", path.display()),
++    }
++}
