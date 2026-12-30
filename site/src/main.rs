@@ -512,9 +512,11 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 </div>
 <section class="after-puzzle open">
 <h2 id="cases">{count} cases say when you are done</h2>
-<p>Write your build in any language. Set <code>CHIPS_BIN</code> to its full path, and run this in the repository:</p>
-<pre><code>cargo test -p chips --test days</code></pre>
-<p>Set <code>CHIPS_DAY</code> to <code>{n}</code> to run only the cases of this day. Work on the branch <code>start</code>: the branch <code>main</code> has the answers.</p>
+<p>Write the code in the folder <code>crates</code>, on the branch <code>start</code>. The branch <code>main</code> has the answers. Then run the cases of this day in PowerShell:</p>
+<pre><code>$env:CHIPS_DAY = {n}; cargo test -p chips --test days</code></pre>
+<p>Or in another shell:</p>
+<pre><code>CHIPS_DAY={n} cargo test -p chips --test days</code></pre>
+<p>Without <code>CHIPS_DAY</code>, the cases of all days run. Is your build in another language? Then set <code>CHIPS_BIN</code> to its full path first.</p>
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
 {rows}</tbody></table></div></details>
@@ -586,7 +588,18 @@ ana
 {rows}</ol>
 </section>
 <section>
-<h2>Your fork keeps the score</h2>
+<h2>Play on your own computer</h2>
+<p>You need Git and <a href="https://rustup.rs">Rust</a>, and no account.</p>
+<ol>
+<li>Get the branch <code>start</code>. It has the puzzles and only the code of day 0. Write the address or the folder of the repository in place of <code>ADDRESS</code>:
+<pre><code>git clone --single-branch --branch start ADDRESS chips-play</code></pre></li>
+<li>Read the mission, and write the code in the folder <code>crates</code>.</li>
+<li>Run the cases. The page of each mission has the command.</li>
+<li>Press the button below the mission when all its cases pass. The next one opens. This browser remembers it, and nobody else sees it.</li>
+</ol>
+</section>
+<section>
+<h2>Or let your fork keep the score</h2>
 <p>Solve the missions in your own fork of chips. Its pipeline runs the cases of each day, and this page shows what passed. There is no account here and no database.</p>
 <form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
 <div id="fork-state" role="status"></div>

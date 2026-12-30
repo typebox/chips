@@ -33,4 +33,5 @@ the fork is the source of truth, and there is no database, no login and no serve
 
 - A page of a requirement or a decision has its three lenses below it.
 - The site leaves `docs/trials` out, because it holds answers.
-- Without a fork, you say that a mission is solved, after the cases say it.
+- Without a fork, you say that a mission is solved, after the cases say it. The browser keeps that
+  on your computer.
