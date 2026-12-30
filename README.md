@@ -9,9 +9,10 @@ to the exact bytes, and tells you when something changed after.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 7. The tool can take the fingerprint of a file and of a list of files, and check a
+**State:** day 8. The tool can take the fingerprint of a file and of a list of files, and check a
 signature. It can read one requirement, write one item of evidence, and write a receipt. It also
-says who signed a receipt. It can do nothing more. Do not use it for real work.
+says who signed a receipt, and if the receipt is still true for the files of today. It can do
+nothing more. Do not use it for real work.
 
 ## One day at a time
 
