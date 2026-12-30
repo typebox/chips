@@ -9,9 +9,9 @@ to the exact bytes, and tells you when something changed after.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 5. The tool can take the fingerprint of a file and of a list of files, check a
-signature, read one requirement, and write one item of evidence. It can do nothing more. Do not use
-it for real work.
+**State:** day 6. The tool can take the fingerprint of a file and of a list of files, and check a
+signature. It can read one requirement, write one item of evidence, and write a receipt. It can do
+nothing more. Do not use it for real work.
 
 ## One day at a time
 
@@ -19,8 +19,8 @@ This repository is also the tutorial of how chips works. Each day has a puzzle, 
 when it is solved, and code that passes them. Start at [day 0](days/00-the-empty-tool/README.md).
 The [plan](docs/plan.md) lists the days to come.
 
-Do you want to play it? [The website](site/README.md) shows the days as missions. You make it on your
-own computer with one command.
+Do you want to play it? [The website](site/README.md) shows the days as missions. You make it on
+your own computer with one command.
 
 A small AI model writes the code from the puzzle and the cases, and an outside tool judges it. Each
 day says [who the builder was](days/01-the-fingerprint-of-a-file/BUILD.md) and what the judge said.

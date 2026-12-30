@@ -1,0 +1,339 @@
+From 937543e8927ac43e6c6944950b0ef21239ecee9d Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 15:18:23 +1100
+Subject: [PATCH] Day 6, try 1: passes
+
+- Add evidence_value to chips-core: reads one line of evidence back, with the proof's rules.
+- Expose is_id from chips-core so the receipt can check the id.
+- Add chips receipt: reads the requirement, the evidence and the build, prints the evidence
+  with a receipt line when all three agree, else says which point is false.
+- cargo fmt --check, clippy -D warnings and cargo test pass; all day cases pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/evidence.rs    |  37 +++++
+ crates/chips-core/src/lib.rs         |   7 +-
+ crates/chips-core/src/requirement.rs |   2 +-
+ crates/chips/src/main.rs             |   4 +-
+ crates/chips/src/receipt.rs          | 199 +++++++++++++++++++++++++++
+ 5 files changed, 244 insertions(+), 5 deletions(-)
+ create mode 100644 crates/chips/src/receipt.rs
+
+diff --git a/crates/chips-core/src/evidence.rs b/crates/chips-core/src/evidence.rs
+index 19271c3..57c4201 100644
+--- a/crates/chips-core/src/evidence.rs
++++ b/crates/chips-core/src/evidence.rs
+@@ -34,3 +34,40 @@ pub fn evidence_line(name: &[u8], value: &[u8], line: &mut [u8]) -> Option<usize
+     line[at] = b'\n';
+     Some(len)
+ }
++
++/// Reads one line of an item of evidence at the start of `text`. It returns the value, and the text
++/// after the line.
++///
++/// It returns a value only when `evidence_line` writes exactly these bytes for this `name` and this
++/// value. So it returns `None` for another name, for a value that a title cannot be, and for a line
++/// that has no `\n` at its end. There is no other reason.
++pub fn evidence_value<'a>(name: &[u8], text: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
++    // The name, a colon and a space come first.
++    let start = name.len() + 2;
++    if text.len() < start {
++        return None;
++    }
++    let mut i = 0;
++    while i < name.len() {
++        if text[i] != name[i] {
++            return None;
++        }
++        i += 1;
++    }
++    if text[name.len()] != b':' || text[name.len() + 1] != b' ' {
++        return None;
++    }
++    // The value ends at the first `\n`. A title has no `\n`, so that is its end.
++    let mut end = start;
++    while end < text.len() && text[end] != b'\n' {
++        end += 1;
++    }
++    if end == text.len() {
++        return None;
++    }
++    let value = &text[start..end];
++    if !is_title(value) {
++        return None;
++    }
++    Some((value, &text[end + 1..]))
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 19aa9c2..8263f7a 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -7,7 +7,8 @@
+ //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
+ //! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
+ //! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
+-//! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`].
++//! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
++//! one back, with [`evidence_value`].
+ //! `docs/plan.md` has the order.
+ 
+ mod base64;
+@@ -17,9 +18,9 @@ mod signature;
+ mod signers;
+ mod ssh;
+ 
+-pub use evidence::evidence_line;
++pub use evidence::{evidence_line, evidence_value};
+ pub use requirement::{
+-    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, next_line, read_requirement,
++    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+ };
+ pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
+ pub use signers::{Signer, parse_signers};
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+index 7661a23..17eb155 100644
+--- a/crates/chips-core/src/requirement.rs
++++ b/crates/chips-core/src/requirement.rs
+@@ -154,7 +154,7 @@ fn after_prefix<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
+ 
+ /// Whether `id` is `RQ-` and one or more words, with one `-` between the words. A word has only
+ /// the bytes `a` to `z` and `0` to `9`.
+-fn is_id(id: &[u8]) -> bool {
++pub fn is_id(id: &[u8]) -> bool {
+     if id.len() < 4 || id[0] != b'R' || id[1] != b'Q' || id[2] != b'-' {
+         return false;
+     }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 01f50d7..2238b67 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -4,18 +4,20 @@ mod evidence;
+ mod hash;
+ mod hash_list;
+ mod read;
++mod receipt;
+ mod verify;
+ 
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 5] = [
++    let plugins: [&dyn Plugin; 6] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+         &read::ReadRequirement,
+         &evidence::Evidence,
++        &receipt::Receipt,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/receipt.rs b/crates/chips/src/receipt.rs
+new file mode 100644
+index 0000000..408f322
+--- /dev/null
++++ b/crates/chips/src/receipt.rs
+@@ -0,0 +1,199 @@
++//! The command `chips receipt <requirement> <build> <evidence>`: when the requirement, the build and
++//! the evidence agree, prints a receipt. The receipt is the evidence with one line before it.
++
++use crate::hash::open_regular;
++use crate::read::{file_bytes, refusal_message};
++use chips_core::{MAX_LEN, Refusal, evidence_value, is_id, read_requirement, sha256_hex};
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips receipt <requirement> <build> <evidence>";
++
++/// The plugin of `chips receipt`.
++pub struct Receipt;
++
++impl Plugin for Receipt {
++    fn name(&self) -> &'static str {
++        "receipt"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print a receipt when a requirement, a build and an item of evidence agree"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [requirement, build, evidence] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // All three files are read and checked before the answer. A file that is wrong has no answer.
++        let requirement_path = Path::new(requirement);
++        let requirement_text = match file_bytes(requirement_path) {
++            Ok(text) => text,
++            Err(e) => {
++                writeln!(err, "{}: {e}", requirement_path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
++        let req = match read_requirement(&requirement_text) {
++            Ok(req) => req,
++            Err(refusal) => {
++                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
++                return Ok(Exit::Error);
++            }
++        };
++        let evidence_path = Path::new(evidence);
++        let evidence_text = match file_bytes(evidence_path) {
++            Ok(text) => text,
++            Err(e) => {
++                writeln!(err, "{}: {e}", evidence_path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
++        let item = match read_item(&evidence_text) {
++            Ok(item) => item,
++            Err(refusal) => {
++                writeln!(err, "{}", refusal_message(evidence_path, &refusal))?;
++                return Ok(Exit::Error);
++            }
++        };
++        let build_path = Path::new(build);
++        let build_hash = match open_regular(build_path).and_then(sha256_hex) {
++            Ok(hash) => hash,
++            Err(e) => {
++                writeln!(err, "{}: {e}", build_path.display())?;
++                return Ok(Exit::Error);
++            }
++        };
++        let requirement_hash = sha256_hex(&requirement_text[..])?;
++        // Each point that is false has its word on standard error. A point that agrees has none.
++        let mut no = false;
++        if item.id != req.id || item.requirement_sha256 != requirement_hash.as_bytes() {
++            writeln!(err, "requirement: the evidence is for another requirement")?;
++            no = true;
++        }
++        if item.build_sha256 != build_hash.as_bytes() {
++            writeln!(err, "build: the evidence is for another build")?;
++            no = true;
++        }
++        if item.verdict != b"pass" {
++            writeln!(err, "verdict: the verdict is not pass")?;
++            no = true;
++        }
++        if no {
++            return Ok(Exit::Fail);
++        }
++        out.write_all(b"receipt: 1\n")?;
++        out.write_all(&evidence_text)?;
++        Ok(Exit::Pass)
++    }
++}
++
++/// The values of an item of evidence that a receipt compares, as the bytes of the file.
++struct Item<'a> {
++    id: &'a [u8],
++    requirement_sha256: &'a [u8],
++    build_sha256: &'a [u8],
++    verdict: &'a [u8],
++}
++
++/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
++/// nothing after the sixth line.
++fn read_item(text: &[u8]) -> Result<Item<'_>, Refusal> {
++    if text.len() > MAX_LEN {
++        return Err(Refusal::Document("the file is larger than 1 MiB"));
++    }
++    if std::str::from_utf8(text).is_err() {
++        return Err(Refusal::Document("the file is not UTF-8"));
++    }
++    let (id, rest) = line(
++        text,
++        1,
++        "requirement",
++        is_id,
++        "the id is not the form of an id",
++    )?;
++    let (requirement_sha256, rest) = line(
++        rest,
++        2,
++        "requirement-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    let (build_sha256, rest) = line(
++        rest,
++        3,
++        "build-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    let (verdict, rest) = line(
++        rest,
++        4,
++        "verdict",
++        is_verdict,
++        "the verdict is not pass or fail",
++    )?;
++    let (_, rest) = line(rest, 5, "tool", any, "")?;
++    let (_, rest) = line(rest, 6, "tool-version", any, "")?;
++    if !rest.is_empty() {
++        return Err(Refusal::Line {
++            line: 7,
++            reason: "there is a line after the sixth line",
++        });
++    }
++    Ok(Item {
++        id,
++        requirement_sha256,
++        build_sha256,
++        verdict,
++    })
++}
++
++/// Reads line `number` of `text`, which must be `name` with a value that `accepts` takes. It
++/// returns the value, and the text after the line.
++fn line<'a>(
++    text: &'a [u8],
++    number: usize,
++    name: &str,
++    accepts: fn(&[u8]) -> bool,
++    reason: &'static str,
++) -> Result<(&'a [u8], &'a [u8]), Refusal> {
++    let Some((value, rest)) = evidence_value(name.as_bytes(), text) else {
++        return Err(Refusal::Line {
++            line: number,
++            reason: "the line is missing, or it has another name or another value",
++        });
++    };
++    if !accepts(value) {
++        return Err(Refusal::Line {
++            line: number,
++            reason,
++        });
++    }
++    Ok((value, rest))
++}
++
++/// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
++fn is_fingerprint(text: &[u8]) -> bool {
++    text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
++}
++
++/// Whether `text` is a verdict that `chips evidence` writes: `pass` or `fail`.
++fn is_verdict(text: &[u8]) -> bool {
++    text == b"pass" || text == b"fail"
++}
++
++/// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.
++fn any(_: &[u8]) -> bool {
++    true
++}
+-- 
+2.45.1.windows.1
+
