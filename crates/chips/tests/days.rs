@@ -66,6 +66,20 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
     {
         wrong.push(format!("stdout is {out:?}, expected {expected:?}"));
     }
+    // The comparison above does not see a Windows line end. This one sees each byte.
+    if let Some(expected) = read("stdout-sha256")
+        && chips_core::sha256_hex(&result.stdout[..]).unwrap() != expected.trim()
+    {
+        wrong.push(format!(
+            "the bytes of stdout are {:?}",
+            String::from_utf8_lossy(&result.stdout)
+        ));
+    }
+    for part in read("stderr-lacks").unwrap_or_default().lines() {
+        if err.contains(part) {
+            wrong.push(format!("stderr-lacks: {part:?} is in {err:?}"));
+        }
+    }
     for (name, actual) in [("stdout-has", &out), ("stderr-has", &err)] {
         for part in read(name).unwrap_or_default().lines() {
             if !actual.contains(part) {

@@ -10,8 +10,10 @@ A case tests a build from outside, so a build in any language can pass it.
 | `args` | The command line, one argument on each line. Empty for no argument. |
 | `line-end` | Optional. A mark, such as `<LF>`. chips gets a `\n` in each place where `args` has this mark. |
 | `exit` | The expected exit code. |
-| `stdout` | Optional. The exact standard output. |
+| `stdout` | Optional. The exact standard output. A Windows line end counts as `\n`. |
+| `stdout-sha256` | Optional. The fingerprint of standard output, with no change to a byte. |
 | `stdout-has`, `stderr-has` | Optional. Each line must be somewhere in that output. |
+| `stderr-lacks` | Optional. No line of it can be in standard error. |
 | `proves` | The requirements that the case shows, one id on each line. |
 | `files/` | Optional. chips runs in a new folder that holds a copy of these files. |
 
