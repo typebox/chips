@@ -174,7 +174,7 @@ fn is_id(id: &[u8]) -> bool {
 
 /// Whether `title` is not empty, and YAML reads it as the same text. It refuses the forms that
 /// `RQ-yaml-reads-the-same-header` lists.
-fn is_title(title: &[u8]) -> bool {
+pub(crate) fn is_title(title: &[u8]) -> bool {
     if title.is_empty() {
         return false;
     }

@@ -31,14 +31,13 @@ impl Plugin for ReadRequirement {
             return Ok(Exit::Usage);
         };
         let path = Path::new(file);
-        // One byte more than the largest file is read, so that a larger file is seen as larger.
-        let mut text = Vec::new();
-        let read = open_regular(path)
-            .and_then(|opened| opened.take(MAX_LEN as u64 + 1).read_to_end(&mut text));
-        if let Err(e) = read {
-            writeln!(err, "{}: {e}", path.display())?;
-            return Ok(Exit::Error);
-        }
+        let text = match file_bytes(path) {
+            Ok(text) => text,
+            Err(e) => {
+                writeln!(err, "{}: {e}", path.display())?;
+                return Ok(Exit::Error);
+            }
+        };
         match read_requirement(&text) {
             Ok(req) => {
                 out.write_all(req.id)?;
@@ -47,14 +46,28 @@ impl Plugin for ReadRequirement {
                 out.write_all(b"\n")?;
                 Ok(Exit::Pass)
             }
-            Err(Refusal::Line { line, reason }) => {
-                writeln!(err, "{}:{line}: {reason}", path.display())?;
-                Ok(Exit::Error)
-            }
-            Err(Refusal::Document(reason)) => {
-                writeln!(err, "{}: {reason}", path.display())?;
+            Err(refusal) => {
+                writeln!(err, "{}", refusal_message(path, &refusal))?;
                 Ok(Exit::Error)
             }
         }
+    }
+}
+
+/// The bytes of the regular file at `path`. One byte more than the largest file is read, so that a
+/// larger file is seen as larger.
+pub(crate) fn file_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let mut text = Vec::new();
+    open_regular(path)?
+        .take(MAX_LEN as u64 + 1)
+        .read_to_end(&mut text)?;
+    Ok(text)
+}
+
+/// The message on standard error for a requirement at `path` that chips refuses.
+pub(crate) fn refusal_message(path: &Path, refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Line { line, reason } => format!("{}:{line}: {reason}", path.display()),
+        Refusal::Document(reason) => format!("{}: {reason}", path.display()),
     }
 }
