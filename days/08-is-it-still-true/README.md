@@ -54,15 +54,23 @@ fingerprint in it. Now the build agrees. Run the check in your head: what does i
 
 **The proof**
 
+You can leave the proof out, because no case needs it.
+
 Everything of the last days comes together in one "yes". So one small function gives it, and a proof
 tool tries to make it wrong. [PROOF.md](PROOF.md) says what the function must look like.
 
 **Check it with tools that know nothing about chips**
 
-You can repeat each yes by hand. Compare the id and the two fingerprints with those in the receipt:
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
+Use the files of day 7. You can repeat each yes by hand. Compare the id and the two fingerprints
+with those in the receipt:
 
 ```sh
-head -2 door.md
+chips check door.md app receipt.txt receipt.txt.sig signers
+
+head -3 door.md
 sha256sum door.md app
 
 cat receipt.txt
@@ -70,7 +78,7 @@ ssh-keygen -Y verify -f signers -I ana -n chips-receipt -s receipt.txt.sig < rec
 ```
 
 Some things have no case: a very large build, how often chips opens a file, and the dates of files.
-Devices, pipes, a full disk and random files have no case either. The judge checks them by hand.
+Devices, pipes, a full disk and random files have no case either. So check them yourself.
 
 ## New today: what a yes does not say
 

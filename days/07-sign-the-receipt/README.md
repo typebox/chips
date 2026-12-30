@@ -20,7 +20,9 @@ another. Today you make sure that chips has only one.
 **How a person signs**
 
 chips has no command for this. A signature is the act of a person, with their own tool and their own
-key:
+key. [Check your program by hand](../README.md#check-your-program-by-hand) says how to start
+`chips`, and how to make the folder for these commands. On Windows, use Git Bash. `my_key` and
+`signers` are those of day 3, and `evidence.txt` is that of day 6:
 
 ```sh
 chips receipt door.md app evidence.txt > receipt.txt
@@ -29,8 +31,7 @@ ssh-keygen -Y sign -f my_key -n chips-receipt receipt.txt    # writes receipt.tx
 ```
 
 On Windows, look at what `>` does. Older versions of PowerShell store other bytes than chips prints.
-Then it is not a receipt any more, and chips says so. PowerShell also has no `<`, which you need
-below. So use Git Bash or `cmd` for the commands of today.
+Then it is not a receipt any more, and chips says so.
 
 Keep the file in a place where only you can write, from the moment you read it until you signed it.
 
@@ -97,6 +98,7 @@ looks strange, look at its bytes.
 **Check it with a tool that knows nothing about chips**
 
 ```sh
+chips verify-receipt receipt.txt receipt.txt.sig signers
 ssh-keygen -Y verify -f signers -I ana -n chips-receipt -s receipt.txt.sig < receipt.txt
 ```
 
@@ -104,7 +106,7 @@ ssh-keygen -Y verify -f signers -I ana -n chips-receipt -s receipt.txt.sig < rec
 no, chips must never say yes.
 
 Some things have no case: how often chips opens a file, a full disk below the output, and devices
-and pipes. The reason in a message and random changes have none too. The judge checks them by hand.
+and pipes. The reason in a message and random changes have none too. So check them yourself.
 
 ## A requirement that no case can show
 

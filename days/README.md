@@ -1,6 +1,6 @@
 # The days
 
-Each folder is one day: a puzzle (`README.md`) and the cases that say when the day is done
+Each folder is one day: a puzzle (`README.md`) and the cases that say when the day is solved
 (`cases/`). Read them in order. Each day needs only the days before it.
 
 Some days have a `GUIDE.md` too. It leads you through the code step by step.
@@ -9,7 +9,7 @@ A case tests a build from outside, so a build in any language can pass it.
 
 | File of a case | Meaning |
 |---|---|
-| `args` | The command line, one argument on each line. Empty for no argument. |
+| `args` | The command line, one argument on each line. An empty line is an empty argument. An empty file means no argument. |
 | `line-end` | Optional. A mark, such as `<LF>`. chips gets a `\n` in each place where `args` has this mark. |
 | `exit` | The expected exit code. |
 | `stdout` | Optional. The exact standard output. A Windows line end counts as `\n`. |
@@ -20,7 +20,8 @@ A case tests a build from outside, so a build in any language can pass it.
 | `files/` | Optional. chips runs in a new folder that holds a copy of these files. |
 
 Some days have a proof too. `PROOF.md` in the folder of the day says what it proves, and `proof/`
-holds it. It is for the build in this repository. Another build needs only the cases.
+holds it. It is for the build in this repository. Another build needs only the cases, and you can
+leave each proof out.
 
 Run all the cases against the build in this repository:
 
@@ -31,3 +32,44 @@ cargo test -p chips --test days
 To run the cases of one day only, set `CHIPS_DAY` to its number. To test your own build, set
 `CHIPS_BIN` to its full path. Then run the same command. The program that runs the cases is
 `run.rs`. It takes no code from the build that it tests.
+
+Some things have no case, such as a very large file. The puzzle says which ones, so check them
+yourself.
+
+## Check your program by hand
+
+Each puzzle compares chips with a tool that knows nothing about chips. You need this for no case,
+but it shows you that your program is right.
+
+**On Windows, use Git Bash for these commands.** It comes with Git, and it has `sha256sum` and
+`ssh-keygen`. PowerShell has no `<`, and its older versions store other bytes with `>`.
+
+First make your program, in the folder of your copy. The second line makes `chips` start your
+program. It counts only for this window:
+
+```sh
+cargo build
+export PATH="$PWD/target/debug:$PATH"
+```
+
+Run `cargo build` again after each change of the code.
+
+Then make a folder to try things in. Git does not look at it:
+
+```sh
+mkdir -p target/try
+cp days/05-an-item-of-evidence/cases/good/files/* target/try
+cd target/try
+```
+
+Now you have a requirement, `door.md`, and a small file `app` that takes the place of a build. The
+commands of days 2 to 8 run in this folder. Each day uses the files that you made on the days
+before.
+
+Days 4 to 6 also read the output with Python and PyYAML. This installs PyYAML:
+
+```sh
+python3 -m pip install pyyaml
+```
+
+On Windows, write `python` in place of `python3`.

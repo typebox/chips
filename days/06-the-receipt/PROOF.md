@@ -2,8 +2,8 @@
 
 **What must be true:** what chips reads from a line of evidence is exactly what chips wrote there.
 
-**What it needs from the build.** `chips-core` has this function next to `evidence_line` of day 5.
-The command reads each of the six lines with it:
+**What it needs from the build.** `chips-core` must have this function next to `evidence_line` of
+day 5. The command reads each of the six lines with it:
 
 ```rust
 /// Reads one line of an item of evidence at the start of `text`. It returns the value, and the text

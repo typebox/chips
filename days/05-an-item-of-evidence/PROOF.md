@@ -2,8 +2,8 @@
 
 **What must be true:** no value can add a line to an item of evidence, or change another line of it.
 
-**What it needs from the build.** `chips-core` has this function, and the command makes each of the
-six lines with it:
+**What it needs from the build.** `chips-core` must have this function, and the command makes each
+of the six lines with it:
 
 ```rust
 /// Writes one line of an item of evidence at the start of `line`, and returns its length in bytes.

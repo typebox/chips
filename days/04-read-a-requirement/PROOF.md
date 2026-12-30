@@ -5,8 +5,8 @@
 The proof tool cannot follow a full document in a useful time. So the reader has two small steps,
 and the tool looks at each one alone.
 
-**What it needs from the build.** `chips-core` has these, and the command reads each document with
-them:
+**What it needs from the build.** `chips-core` must have these, and the command reads each document
+with them:
 
 ```rust
 /// The first line of `text` without its line end, and the text after that line end.

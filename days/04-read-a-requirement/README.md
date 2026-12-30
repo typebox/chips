@@ -59,26 +59,35 @@ The way out is to **refuse**. A tool that people trust does not guess, and it do
 
 **Check it with a tool that knows nothing about chips**
 
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
 YAML is a common way to write names and values in a text, and many tools read it. The header is a
 small part of YAML. So a YAML reader must find the same id and the same title. With Python and
-PyYAML:
+PyYAML, for the requirement `door.md`:
 
 ```sh
 python3 -c 'import sys, yaml
 text = open(sys.argv[1], encoding="utf-8").read()
-print(yaml.load(text[4:].split("\n---\n")[0], yaml.BaseLoader))' note.md
+print(yaml.load(text[4:].split("\n---\n")[0], yaml.BaseLoader))' door.md
 ```
 
 YAML accepts more than chips does. For the example with two ids, PyYAML takes the last one and says
 nothing.
 
-Then try chips on this repository. It must read each file in the folders
-`docs/epics/*/requirements`.
+Then try chips on this repository. It must read each requirement. chips takes one file at a time, so
+use a loop. It prints the names of the files that chips refuses:
+
+```sh
+for f in ../../docs/epics/*/requirements/*.md; do chips read "$f" || echo "refused: $f"; done
+```
 
 Some things have no case: a large file, devices and pipes, the reason in a refusal, and random
-documents. The judge checks them by hand.
+documents. So check them yourself.
 
 **The proof**
+
+You can leave the proof out, because no case needs it.
 
 "No document makes the reader crash" is a promise about each document that anybody can ever write.
 Cases cannot show that. [PROOF.md](PROOF.md) says which two small functions the proof needs.

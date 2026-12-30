@@ -94,7 +94,23 @@ have two keys, on two lines.
 
 **Check it with a tool that knows nothing about chips**
 
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
+Make a file, a practice key and a signature. The name `ana` in the list stands for you. When
+`ssh-keygen` asks for a passphrase, press Enter, because this key is only for practice:
+
 ```sh
+echo "a note" > note.txt
+ssh-keygen -t ed25519 -f my_key
+ssh-keygen -Y sign -f my_key -n release note.txt
+echo "ana $(cut -d ' ' -f 1,2 my_key.pub)" > signers
+```
+
+Then ask both tools:
+
+```sh
+chips verify note.txt note.txt.sig signers release
 ssh-keygen -Y verify -f signers -I ana -n release -s note.txt.sig < note.txt
 ```
 
@@ -102,7 +118,7 @@ ssh-keygen -Y verify -f signers -I ana -n release -s note.txt.sig < note.txt
 says no, chips must never say yes.
 
 Some things have no case: large files, devices and pipes, the reason for a "no", and random changes
-to a good signature. The judge checks them by hand.
+to a good signature. So check them yourself.
 
 ## New today: a requirement about the judge
 

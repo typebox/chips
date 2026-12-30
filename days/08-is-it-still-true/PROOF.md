@@ -3,7 +3,7 @@
 **What must be true:** chips says yes only when the requirement, the build and the signature all
 agree. When all three agree, it says yes.
 
-**What it needs from the build.** `chips-core` has these three items, and the command gets its
+**What it needs from the build.** `chips-core` must have these three items, and the command gets its
 answer from them:
 
 ```rust

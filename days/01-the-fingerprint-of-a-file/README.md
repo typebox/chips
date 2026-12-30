@@ -28,12 +28,14 @@ before it reads it. A fingerprint of a tidied copy is not a fingerprint of your 
 
 **Check it with a tool that knows nothing about chips**
 
+On Windows, use Git Bash for this:
+
 ```sh
 sha256sum file.txt
 ```
 
 Two things have no case. A file of 1 GiB would make this repository large, and devices and pipes are
-different on each system. The judge makes them and checks chips by hand.
+different on each system. So make them, and check your program yourself.
 
 The standard (FIPS 180) gives the answer for the text `abc`. It starts with `ba7816bf`.
 

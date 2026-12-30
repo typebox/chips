@@ -13,6 +13,9 @@ list. The list needs one form and one order, or two people with the same files g
 the alphabet" is not an order: ask a German and a Swedish computer where `ö` goes. Bytes have one
 order everywhere.
 
+Then two people can compare a full release with one short text. The later days do not use this list,
+because their build is one file.
+
 **Your task**
 
 - `chips hash-list <file>...` takes one name or more. It prints the fingerprint of the list, 64
@@ -37,24 +40,33 @@ order everywhere.
 
 **Check it with a tool that knows nothing about chips**
 
-`sha256sum` writes the same list. Give it the names in the order of their bytes:
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
+`sha256sum` writes the same list. Give it the names in the order of their bytes. The last two
+commands must give the same fingerprint:
 
 ```sh
+printf one > a.txt
+printf two > B.txt
 sha256sum --text B.txt a.txt
+
 sha256sum --text B.txt a.txt | sha256sum
+chips hash-list a.txt B.txt
 ```
 
 It writes a line in another way when a name has a line end or a `\` in it. chips refuses those
 names, so the two always agree. For names that start with `-`, put `--` before the names. For the
 file `-`, add `< ./-` too, because `sha256sum` reads standard input for that name.
 
-Three things have no case: a name with a line end, a name that is not UTF-8, and a large file. The
-judge checks them by hand.
+Three things have no case: a name with a line end, a name that is not UTF-8, and a large file. So
+check them yourself.
 
 **The proof**
 
-This day has one more judge. Cases show some names. A proof looks at each name, up to a set size.
-[PROOF.md](PROOF.md) says what the proof shows, and which function it needs.
+This day also has a proof. You can leave it out, because no case needs it. Cases show some names. A
+proof looks at each name, up to a set size. [PROOF.md](PROOF.md) says what the proof shows, and
+which function it needs.
 
 ## New today: one requirement, three readers
 

@@ -58,6 +58,9 @@ thing is not the text. The new thing is that chips refused to write it until all
 
 **Check it with tools that know nothing about chips**
 
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
 Take the first line away, and you must have the evidence again. `sha256sum` gives the two
 fingerprints. The receipt is also YAML, so PyYAML can read it as on day 5.
 
@@ -71,10 +74,15 @@ sha256sum door.md app
 Then break it. Add one space at the end of `door.md`, and ask for the receipt again. Which word is
 on standard error?
 
+Then take the space away and make the receipt one more time. It must work again, because day 7 uses
+these files.
+
 Some things have no case: a very large build, devices and pipes, the reason in a message, and random
-files. The judge checks them by hand.
+files. So check them yourself.
 
 **The proof**
+
+You can leave the proof out, because no case needs it.
 
 On day 5 chips wrote lines. Today it reads them. If the two do not agree in one small thing, a
 person sees `fail` and the program sees `pass`. [PROOF.md](PROOF.md) says which small function the

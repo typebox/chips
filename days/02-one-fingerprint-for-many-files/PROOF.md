@@ -12,8 +12,8 @@ line away from both. The two texts that remain are the same again, so their next
 Continue until both texts are empty. No line is empty, so both lists end at the same time. This step
 is an argument in words. The proof tool did not check it.
 
-**What it needs from the build.** `chips-core` has this function, and the command makes each line of
-the list with it:
+**What it needs from the build.** `chips-core` must have this function, and the command makes each
+line of the list with it:
 
 ```rust
 /// Writes one line of the list at the start of `line`, and returns its length in bytes.

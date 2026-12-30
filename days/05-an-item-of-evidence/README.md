@@ -34,7 +34,8 @@ chips cannot know if a tool is honest. But it can make sure that each value stay
   in that order, and ends with 0. Each line is a name, a colon, one space, the value and one `\n`,
   also on Windows.
 - `<requirement>` and `<build>` are files. chips reads the requirement as on day 4, and prints its
-  id. The two fingerprints are those of day 1. The build can have any size.
+  id. The two fingerprints are those of day 1. The build can have any size. It is one file. Is your
+  program many files? Then put them in one archive first.
 - The verdict is exactly `pass` or `fail`. Evidence for a `fail` is good evidence, so chips ends
   with 0 for it too.
 - The tool and its version have the same limits as a title on day 4. So they are never empty, and
@@ -53,6 +54,9 @@ chips cannot know if a tool is honest. But it can make sure that each value stay
 
 **Check it with tools that know nothing about chips**
 
+[Check your program by hand](../README.md#check-your-program-by-hand) says how to start `chips`, and
+how to make the folder for these commands. On Windows, use Git Bash.
+
 `sha256sum` must give the same two fingerprints. The item is also YAML, so a YAML reader must find
 the same six values. With Python and PyYAML:
 
@@ -64,9 +68,11 @@ print(yaml.load(open(sys.argv[1], encoding="utf-8"), yaml.BaseLoader))' evidence
 ```
 
 Some things have no case: a very large build, devices and pipes, a value that is not UTF-8, the
-reason in a message, and random values. The judge checks them by hand.
+reason in a message, and random values. So check them yourself.
 
 **The proof**
+
+You can leave the proof out, because no case needs it.
 
 "No value can change another line" is a promise about each value that anybody can ever send.
 [PROOF.md](PROOF.md) says which small function the proof needs.
@@ -74,8 +80,9 @@ reason in a message, and random values. The judge checks them by hand.
 ## New today: what evidence cannot say
 
 An item of evidence says what somebody **claims**: this tool gave this verdict. You typed the
-verdict, so chips cannot know if it is true. Two later days repair that. On day 7 a person signs the
-evidence. On day 12 chips takes the verdict from the report of the tool.
+verdict, so chips cannot know if it is true. Two later days help. On day 7 a person signs the
+receipt, so you know who stands behind the verdict. On day 12 chips takes the verdict from the
+report of the tool.
 
 But the item already answers a hard question. Change one word in the requirement, and take its
 fingerprint again. It is not the fingerprint in the item any more. The id is still the same, and
