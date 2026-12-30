@@ -47,7 +47,8 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     if out.exists() {
         fs::remove_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    for name in ["style.css", "site.js"] {
+    write(out, "known.js", &known(root, &days)?)?;
+    for name in ["style.css", "fork.js", "site.js"] {
         write(out, name, &read(&root.join("site/static").join(name))?)?;
     }
     let mut lost = Vec::new();
@@ -70,6 +71,50 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     }
     let plan = docs.get("docs/plan.md").ok_or("there is no plan")?;
     write(out, "index.html", &front(&days, &later(plan, days.len())))
+}
+
+/// The fingerprints that Git gives to each day, to the judge and to the pipeline, for each version in
+/// the history. A fork can be a few versions behind, and that is fine.
+fn known(root: &Path, days: &[Day]) -> Result<String, String> {
+    let git = |args: &[&str]| -> Result<String, String> {
+        let out = process::Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output();
+        let out = out.map_err(|e| format!("git: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("git: {}", String::from_utf8_lossy(&out.stderr)));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    // A version of a day counts only when it has cases.
+    let all = |path: &str, needs: &str| -> Result<String, String> {
+        let mut found = BTreeSet::new();
+        for commit in git(&["log", "--format=%H", "--", path])?.lines() {
+            if git(&["cat-file", "-e", &format!("{commit}:{needs}")]).is_ok() {
+                found.insert(git(&["rev-parse", &format!("{commit}:{path}")])?);
+            }
+        }
+        if found.is_empty() {
+            return Err(format!(
+                "{path} is in no commit yet, so it has no fingerprint"
+            ));
+        }
+        let quoted: Vec<_> = found.iter().map(|f| format!("\"{f}\"")).collect();
+        Ok(format!("[{}]", quoted.join(",")))
+    };
+    let mut text = format!(
+        "const KNOWN = {{\n  judge: {},\n  pipeline: {},\n  days: {{\n",
+        all("days/run.rs", "days/run.rs")?,
+        all(".github", ".github/workflows/days.yml")?
+    );
+    for day in days {
+        let name = day.folder.trim_start_matches("days/");
+        let prints = all(&day.folder, &format!("{}/cases", day.folder))?;
+        text += &format!("    \"{name}\": {prints},\n");
+    }
+    Ok(text + "  },\n};\n")
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -358,7 +403,9 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <main id="main">
 {main}
 </main>
-<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody. Your browser keeps the list of solved missions.</p></footer>
+<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody, until you give the name of your fork. Then your browser asks GitHub about it.</p></footer>
+<script src="{up}known.js"></script>
+<script src="{up}fork.js"></script>
 <script src="{up}site.js"></script>
 </body>
 </html>
@@ -467,20 +514,20 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <h2 id="cases">{count} cases say when you are done</h2>
 <p>Write your build in any language. Set <code>CHIPS_BIN</code> to its full path, and run this in the repository:</p>
 <pre><code>cargo test -p chips --test days</code></pre>
-<p>The test runs the cases of all days. This mission is solved when no line of the output starts with <code>{prefix}-</code> or a lower number. The code of this repository solves the days already, so do not look into <code>crates</code> before you are done.</p>
+<p>Set <code>CHIPS_DAY</code> to <code>{n}</code> to run only the cases of this day. Work on the branch <code>start</code>: the branch <code>main</code> has the answers.</p>
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
 {rows}</tbody></table></div></details>
 <ul>
 {files}</ul>
 <p class="done"><button type="button" class="solve">My build passes: mark day {n} as solved</button></p>
+<p class="by-fork"></p>
 <p class="note">chips is never the judge, and this page is not one either. The cases are.</p>
 </section>
 <nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
         title = escape(&day.title),
         puzzle = markdown(&path, puzzle, docs, lost),
         count = day.cases.len(),
-        prefix = format_args!("{n:02}"),
         before = before.unwrap_or_default(),
         after = after.unwrap_or_default(),
     );
@@ -537,6 +584,19 @@ ana
 <p>{count} missions, with {cases} cases to pass. Solve one to open the next. <span id="score"></span></p>
 <ol class="missions">
 {rows}</ol>
+</section>
+<section>
+<h2>Your fork keeps the score</h2>
+<p>Solve the missions in your own fork of chips. Its pipeline runs the cases of each day, and this page shows what passed. There is no account here and no database.</p>
+<form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
+<div id="fork-state" role="status"></div>
+<details><summary>Make your fork</summary>
+<ol>
+<li>Fork the repository on GitHub. Take away the tick at "Copy the <code>main</code> branch only", because <code>main</code> has the answers.</li>
+<li>Open <strong>Actions</strong> in your fork, and turn the pipelines on.</li>
+<li>Work on the branch <code>start</code>, and push to it. "Day 0" is green after your first push.</li>
+</ol>
+<p>Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p></details>
 </section>
 <section class="rules">
 <h2>The rules of the game</h2>

@@ -7,15 +7,30 @@ and `docs/`, and writes the pages. So a change of a puzzle is a change of the si
 cargo run --manifest-path site/Cargo.toml
 ```
 
-Then open `target/site/index.html` in a browser. It needs no server and no network, and it sends
-nothing to anybody. Your browser remembers which missions you solved.
+Then open `target/site/index.html` in a browser. It needs no server and no network. It sends nothing
+to anybody, until you give the name of your fork.
+
+## Your fork keeps the score
+
+A player solves the days in a fork, on the branch `start`. The pipeline of the fork has one job for
+each day. The page asks GitHub for the last finished pipeline, and shows each day that passed. So
+the fork is the source of truth, and there is no database, no login and no server of ours.
+
+- The page also compares the fingerprints of the days, of `days/run.rs` and of `.github` with ours.
+  A changed day does not count. A player can still cheat, because it is their fork.
+- A link with `?fork=name/chips` shows the progress of that fork.
+- One look costs four questions, and GitHub takes 60 in an hour from one address with no login.
+- `play/start.sh` makes the branch `start` from `main`. Run it after each new day.
+
+## The files
 
 | File | What it is |
 |---|---|
 | `src/main.rs` | Reads the documents and writes the pages. It stops at a link that goes nowhere. |
 | `static/style.css` | The look |
+| `static/fork.js` | Asks GitHub how far a fork is. `node site/tests/fork.js` tests it. |
 | `static/site.js` | The terminal and the list of solved missions. Each page works without it. |
 
 - A page of a requirement or a decision has its three lenses below it.
 - The site leaves `docs/trials` out, because it holds answers.
-- The site never says that a mission is solved. You say it, after the cases say it.
+- Without a fork, you say that a mission is solved, after the cases say it.

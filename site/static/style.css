@@ -58,6 +58,8 @@ footer{color:var(--soft);font-size:14px;margin-top:72px;padding-block:20px 40px;
 .state{text-align:end}.state.solved{color:var(--glow)}.state.locked{color:var(--amber)}.state.open{color:#e9fff1}
 .locked-row .t{color:var(--soft)}
 .soon{columns:2;column-gap:48px;color:var(--soft)}.soon li{display:flex;gap:18px;break-inside:avoid;margin:0;padding:5px 8px}
+#fork label{display:block;color:var(--soft)}#fork div{display:flex;flex-wrap:wrap;gap:10px;margin-block:8px}#fork input{flex:1 1 16ch;max-width:44ch;min-height:44px;padding:0 12px;font:16px var(--mono);color:#e9fff1;background:var(--glass);border:1px solid var(--line)}
+#fork input::placeholder{color:var(--soft);opacity:1}#fork-state p{margin:.3em 0}.again,.stop{background:none;color:var(--glow)}
 .rules ul{list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px}
 .rules strong{display:block;color:var(--glow)}
 

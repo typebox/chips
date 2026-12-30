@@ -320,3 +320,6 @@ More plugins, in no order yet:
 - **C. What form does the receipt have?** Plain `name: value` lines, decided on 2026-12-30. Then the
   core needs no JSON reader, and the file that you sign is the file that you read. The older chips
   keeps JSON. [The decision](epics/receipt/decisions/DD-receipt-is-plain-lines.md) says why.
+- **How does a player see their progress?** In their own fork, decided on 2026-12-30. The pipeline
+  of the fork has one job for each day, and the website reads the result from GitHub. So there is no
+  database and no login. A player can cheat in their own fork, so this is progress and not proof.
