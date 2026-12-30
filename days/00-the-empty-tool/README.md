@@ -2,6 +2,9 @@
 
 New here? [The introduction](../../docs/introduction.md) says what chips is for, on one page.
 
+**The branch `start` has the code of this day already.** So day 0 shows you how a day works. Do you
+use another language? Then write this program yourself.
+
 Before chips can say anything that you trust, it must be honest about what it cannot do.
 
 Make a program with the name `chips` that has no commands. When you give it a word that it does not

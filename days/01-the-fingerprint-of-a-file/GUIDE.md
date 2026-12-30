@@ -1,13 +1,50 @@
 # Day 1, step by step
 
-You write a program that prints the fingerprint of a file. Do each step in order. After each step,
-look if you see the same as the guide.
+You write a program that prints the **fingerprint** of a file: a short text, made from all the bytes
+of the file. Change one byte, and the fingerprint is a different one. So you can see if a file is
+still the same.
+
+[The puzzle](README.md) says exactly what the program must do. Read its first part, up to "Check
+it". Then do each step here in order. After each step, look if you see the same as the guide.
 
 - **Type or copy** the code that is open. It is only the frame.
 - **Write it yourself** where the guide says so. That is the part that you learn from. Below it is
   an answer that you can open.
 
-The commands are for PowerShell, in the folder `chips-play`.
+The commands are for PowerShell, in the folder `chips-play`. [Day 0](../00-the-empty-tool/GUIDE.md)
+says how to get it. In another shell, these are different:
+
+| In PowerShell | In another shell |
+|---|---|
+| `$env:CHIPS_DAY = 1` | `export CHIPS_DAY=1` |
+| `$LASTEXITCODE` | `echo $?` |
+| The first line of the test in step 5 | `mkdir -p target && printf abc > target/abc.txt` |
+| `(Get-FileHash target/abc.txt).Hash.ToLower()` | `sha256sum target/abc.txt` |
+| `NUL` in step 7 | `/dev/null` |
+| Step 8 | Leave it out |
+
+## The Rust that you need today
+
+You do not need to know Rust. These signs are enough for today:
+
+| Sign | Meaning |
+|---|---|
+| `let x = ...;` | Makes the variable `x`. With `let mut`, you can change it later. |
+| `&x` | Lends `x` to a function, which can only look at it. With `&mut x`, the function can change it. |
+| `&x[..n]` | The first `n` items of `x` |
+| `Ok(x)` and `Err(e)` | A function that can fail returns one of these two: the answer, or the error. |
+| `?` after a call | Is it an error? Then stop here and return that error. If not, go on with the answer. |
+| `match x { a => ..., b => ... }` | Looks which form `x` has, and does the part after that `=>`. Put `{ }` around a part with more than one line. |
+| `if a == b { ... }` | Does the part only when it is true. There are no round brackets. `!a` means "not `a`". |
+| `loop { ... }` | Does the part again and again, until it comes to `break;` |
+| `for x in list { ... }` | Does the part for each item |
+| `text += &more;` | Adds text at the end |
+| A last line without `;` | The value that the function returns |
+| `todo!("...")` | A mark for code that is not there yet. The program stops when it comes to it. |
+
+**When the code does not compile**, you see `error`, and no case runs. Read only the first error.
+The line with `-->` names the file and the line. A line with `help:` often gives the repair, but not
+always. If you do not see it, open the answer of the step.
 
 ## 1. See it fail
 
@@ -16,8 +53,9 @@ $env:CHIPS_DAY = 1
 cargo test -p chips --test days
 ```
 
-**You see:** `FAILED`, and a list of cases with the reasons. All 11 cases are red, because chips has
-no command `hash` yet. Your work today is to make this list empty.
+**You see:** `FAILED`, and a list of cases with the reasons. The list has only the red cases, and
+one case can have two lines. Cargo counts all the cases as one test. All 11 cases are red, because
+chips has no command `hash` yet. Your work today is to make this list empty.
 
 The number stays set in this window. So from now on you only need the second line.
 
@@ -79,9 +117,13 @@ not used. You use them in the next step.
 Run the cases again. `no-file-named` and `two-files` are not in the list any more. **2 of 11 are
 green.**
 
-**What did you write?** The function `run` is the command. `args` has the words after `chips hash`.
-You write an answer to `out`, and a message to `err`. What you return is the exit code: `Exit::Pass`
-is 0, `Exit::Fail` is 1, `Exit::Usage` is 2 and `Exit::Error` is 3.
+**What did you write?** `Hash` is a **plugin**: a part that adds one command to chips. `main.rs` has
+the list of all plugins. When you type `chips hash`, chips looks in that list for the name `hash`,
+and calls `run`.
+
+The function `run` is the command. `args` has the words after `chips hash`. You write an answer to
+`out`, and a message to `err`. What you return is the exit code: `Exit::Pass` is 0, `Exit::Fail` is
+1, `Exit::Usage` is 2 and `Exit::Error` is 3.
 
 ## 3. Read the command line
 
@@ -93,8 +135,16 @@ is 0, `Exit::Fail` is 1, `Exit::Usage` is 2 and `Exit::Error` is 3.
 | One other word | That is the name of the file. Go on with it. |
 | Anything else | What `run` does now |
 
-A `match` on `args` is good for this: `[file]` stands for exactly one word. You cannot go on with
-the file yet. So put this line at the end of `run`, and Rust accepts it for now:
+Use a `match` on `args`:
+
+- Start with `let file = match args {` and end with `};`. The part `[file] => file,` gives you the
+  name of the file.
+- `[file]` stands for exactly one word. For the help, write `[arg] if arg == "--help"` before it.
+- `_` stands for anything else.
+- The parts for the help and for anything else leave `run` at once, with `return Ok(...);`.
+
+You cannot go on with the file yet. So put this line at the end of `run`, and Rust accepts it for
+now:
 
 ```rust
         todo!("hash {}", file.display())
@@ -125,8 +175,12 @@ Run the cases. `help` is green now. **3 of 11 are green.**
 
 ## 4. Make a fingerprint
 
-The part that people must trust goes in another crate, `chips-core`. It uses the crate `sha2` for
-the mathematics.
+Now you change to another **crate**. A crate is one package of Rust code. `hash.rs` is in the crate
+`chips`: it reads the command line and prints. The crate `chips-core` only computes. People must
+trust that part, so it stays small enough to read in full. [The
+architecture](../../docs/architecture.md) says more.
+
+`chips-core` uses the crate `sha2` for the mathematics.
 
 At the end of `crates/chips-core/Cargo.toml`, add:
 
@@ -175,12 +229,13 @@ cargo test -p chips-core
 
 1. Make a hasher with `Sha256::new()`.
 2. Make a buffer of 64 KiB: `[0; 64 * 1024]`.
-3. In a loop, call `reader.read(&mut buffer)?`. It says how many bytes it read.
+3. In a loop, call `reader.read(&mut buffer)?`. It gives the number of bytes that it read.
 4. When that number is 0, the file is at its end. Leave the loop.
-5. If not, give these bytes to the hasher with `update`. Give it only the bytes that you read, and
-   not the full buffer.
-6. After the loop, `hasher.finalize()` gives 32 bytes. Write each one as two characters with
-   `format!("{byte:02x}")`.
+5. If not, give these bytes to the hasher with `hasher.update(&buffer[..n])`. Give it only the bytes
+   that you read, and not the full buffer.
+6. After the loop, make an empty text with `String::new()`. `hasher.finalize()` gives 32 bytes. For
+   each `byte`, add `&format!("{byte:02x}")` to the text: two characters.
+7. Return the text with `Ok(...)`.
 
 Why a loop, and not the full file at one time? A file can be larger than the memory of the computer.
 
@@ -229,9 +284,10 @@ use std::io::{self, Write};
 
 **Write it yourself.** Put three lines in place of the `todo!` line in `run`:
 
-1. Open the file with `File::open(file)?`, and give it to `sha256_hex`.
+1. Open the file with `File::open(file)?`, and give it to `sha256_hex`. That can fail too, so it
+   also needs a `?`.
 2. Write the fingerprint to `out` with `writeln!`.
-3. Return `Exit::Pass`.
+3. Return `Ok(Exit::Pass)`.
 
 <details><summary>Show the answer</summary>
 
@@ -247,8 +303,8 @@ Now make a file and ask two programs for its fingerprint. The second one knows n
 
 ```powershell
 [IO.File]::WriteAllText("$PWD\target\abc.txt", "abc")
-cargo run -q -p chips -- hash target\abc.txt
-(Get-FileHash target\abc.txt).Hash.ToLower()
+cargo run -q -p chips -- hash target/abc.txt
+(Get-FileHash target/abc.txt).Hash.ToLower()
 ```
 
 **You see:** `ba7816bf…` two times, and all 64 characters are the same. Your program works!
@@ -283,7 +339,7 @@ Now change the three lines of step 5. Use a `match` on `fingerprint(Path::new(fi
 
 - `Ok(hash)`: do what you did before.
 - `Err(e)`: write `chips: cannot read `, the name of the file and `e` to `err`. Return
-  `Exit::Error`.
+  `Ok(Exit::Error)`. Write the name with `file.display()`, as in the `todo!` line of step 3.
 
 <details><summary>Show the answer</summary>
 
@@ -343,6 +399,12 @@ Ask for `NUL` again. **You see:** `chips: cannot read NUL:` and a reason. This l
 $LASTEXITCODE
 ```
 
+On Windows, the reason for `NUL` comes from Windows. To see your own text, ask for a folder:
+
+```powershell
+cargo run -q -p chips -- hash days
+```
+
 ## 8. Try a very large file
 
 The puzzle allows less than 64 MiB of memory for a file of 1 GiB. Make one, and hash it with a fast
@@ -370,11 +432,26 @@ git add -A
 git commit -m "Day 1: chips hash"
 ```
 
-`cargo fmt` puts your code in the common form, and `cargo clippy` looks for weak places in it. When
-all is good, press the button of day 1 on the website. **Day 1 is solved.**
+`cargo fmt` puts your code in the common form, and `cargo clippy` looks for weak places in it. All
+is good? Then open [the page of day 1](README.md#cases) on the website, and press "My build passes:
+mark day 1 as solved". Does the website follow your fork? Then there is no button. Run `git push`,
+and the pipeline of your fork does it. Do you have no website yet? Then leave this out. The file
+`README.md` in `chips-play` says how to make the website.
+
+**Day 1 is solved.**
 
 You now have a program that tells two files apart when only one byte is different. Each later day
 uses it.
 
-Do you want to know more? [The puzzle](README.md) has links to the exact requirements, and [the
-record](BUILD.md) says how an AI model did this day.
+## Go on with day 2
+
+[Day 2](../02-one-fingerprint-for-many-files/README.md) and the later days have no guide. You know
+the way now:
+
+1. Read the puzzle.
+2. Set `CHIPS_DAY` to 2, and run the cases.
+3. Make a new file next to `hash.rs`, and put its plugin in the list of `main.rs`. The list then has
+   2 plugins, so write `2` in place of `1`.
+4. Repair the first red case. Run the cases again, until none is red.
+
+Do you want to know more about day 1? [The record](BUILD.md) says how an AI model did it.
