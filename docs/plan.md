@@ -69,12 +69,13 @@ You learn what chips asks of a document: an id, a title, and a statement that ca
 
 ### Day 5. An item of evidence
 You learn that a verdict means nothing without its source.
-- **Requirement:** an item of evidence names the tool, its version, the verdict, the requirement and
-  the build. With one of them missing it is not evidence.
-- **Cases:** a full item; each field missing in turn; a verdict that is not `pass` or `fail`; a
-  value with a line end in it.
-- **Judge:** the cases, with answers written by a person.
-- **Proof:** no value can add a line, or change another field, in the written item.
+- **Requirement:** `chips evidence` writes one item of evidence. It names the tool, its version, the
+  verdict, the requirement and the build. With one of them missing it is not evidence.
+- **Cases:** a full item; each value missing in turn; a verdict that is not `pass` or `fail`; a
+  value with a line end in it; a changed requirement and a changed build.
+- **Judge:** `sha256sum` for the two fingerprints, and PyYAML, which must find the same values. For
+  the refusals, the cases.
+- **Proof:** no value can add a line, or change another line, in the written item.
 - **New words:** evidence.
 - **Needs:** days 1 and 4.
 

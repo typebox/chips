@@ -9,13 +9,14 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | Word | Day | Meaning |
 |---|---|---|
 | [answer](answer.md) | 0 | What chips says when its work is done: yes, no, or a value such as a fingerprint. When chips cannot do the work, there is no answer. |
-| [build](build.md) | 0 | A chips program that you can run, with its list of plugins. |
+| [build](build.md) | 0 | A program that you can run, as its exact bytes. A build of chips has a list of plugins. |
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
+| [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
@@ -29,7 +30,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |
 | [purpose](purpose.md) | 3 | The word that says what a signature is for, such as `release`. It is a part of the signed bytes. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
-| [requirement](requirement.md) | 0 | A document with one statement about chips that is true or false. |
+| [requirement](requirement.md) | 0 | A document with one statement that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
