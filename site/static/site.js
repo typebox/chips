@@ -65,6 +65,7 @@
   const form = document.querySelector('#terminal form');
   if (form) {
     const log = document.getElementById('log'), input = document.getElementById('command'), past = [];
+    const lines = form.parentElement;
     let at = 0;
     const say = (text, tag) => { const e = document.createElement(tag || 'span'); e.textContent = text + '\n'; log.append(e); };
     const link = d => rows[days.indexOf(d)].querySelector('a').getAttribute('href');
@@ -95,13 +96,14 @@
       const [name, arg] = line.toLowerCase().split(/\s+/);
       if (Object.hasOwn(commands, name)) commands[name](/^\d+$/.test(arg || '') ? +arg : undefined, arg);
       else say(`${name}: unknown command. Type help.`, 'em');
-      log.scrollTop = log.scrollHeight;
+      lines.scrollTop = lines.scrollHeight;
     };
     input.onkeydown = e => {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault(); at = Math.max(0, Math.min(past.length, at + (e.key === 'ArrowUp' ? -1 : 1))); input.value = past[at] || '';
     };
-    log.scrollTop = 0;
+    // A click anywhere in the terminal goes to the prompt, but not when you mark text to copy it.
+    lines.onclick = () => { if (getSelection().isCollapsed) input.focus({ preventScroll: true }); };
   }
   const box = document.getElementById('fork');
   const paintFork = () => {

@@ -566,6 +566,8 @@ fn front(days: &[Day], later: &[(usize, String)]) -> String {
 <p><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a href="docs/introduction.html">What is chips?</a></p>
 </div>
 <div class="screen" id="terminal">
+<p class="bar">chips</p>
+<div class="lines">
 <pre id="log" role="log" aria-label="Terminal"><b>$ chips verify note.txt note.txt.sig signers release</b>
 ana
 <b>$ echo $?</b>
@@ -579,6 +581,7 @@ ana
 1
 </pre>
 <form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type help" aria-label="Command"></form>
+</div>
 </div>
 </section>
 <section id="missions">
