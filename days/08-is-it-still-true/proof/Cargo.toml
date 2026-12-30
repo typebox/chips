@@ -1,0 +1,14 @@
+[package]
+name = "day-08-proof"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chips-core = { path = "../../../crates/chips-core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+# Not a part of the workspace: only the judge builds it.
+[workspace]
