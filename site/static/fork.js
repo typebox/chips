@@ -38,7 +38,7 @@ const Fork = {
     }
     const ours = d => Object.entries(known.days).some(([folder, all]) => +folder.slice(0, 2) === d && all.includes(of(days, folder)));
     const changed = solved.filter(d => !ours(d));
-    if (changed.length) notes.push(`The files of these days are not the ones of chips, so they do not count: ${changed.join(', ')}.`);
+    if (changed.length) notes.push(`The files of these days are not the ones of chips, so they do not count: ${changed.join(', ')}. Is this website older than your fork? Then make it again.`);
     return { fork, solved: solved.filter(ours).sort((a, b) => a - b), url: run.html_url, commit: run.head_sha.slice(0, 7), notes };
   },
 };

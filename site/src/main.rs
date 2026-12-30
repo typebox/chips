@@ -603,6 +603,12 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     } else {
         ""
     };
+    // Day 0 works from the start, so a player has nothing to commit there.
+    let commit = if n == 0 {
+        "git commit --allow-empty -m \"Day 0\"".to_string()
+    } else {
+        format!("git add -A\ngit commit -m \"Day {n}\"")
+    };
     let link = |d: &Day, class: &str, word: &str| {
         format!(
             "<a class=\"{class}\" href=\"{up}{}/index.html\"><small>{word}</small>Day {}: {}</a>",
@@ -636,9 +642,19 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
 {rows}</tbody></table></div></details>
-{files}<p class="done"><span class="result" role="status"></span> <button type="button" class="solve">My build passes: mark day {n} as solved</button></p>
-<p class="by-fork"></p>
-<p class="note">This page does not run the cases. It believes you.</p>
+{files}<div class="push">
+<h3>All cases pass? Push it</h3>
+<pre><code>{commit}
+git push</code></pre>
+<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved.</p>
+</div>
+<div class="by-fork" role="status"></div>
+<p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
+<p class="choose" hidden><a class="button" href="{up}index.html#play">Follow your fork</a> <button type="button" class="quiet">I play without a fork</button></p>
+<div class="alone" hidden>
+<p><span class="result" role="status"></span> <button type="button" class="solve">All cases pass: mark day {n}</button></p>
+<p class="note">Without a fork, nobody runs the cases for you. This page believes you. Do you have a fork now? <a href="{up}index.html#play">Follow it</a>, and its pipeline decides.</p>
+</div>
 </section>
 <nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
         title = escape(&day.title),
@@ -704,30 +720,25 @@ ana
 {rows}</ol>
 </section>
 <section id="play">
-<h2>Play on your own computer</h2>
-<p>You need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>, and no account. The cases run with Rust, also when you write chips in another language.</p>
+<h2>Play in your fork</h2>
+<p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub. The cases run with Rust, also when you write chips in another language.</p>
+<p>A fork is your own copy of chips on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
 <ol>
-<li>Get the branch <code>start</code>. It has the puzzles and only the code of day 0. chips has no public address yet. So write the folder of the repository on your computer in place of <code>ADDRESS</code>:
-<pre><code>git clone --single-branch --branch start ADDRESS chips-play</code></pre></li>
-<li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step.</li>
-<li>From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
-<li>Run the cases. The page of each mission has the command.</li>
-<li>Press the button below the mission when all its cases pass. The next one opens. This browser remembers it, and nobody else sees it.</li>
-</ol>
-</section>
-<section>
-<h2>Or let your fork keep the score</h2>
-<p>You do not need this part to play. A fork is your own copy of the repository on GitHub, so it is possible when chips has a public address. Solve the missions in your fork. Its pipeline runs the cases of each day, and this page shows what passed. There is no account here and no database.</p>
-<form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
-<p class="note">While you follow a fork, only its pipeline counts. The missions that you marked yourself come back when you press Stop.</p>
-<div id="fork-state" role="status"></div>
-<details><summary>Make your fork</summary>
-<ol>
-<li>Fork the repository on GitHub. Take away the tick at "Copy the <code>main</code> branch only", because <code>main</code> has the answers.</li>
+<li><a href="https://github.com/typebox/chips/fork">Fork chips on GitHub</a>. Take away the tick at "Copy the <code>main</code> branch only", because you need the branch <code>start</code>.</li>
 <li>Open <strong>Actions</strong> in your fork, and turn the pipelines on.</li>
-<li>Work on the branch <code>start</code>, and push to it. "Day 0" is green after your first push. The jobs of the other days are red until you solve them. So GitHub shows the full pipeline as failed, and that is normal.</li>
+<li>Give the name of your fork here.
+<form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
+<div id="fork-state" role="status"></div></li>
+<li>Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
+<pre><code>git clone --single-branch --branch start https://github.com/<span class="fork-name">YOUR-NAME/chips</span>.git chips-play</code></pre></li>
+<li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
+<li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the next day opens.</li>
 </ol>
-<p>Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p></details>
+<p class="note">The jobs of the days that you did not solve yet are red. So GitHub shows the full pipeline as failed, and that is normal. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
+<details id="alone"><summary>Play without a fork</summary>
+<p>You need no account for this. Nobody runs the cases for you, so you mark each day yourself. This browser remembers it, and nobody else sees it.</p>
+<pre><code>git clone --single-branch --branch start https://github.com/typebox/chips.git chips-play</code></pre>
+<p>Then open day 0. At the end of its page, press "I play without a fork". While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p></details>
 </section>
 <section class="rules">
 <h2>The rules of the game</h2>
@@ -740,7 +751,7 @@ ana
 </section>
 <section>
 <h2>Not open yet</h2>
-<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase ADDRESS start</code>.</p>
+<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase --no-edit https://github.com/typebox/chips.git start</code>.</p>
 <ol class="soon">
 {soon}</ol>
 </section>"#,
