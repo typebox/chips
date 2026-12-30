@@ -18,8 +18,8 @@ not in this repository.
 
 **A change after the build, 2026-12-30.** Two parts of the code of Haiku were there two times, in
 `check.rs` and in `verify_receipt.rs`: the function `no_answer`, and the lines that read a receipt,
-a signature and a list. `claude-opus-5-6` put them in one place. [The patch of
-Haiku](../../docs/trials/day-08/haiku.patch) has the code before this change.
+a signature and a list. `claude-opus-5-6` put them in one place. On the branch `main`, the file
+`docs/trials/day-08/haiku.patch` has the code before this change.
 
 The program before and the program after gave the same exit code, output and messages in all 259
 cases of days 7 and 8. The judge then ran the cases of all days, the three proofs and the random
