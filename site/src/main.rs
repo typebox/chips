@@ -22,6 +22,8 @@ struct Case {
     name: String,
     command: String,
     exit: String,
+    /// The ids of the requirements that this case shows.
+    proves: Vec<String>,
 }
 
 fn main() {
@@ -62,7 +64,7 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
             .position(|d| *path == format!("{}/README.md", d.folder))
         {
             Some(i) => mission(&days, i, text, &docs, &mut lost),
-            None => document(path, text, &docs, &mut lost),
+            None => document(path, text, &days, &docs, &mut lost),
         };
         write(out, &page_of(path), &page)?;
     }
@@ -194,6 +196,10 @@ fn days(root: &Path, docs: &Docs) -> Result<Vec<Day>, String> {
                     .collect::<Vec<_>>()
                     .join(" "),
                 exit: read(&case.join("exit"))?.trim().into(),
+                proves: read(&case.join("proves"))?
+                    .split_whitespace()
+                    .map(Into::into)
+                    .collect(),
             });
         }
         days.push(Day {
@@ -414,7 +420,7 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 }
 
 /// The page of each document that is not a puzzle.
-fn document(path: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+fn document(path: &str, text: &str, days: &[Day], docs: &Docs, lost: &mut Vec<String>) -> String {
     let (header, body) = split(text);
     let field = |name| header.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
     let mut main = String::new();
@@ -442,6 +448,10 @@ fn document(path: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
         main += "<p class=\"warning\">This is the record of a solved mission. It has no code in it, but it says what went wrong. Solve the mission first if you want to find that yourself.</p>\n";
     }
     main += &markdown(path, body, docs, lost);
+    if let Some(id) = field("id") {
+        main += &places(path, id, days, docs);
+    }
+    main += &contents(path, docs);
     let lenses = path
         .replace("/requirements/", "/lenses/")
         .replace("/decisions/", "/lenses/");
@@ -453,13 +463,105 @@ fn document(path: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
             let (reader, words) = lens.split_once('\n').unwrap_or((lens, ""));
             main += &format!(
                 "<article><h3>{}</h3>\n{}</article>\n",
-                escape(&capital(reader)),
+                if reader == "why" {
+                    "Everyone: why".into()
+                } else {
+                    escape(&capital(reader))
+                },
                 markdown(&lenses, words, docs, lost)
             );
         }
         main += "</div>\n</section>\n";
     }
     shell(&up(path), &escape(&title), "text", &main)
+}
+
+/// Where a requirement or a decision belongs: its epic, its day and the cases that show it.
+fn places(path: &str, id: &str, days: &[Day], docs: &Docs) -> String {
+    let up = up(path);
+    let mut rows = String::new();
+    let epic = path.split("/").take(3).collect::<Vec<_>>().join("/");
+    if let Some(text) = docs.get(&format!("{epic}/README.md")) {
+        rows += &format!(
+            "<li>Epic: <a href=\"{up}{epic}/index.html\">{}</a></li>\n",
+            escape(heading(text))
+        );
+    }
+    // The puzzle of a day has a link to each document of that day.
+    let file = format!("/{id}.md)");
+    for day in days {
+        let puzzle = docs.get(&format!("{}/README.md", day.folder));
+        if puzzle.is_some_and(|p| p.contains(&file)) {
+            rows += &format!(
+                "<li>Day: <a href=\"{up}{}/index.html\">Day {}: {}</a></li>\n",
+                day.folder,
+                day.number,
+                escape(&day.title)
+            );
+        }
+    }
+    if path.contains("/requirements/") {
+        let mut cases = String::new();
+        let mut count = 0;
+        for day in days {
+            for case in day
+                .cases
+                .iter()
+                .filter(|c| c.proves.iter().any(|p| p == id))
+            {
+                count += 1;
+                cases += &format!(
+                    "<li><a href=\"{up}{}/index.html#case-{name}\">{name}</a> <small>day {}</small></li>\n",
+                    day.folder,
+                    day.number,
+                    name = escape(&case.name)
+                );
+            }
+        }
+        rows += &match count {
+            0 => "<li>No case can show this. The text above says who checks it.</li>\n".into(),
+            1 => format!("<li>One case shows this:<ul>\n{cases}</ul></li>\n"),
+            _ => format!(
+                "<li><details><summary>{count} cases show this</summary><ul>\n{cases}</ul></details></li>\n"
+            ),
+        };
+    }
+    format!("<ul class=\"places\">\n{rows}</ul>\n")
+}
+
+/// The requirements and the decisions of an epic, for the page of the epic.
+fn contents(path: &str, docs: &Docs) -> String {
+    let mut out = String::new();
+    let Some(folder) = path
+        .strip_prefix("docs/epics/")
+        .and_then(|p| p.strip_suffix("/README.md"))
+    else {
+        return out;
+    };
+    for kind in ["requirements", "decisions"] {
+        let start = format!("docs/epics/{folder}/{kind}/");
+        let mut rows = String::new();
+        for (file, text) in docs.iter().filter(|(p, _)| p.starts_with(&start)) {
+            let title = split(text)
+                .0
+                .iter()
+                .find(|(n, _)| *n == "title")
+                .map(|t| t.1);
+            rows += &format!(
+                "<li><a href=\"{}{}\">{}</a></li>\n",
+                up(path),
+                page_of(file),
+                escape(title.unwrap_or(file))
+            );
+        }
+        if !rows.is_empty() {
+            out += &format!(
+                "<h2 id=\"{kind}\">{}</h2>\n<ul>\n{rows}</ul>\n",
+                capital(kind)
+            );
+        }
+    }
+    out
 }
 
 /// The page of a day.
@@ -472,7 +574,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     let mut rows = String::new();
     for case in &day.cases {
         rows += &format!(
-            "<tr><td>{}</td><td><code>{}</code></td><td class=\"exit e{2}\">{2}</td></tr>\n",
+            "<tr id=\"case-{0}\"><td>{0}</td><td><code>{1}</code></td><td class=\"exit e{2}\">{2}</td></tr>\n",
             escape(&case.name),
             escape(&case.command),
             escape(&case.exit)
@@ -483,13 +585,21 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     if has("PROOF.md") {
         files += "<li><a href=\"PROOF.html\">The proof</a>: what a proof tool must show, and which functions it needs</li>\n";
     }
-    files += if has("BUILD.md") {
-        "<li><a href=\"BUILD.html\">The record</a>: who built it, how many tries it took, and what the judges said</li>\n"
-    } else {
-        "<li>There is no record of a build for this mission.</li>\n"
-    };
+    if has("BUILD.md") {
+        files += "<li><a href=\"BUILD.html\">The record</a>: who built it, how many tries it took, and what the judges said</li>\n";
+    }
+    if !files.is_empty() {
+        files = format!("<ul>\n{files}</ul>\n");
+    }
     let guide = if has("GUIDE.md") {
         "<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n<p class=\"note\">Or read the puzzle below, and find your own way.</p>\n"
+    } else {
+        "<p class=\"note\">This mission has no step-by-step guide. Read the puzzle, run the cases, and repair the first red one.</p>\n"
+    };
+    // The words can be on two lines of the file.
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let untested = if words.contains("have no case") {
+        "<p>Some things have no case. The puzzle says which ones, so check them yourself.</p>\n"
     } else {
         ""
     };
@@ -507,6 +617,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
         r#"<div class="briefing" data-day="{n}">
 <p class="id">Mission {n} <span class="state"></span></p>
 <h1>{title}</h1>
+<p class="note peek" hidden>You look at a locked mission. It is locked again when you come back. Solve the days before it to open it.</p>
 <div class="lock" hidden>
 <p><strong>This mission is locked.</strong> Each day needs the days before it, so solve those first.</p>
 <p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
@@ -517,19 +628,17 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 </div>
 <section class="after-puzzle open">
 <h2 id="cases">{count} cases say when you are done</h2>
-<p>Write the code in the folder <code>crates</code>, on the branch <code>start</code>. The branch <code>main</code> has the answers. Then run the cases of this day in PowerShell:</p>
+{untested}<p>Write the code in the folder <code>crates</code> of your copy, <a href="{up}index.html#play">chips-play</a>. Then run the cases of this day in that folder, in PowerShell:</p>
 <pre><code>$env:CHIPS_DAY = {n}; cargo test -p chips --test days</code></pre>
 <p>Or in another shell:</p>
 <pre><code>CHIPS_DAY={n} cargo test -p chips --test days</code></pre>
-<p>Without <code>CHIPS_DAY</code>, the cases of all days run. Is your build in another language? Then set <code>CHIPS_BIN</code> to its full path first.</p>
+<p>Without <code>CHIPS_DAY</code>, the cases of all days run. Is your program in another language? Then set <code>CHIPS_BIN</code> to its full path first.</p>
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
 {rows}</tbody></table></div></details>
-<ul>
-{files}</ul>
-<p class="done"><button type="button" class="solve">My build passes: mark day {n} as solved</button></p>
+{files}<p class="done"><span class="result" role="status"></span> <button type="button" class="solve">My build passes: mark day {n} as solved</button></p>
 <p class="by-fork"></p>
-<p class="note">chips is never the judge, and this page is not one either. The cases are.</p>
+<p class="note">This page does not run the cases. It believes you.</p>
 </section>
 <nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
         title = escape(&day.title),
@@ -567,7 +676,8 @@ fn front(days: &[Day], later: &[(usize, String)]) -> String {
         r#"<section class="hero">
 <div>
 <{level}>One byte changed. Would you know?</{level}>
-<p>chips shows why you can trust a build. You make it yourself, one mission at a time, in any language.</p>
+<p>chips is a small tool. It ties a promise, its test and a program together, and tells you when one of them changes.</p>
+<p>You write chips yourself, one mission at a time, in any language.</p>
 <p><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a href="docs/introduction.html">What is chips?</a></p>
 </div>
 <div class="screen" id="terminal">
@@ -589,31 +699,33 @@ ana
 </section>
 <section id="missions">
 <h2>Missions</h2>
-<p>{count} missions, with {cases} cases to pass. Solve one to open the next. <span id="score"></span></p>
+<p>Each mission is one day of the plan, and adds one part to the same tool: your chips. Take as long as you want. A <strong>case</strong> is one test of your program, and there are {cases}. Solve a mission to open the next. <span id="score"></span></p>
 <ol class="missions">
 {rows}</ol>
 </section>
-<section>
+<section id="play">
 <h2>Play on your own computer</h2>
-<p>You need Git and <a href="https://rustup.rs">Rust</a>, and no account.</p>
+<p>You need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>, and no account. The cases run with Rust, also when you write chips in another language.</p>
 <ol>
-<li>Get the branch <code>start</code>. It has the puzzles and only the code of day 0. Write the address or the folder of the repository in place of <code>ADDRESS</code>:
+<li>Get the branch <code>start</code>. It has the puzzles and only the code of day 0. chips has no public address yet. So write the folder of the repository on your computer in place of <code>ADDRESS</code>:
 <pre><code>git clone --single-branch --branch start ADDRESS chips-play</code></pre></li>
-<li>Read the mission, and write the code in the folder <code>crates</code>.</li>
+<li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step.</li>
+<li>From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Run the cases. The page of each mission has the command.</li>
 <li>Press the button below the mission when all its cases pass. The next one opens. This browser remembers it, and nobody else sees it.</li>
 </ol>
 </section>
 <section>
 <h2>Or let your fork keep the score</h2>
-<p>Solve the missions in your own fork of chips. Its pipeline runs the cases of each day, and this page shows what passed. There is no account here and no database.</p>
+<p>You do not need this part to play. A fork is your own copy of the repository on GitHub, so it is possible when chips has a public address. Solve the missions in your fork. Its pipeline runs the cases of each day, and this page shows what passed. There is no account here and no database.</p>
 <form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
+<p class="note">While you follow a fork, only its pipeline counts. The missions that you marked yourself come back when you press Stop.</p>
 <div id="fork-state" role="status"></div>
 <details><summary>Make your fork</summary>
 <ol>
 <li>Fork the repository on GitHub. Take away the tick at "Copy the <code>main</code> branch only", because <code>main</code> has the answers.</li>
 <li>Open <strong>Actions</strong> in your fork, and turn the pipelines on.</li>
-<li>Work on the branch <code>start</code>, and push to it. "Day 0" is green after your first push.</li>
+<li>Work on the branch <code>start</code>, and push to it. "Day 0" is green after your first push. The jobs of the other days are red until you solve them. So GitHub shows the full pipeline as failed, and that is normal.</li>
 </ol>
 <p>Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p></details>
 </section>
@@ -621,20 +733,19 @@ ana
 <h2>The rules of the game</h2>
 <ul>
 <li><strong>Read the puzzle, then write the code.</strong> Any language is fine. The cases test your program from outside.</li>
-<li><strong>An outside tool is the judge.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
+<li><strong>An outside tool says what is right.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
 <li><strong>"I do not know" is not "yes".</strong> A program that cannot do its work must say so.</li>
 <li><strong>Can you beat Haiku?</strong> A small AI model solved the days from 1 on, with the same puzzles. The record of each day says how many tries it needed, and where it went wrong.</li>
 </ul>
 </section>
 <section>
 <h2>Not open yet</h2>
-<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
+<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase ADDRESS start</code>.</p>
 <ol class="soon">
 {soon}</ol>
 </section>"#,
         first = days.first().map_or("", |d| &d.folder),
         n = days.first().map_or(0, |d| d.number),
-        count = days.len(),
     );
     shell(
         "",

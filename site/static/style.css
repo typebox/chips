@@ -31,6 +31,10 @@ table{border-collapse:collapse;font-size:15px}
 th,td{text-align:start;vertical-align:top;border-bottom:1px solid var(--line);padding:8px 20px 8px 0}
 th{color:var(--soft);font-weight:400}
 .button,button{display:inline-block;min-height:44px;padding:9px 18px;font:inherit;font-weight:700;color:var(--back);background:var(--glow);border:1px solid var(--glow);text-decoration:none;cursor:pointer}
+.quiet{color:var(--glow);background:none}
+.steps .ready{border-color:var(--glow)}
+tr:target{background:var(--glass)}
+.places{margin-top:32px;color:var(--soft)}
 .button:hover,button:hover{background:var(--back);color:var(--glow)}
 .break{background:none;color:var(--amber);border-color:var(--amber);font-weight:400}.break:hover{background:var(--amber);color:var(--back)}
 .id{color:var(--soft);margin:2em 0 0;overflow-wrap:anywhere}

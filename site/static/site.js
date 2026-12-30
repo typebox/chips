@@ -46,20 +46,28 @@
     let broken = false;
     const paint = () => {
       const done = solved.has(day), before = Array.from({ length: day }, (_, i) => i);
-      const locked = !done && !broken && before.some(d => !solved.has(d)), e = briefing.querySelector('.state');
+      const locked = !done && before.some(d => !solved.has(d)), e = briefing.querySelector('.state');
       const s = done ? 'solved' : locked ? 'locked' : 'open';
       e.textContent = s; e.className = 'state ' + s;
-      lock.hidden = !locked;
-      document.querySelectorAll('.open:not(.state)').forEach(x => { x.hidden = locked; });
+      lock.hidden = !locked || broken;
+      briefing.querySelector('.peek').hidden = !locked || !broken;
+      document.querySelectorAll('.open:not(.state)').forEach(x => { x.hidden = locked && !broken; });
       button.hidden = !!state;
       briefing.parentElement.querySelector('.by-fork').textContent = state ? `The pipeline of ${state.fork} says: day ${day} is ${done ? 'solved' : 'not solved yet'}.` : '';
-      button.textContent = done ? `Day ${day} is solved. Take that back` : `My build passes: mark day ${day} as solved`;
+      const next = document.querySelector('.steps .after');
+      document.querySelector('.result').textContent = done && !state ? `Day ${day} is solved.${next && before.every(d => solved.has(d)) ? ` Day ${day + 1} is open.` : ''}` : '';
+      button.textContent = done ? 'Take that back' : `My build passes: mark day ${day} as solved`;
+      button.classList.toggle('quiet', done);
+      if (next) next.classList.toggle('ready', done && before.every(d => solved.has(d)));
     };
     briefing.querySelector('.break').onclick = () => { broken = true; paint(); document.getElementById('main').scrollIntoView(); };
     button.onclick = () => { solved = load(); solved.has(day) ? solved.delete(day) : solved.add(day); broken = true; save(solved); paint(); };
     // A link to a part of a locked page opens the lock, or the link would go nowhere.
     if (location.hash) broken = true;
     paint(); refresh(false, paint);
+    // The cases are in a closed list, so a link to one case opens it.
+    const wanted = location.hash && document.getElementById(location.hash.slice(1));
+    if (wanted) { const list = wanted.closest('details'); if (list) list.open = true; wanted.scrollIntoView(); }
   }
 
   const form = document.querySelector('#terminal form');
@@ -76,7 +84,7 @@
       solve: d => {
         if (state) return say(`Your fork is the source of truth. Push to ${state.fork}, and its pipeline decides.`, 'em');
         if (!days.includes(d)) return say('solve: give the number of a mission, such as: solve 0', 'em');
-        solved.add(d); save(solved); paintList(); say(`Day ${d} is solved, because you say so. The cases are the judge.`);
+        solved.add(d); save(solved); paintList(); say(`Day ${d} is solved, because you say so. Did all its cases pass?`);
       },
       status: () => say(`${days.filter(d => solved.has(d)).length} of ${days.length} missions solved`),
       fork: (d, text) => { const f = Fork.name(text || ''); if (!f) return say('fork: give the name of your fork, such as: fork ana/chips', 'em'); follow(f); say(`I ask GitHub about ${f}.`); },
