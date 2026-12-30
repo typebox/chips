@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-two-doors
+requirement-sha256: 6be770f4408a903e1987944669b4855a02c5b1fa79290a62462e981ff1391e6c
+build-sha256: ad1fe2c48868bdfb10a8140ca18d71df216502453bd87b493d945cfee64ce52b
+verdict: pass
+tool: door-test
+tool-version: 2.1.0

@@ -1,0 +1,8 @@
+signer: ana
+receipt: 1
+requirement: RQ-one-door
+requirement-sha256: 064bc3ebfc25c5ed1a97015a61e28a4922851a8fac2470125c81a037a50921a3
+build-sha256: 3bea8a9a07c1e8dcaa4c1b816815c35a29b4fb585ba6ecc70ea44840a794cfb3
+verdict: pass
+tool: door-test
+tool-version: 2.1.0

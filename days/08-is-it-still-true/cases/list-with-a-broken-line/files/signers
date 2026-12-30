@@ -1,0 +1,4 @@
+# the people who can approve
+ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKGjOl2+HFTv95WULcwTGAg3cg1kOZZuE5266Ux2ULy4 laptop
+ben@example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL+cSOyQ7BfWXVqgTcV2pOsT/FhnicC9xMUbQnSgWDZF
+eve ssh-ed25519
