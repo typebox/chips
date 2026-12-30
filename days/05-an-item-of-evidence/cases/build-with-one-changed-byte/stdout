@@ -1,0 +1,6 @@
+requirement: RQ-one-door
+requirement-sha256: 064bc3ebfc25c5ed1a97015a61e28a4922851a8fac2470125c81a037a50921a3
+build-sha256: 5c562a41e7649dd715af2d0fd4ad1282a3572c0f55c8f5597f10898bfad852cd
+verdict: pass
+tool: door-test
+tool-version: 2.1.0
