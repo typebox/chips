@@ -17,6 +17,11 @@
 - Each case names the requirements that it shows, in its file `proves`. When no case can show a
   requirement, its document says who checks it.
 - When a day shows that the plan is wrong, stop and change `docs/plan.md` first.
+- After a day is on `main`, run `play/start.sh`. It brings the puzzle to the branch `start`, and not
+  the answer.
+- `days/run.rs` and `.github` judge the forks of the players. The website counts each version of
+  them that is in the history of `main`.
+
 
 ## Who writes the code
 
