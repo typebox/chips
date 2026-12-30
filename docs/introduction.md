@@ -3,9 +3,11 @@
 Read this page first. It says what chips is for, and how its documents work together. It needs no
 knowledge of the code.
 
-**Today, chips can take fingerprints, check signatures, read a requirement, write evidence and write
-a receipt. It can also say who signed a receipt, and if the receipt is still true. The rest of this
-page is the goal**, and [the plan](plan.md) says on which day each part comes.
+**Today, the example build of chips can take fingerprints, check signatures, read a requirement,
+write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
+still true. The rest of this page is the goal**, and [the plan](plan.md) says on which day each part
+comes. The example build is on the branch `main`. On the branch `start`, you write that code
+yourself.
 
 ## The question
 
@@ -110,6 +112,8 @@ the fingerprint of the promise.
 [CONTRIBUTING](../CONTRIBUTING.md) has all the rules for this repository.
 
 ## What is there today
+
+This is what each day adds.
 
 Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one requirement, day 5
 writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed

@@ -22,7 +22,6 @@
 - `days/run.rs` and `.github` judge the forks of the players. The website counts each version of
   them that is in the history of `main`.
 
-
 ## Who writes the code
 
 A small AI model writes the code of the example build. When a small model can solve a day from the
@@ -64,4 +63,8 @@ each person who asks for it.
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo run --manifest-path site/Cargo.toml
 ```
+
+The last command makes the website. It stops at a link that goes nowhere, so run it after each
+change of a document.
