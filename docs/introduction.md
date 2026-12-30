@@ -4,8 +4,8 @@ Read this page first. It says what chips is for, and how its documents work toge
 knowledge of the code.
 
 **Today, chips can take fingerprints, check signatures, read a requirement, write evidence and write
-a receipt. The rest of this page is the goal**, and [the plan](plan.md) says on which day each part
-comes.
+a receipt. It can also say who signed a receipt. The rest of this page is the goal**, and [the
+plan](plan.md) says on which day each part comes.
 
 ## The question
 
@@ -112,8 +112,8 @@ the fingerprint of the promise.
 ## What is there today
 
 Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one requirement, day 5
-writes one item of evidence, and day 6 ties them to one build in a receipt. The signature on a
-receipt and the gate come later.
+writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed
+the receipt. The gate comes later.
 
 The cases of all days run with one command, `cargo test`. chips cannot walk through all its
 documents yet, so people still check two things: that each requirement has a case, and that each

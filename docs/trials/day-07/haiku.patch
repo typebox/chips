@@ -1,0 +1,468 @@
+From 63c65207d8e25b18db43bdd091bcb71ca3412eee Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 16:11:14 +1100
+Subject: [PATCH 1/2] Day 7, try 1: fails
+
+Wrote verify-receipt, moved the six-line reader of receipt to be shared, and set the receipt size limit.
+Failed: evidence.rs still calls file_bytes with one argument, so the build does not compile.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips/src/main.rs           |   4 +-
+ crates/chips/src/read.rs           |  10 +--
+ crates/chips/src/receipt.rs        |  77 +++++++++++--------
+ crates/chips/src/verify.rs         |   4 +-
+ crates/chips/src/verify_receipt.rs | 116 +++++++++++++++++++++++++++++
+ 5 files changed, 173 insertions(+), 38 deletions(-)
+ create mode 100644 crates/chips/src/verify_receipt.rs
+
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 2238b67..1e10722 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -6,18 +6,20 @@ mod hash_list;
+ mod read;
+ mod receipt;
+ mod verify;
++mod verify_receipt;
+ 
+ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 6] = [
++    let plugins: [&dyn Plugin; 7] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+         &read::ReadRequirement,
+         &evidence::Evidence,
+         &receipt::Receipt,
++        &verify_receipt::VerifyReceipt,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/read.rs b/crates/chips/src/read.rs
+index b171777..370c15e 100644
+--- a/crates/chips/src/read.rs
++++ b/crates/chips/src/read.rs
+@@ -31,7 +31,7 @@ impl Plugin for ReadRequirement {
+             return Ok(Exit::Usage);
+         };
+         let path = Path::new(file);
+-        let text = match file_bytes(path) {
++        let text = match file_bytes(path, MAX_LEN) {
+             Ok(text) => text,
+             Err(e) => {
+                 writeln!(err, "{}: {e}", path.display())?;
+@@ -54,12 +54,12 @@ impl Plugin for ReadRequirement {
+     }
+ }
+ 
+-/// The bytes of the regular file at `path`. One byte more than the largest file is read, so that a
+-/// larger file is seen as larger.
+-pub(crate) fn file_bytes(path: &Path) -> io::Result<Vec<u8>> {
++/// The bytes of the regular file at `path`. One byte more than `max` is read, so that a larger file
++/// is seen as larger.
++pub(crate) fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+     let mut text = Vec::new();
+     open_regular(path)?
+-        .take(MAX_LEN as u64 + 1)
++        .take(max as u64 + 1)
+         .read_to_end(&mut text)?;
+     Ok(text)
+ }
+diff --git a/crates/chips/src/receipt.rs b/crates/chips/src/receipt.rs
+index 408f322..c966d61 100644
+--- a/crates/chips/src/receipt.rs
++++ b/crates/chips/src/receipt.rs
+@@ -12,6 +12,10 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips receipt <requirement> <build> <evidence>";
+ 
++/// The first line of a receipt. It is 11 bytes, so a receipt can be 11 bytes larger than the
++/// evidence in it.
++pub(crate) const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
++
+ /// The plugin of `chips receipt`.
+ pub struct Receipt;
+ 
+@@ -37,7 +41,7 @@ impl Plugin for Receipt {
+         };
+         // All three files are read and checked before the answer. A file that is wrong has no answer.
+         let requirement_path = Path::new(requirement);
+-        let requirement_text = match file_bytes(requirement_path) {
++        let requirement_text = match file_bytes(requirement_path, MAX_LEN) {
+             Ok(text) => text,
+             Err(e) => {
+                 writeln!(err, "{}: {e}", requirement_path.display())?;
+@@ -52,14 +56,16 @@ impl Plugin for Receipt {
+             }
+         };
+         let evidence_path = Path::new(evidence);
+-        let evidence_text = match file_bytes(evidence_path) {
++        let evidence_text = match file_bytes(evidence_path, MAX_LEN) {
+             Ok(text) => text,
+             Err(e) => {
+                 writeln!(err, "{}: {e}", evidence_path.display())?;
+                 return Ok(Exit::Error);
+             }
+         };
+-        let item = match read_item(&evidence_text) {
++        let item = match check_document(&evidence_text, MAX_LEN)
++            .and_then(|()| read_item(&evidence_text, 1, false))
++        {
+             Ok(item) => item,
+             Err(refusal) => {
+                 writeln!(err, "{}", refusal_message(evidence_path, &refusal))?;
+@@ -92,62 +98,68 @@ impl Plugin for Receipt {
+         if no {
+             return Ok(Exit::Fail);
+         }
+-        out.write_all(b"receipt: 1\n")?;
++        out.write_all(RECEIPT_LINE)?;
+         out.write_all(&evidence_text)?;
+         Ok(Exit::Pass)
+     }
+ }
+ 
+-/// The values of an item of evidence that a receipt compares, as the bytes of the file.
+-struct Item<'a> {
+-    id: &'a [u8],
+-    requirement_sha256: &'a [u8],
+-    build_sha256: &'a [u8],
+-    verdict: &'a [u8],
+-}
+-
+-/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
+-/// nothing after the sixth line.
+-fn read_item(text: &[u8]) -> Result<Item<'_>, Refusal> {
+-    if text.len() > MAX_LEN {
+-        return Err(Refusal::Document("the file is larger than 1 MiB"));
++/// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
++/// has no line number in its message, so this comes before the lines.
++pub(crate) fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
++    if text.len() > max {
++        return Err(Refusal::Document("the file is too large"));
+     }
+     if std::str::from_utf8(text).is_err() {
+         return Err(Refusal::Document("the file is not UTF-8"));
+     }
++    Ok(())
++}
++
++/// The values of an item of evidence that a receipt compares, as the bytes of the file.
++pub(crate) struct Item<'a> {
++    pub(crate) id: &'a [u8],
++    pub(crate) requirement_sha256: &'a [u8],
++    pub(crate) build_sha256: &'a [u8],
++    pub(crate) verdict: &'a [u8],
++}
++
++/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
++/// nothing after the sixth line. The first of the six lines has the number `first`. With
++/// `pass_only`, the verdict must be `pass`, and `fail` is a wrong line.
++pub(crate) fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>, Refusal> {
++    let (verdict_ok, verdict_reason): (fn(&[u8]) -> bool, &'static str) = if pass_only {
++        (is_pass, "the verdict is not pass")
++    } else {
++        (is_verdict, "the verdict is not pass or fail")
++    };
+     let (id, rest) = line(
+         text,
+-        1,
++        first,
+         "requirement",
+         is_id,
+         "the id is not the form of an id",
+     )?;
+     let (requirement_sha256, rest) = line(
+         rest,
+-        2,
++        first + 1,
+         "requirement-sha256",
+         is_fingerprint,
+         "the fingerprint is not 64 characters from 0 to 9 and a to f",
+     )?;
+     let (build_sha256, rest) = line(
+         rest,
+-        3,
++        first + 2,
+         "build-sha256",
+         is_fingerprint,
+         "the fingerprint is not 64 characters from 0 to 9 and a to f",
+     )?;
+-    let (verdict, rest) = line(
+-        rest,
+-        4,
+-        "verdict",
+-        is_verdict,
+-        "the verdict is not pass or fail",
+-    )?;
+-    let (_, rest) = line(rest, 5, "tool", any, "")?;
+-    let (_, rest) = line(rest, 6, "tool-version", any, "")?;
++    let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
++    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
++    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
+     if !rest.is_empty() {
+         return Err(Refusal::Line {
+-            line: 7,
++            line: first + 6,
+             reason: "there is a line after the sixth line",
+         });
+     }
+@@ -193,6 +205,11 @@ fn is_verdict(text: &[u8]) -> bool {
+     text == b"pass" || text == b"fail"
+ }
+ 
++/// Whether `text` is the verdict `pass`, the only one that a receipt has.
++fn is_pass(text: &[u8]) -> bool {
++    text == b"pass"
++}
++
+ /// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.
+ fn any(_: &[u8]) -> bool {
+     true
+diff --git a/crates/chips/src/verify.rs b/crates/chips/src/verify.rs
+index 5dc9573..a4fa2d8 100644
+--- a/crates/chips/src/verify.rs
++++ b/crates/chips/src/verify.rs
+@@ -83,7 +83,7 @@ impl Plugin for Verify {
+ }
+ 
+ /// The bytes of the file at `path`, when it has at most 1 MiB.
+-fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
++pub(crate) fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
+     let mut bytes = Vec::new();
+     open_regular(Path::new(path))?
+         .take(LIMIT + 1)
+@@ -101,7 +101,7 @@ fn cannot_read(err: &mut dyn Write, path: &OsStr, reason: impl Display) -> io::R
+ }
+ 
+ /// The reason of a no, in words that say no more than chips knows.
+-fn why(reason: &Reason) -> &'static str {
++pub(crate) fn why(reason: &Reason) -> &'static str {
+     match reason {
+         Reason::UnknownKey => "the key that made the signature is not in the list of signers",
+         Reason::OtherPurpose => "the signature is for another purpose",
+diff --git a/crates/chips/src/verify_receipt.rs b/crates/chips/src/verify_receipt.rs
+new file mode 100644
+index 0000000..2a68b57
+--- /dev/null
++++ b/crates/chips/src/verify_receipt.rs
+@@ -0,0 +1,116 @@
++//! The command `chips verify-receipt <receipt> <signature> <signers>`: prints the name of a listed
++//! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
++//! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
++
++use crate::read::{file_bytes, refusal_message};
++use crate::receipt::{RECEIPT_LINE, check_document, read_item};
++use crate::verify::{read_limited, why};
++use chips_core::{Check, MAX_LEN, Refusal, check_signature, parse_signature, parse_signers};
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::fmt::Display;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
++
++/// The purpose of a signed receipt, in these exact letters.
++const PURPOSE: &[u8] = b"chips-receipt";
++
++/// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
++const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
++
++/// The plugin of `chips verify-receipt`.
++pub struct VerifyReceipt;
++
++impl Plugin for VerifyReceipt {
++    fn name(&self) -> &'static str {
++        "verify-receipt"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Check that a listed signer signed a receipt"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [receipt, signature, signers] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The receipt is read one time, and the check and the output use these same bytes. All three
++        // files are read before the answer, so a file that is wrong has no answer.
++        let receipt_path = Path::new(receipt);
++        let receipt_bytes = match file_bytes(receipt_path, RECEIPT_MAX) {
++            Ok(bytes) => bytes,
++            Err(e) => return no_answer(err, receipt_path, e),
++        };
++        let signature_path = Path::new(signature);
++        let signature_text = match read_limited(signature_path.as_os_str()) {
++            Ok(bytes) => bytes,
++            Err(e) => return no_answer(err, signature_path, e),
++        };
++        let signers_path = Path::new(signers);
++        let signers_text = match read_limited(signers_path.as_os_str()) {
++            Ok(bytes) => bytes,
++            Err(e) => return no_answer(err, signers_path, e),
++        };
++        let Some(sig) = parse_signature(&signature_text) else {
++            return no_answer(
++                err,
++                signature_path,
++                "not an SSH signature of the form chips reads",
++            );
++        };
++        let Some(list) = parse_signers(&signers_text) else {
++            return no_answer(
++                err,
++                signers_path,
++                "not a list of signers of the form chips reads",
++            );
++        };
++        if let Err(refusal) =
++            check_document(&receipt_bytes, RECEIPT_MAX).and_then(|()| check_lines(&receipt_bytes))
++        {
++            writeln!(err, "{}", refusal_message(receipt_path, &refusal))?;
++            return Ok(Exit::Error);
++        }
++        match check_signature(&sig, &list, PURPOSE, &receipt_bytes[..]) {
++            Ok(Check::Yes(name)) => {
++                writeln!(out, "signer: {name}")?;
++                out.write_all(&receipt_bytes)?;
++                Ok(Exit::Pass)
++            }
++            Ok(Check::No(reason)) => {
++                writeln!(err, "chips: {}", why(&reason))?;
++                Ok(Exit::Fail)
++            }
++            Err(e) => no_answer(err, receipt_path, e),
++        }
++    }
++}
++
++/// Reads the lines of a receipt: `receipt: 1`, then the six lines of evidence with the verdict
++/// `pass`, and nothing after the sixth line. The line numbers start at 1.
++fn check_lines(text: &[u8]) -> Result<(), Refusal> {
++    let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
++        return Err(Refusal::Line {
++            line: 1,
++            reason: "the first line is not receipt: 1",
++        });
++    };
++    read_item(evidence, 2, true)?;
++    Ok(())
++}
++
++/// Writes why `path` gives no answer, and ends with [`Exit::Error`].
++fn no_answer(err: &mut dyn Write, path: &Path, reason: impl Display) -> io::Result<Exit> {
++    writeln!(err, "{}: {reason}", path.display())?;
++    Ok(Exit::Error)
++}
+-- 
+2.45.1.windows.1
+
+
+From 86652a2e40ff7cbaaa9b659e579fadd0893d4ba6 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Wed, 30 Dec 2026 16:13:09 +1100
+Subject: [PATCH 2/2] Day 7, try 3: passes
+
+Added verify-receipt in its own module. It reads the receipt once and uses its bytes for the check and the output.
+The six-line reader of day 6 is shared, with a first line number and a pass-only verdict. The receipt limit is 1 MiB plus the 11-byte first line.
+Try 2 failed the case words-in-another-order, because the receipt check ran after the signature check. Try 2 was not committed. This commit is the fix.
+fmt, clippy and the tests pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips/src/evidence.rs       |  4 +--
+ crates/chips/src/verify_receipt.rs | 40 +++++++++++++++++-------------
+ 2 files changed, 25 insertions(+), 19 deletions(-)
+
+diff --git a/crates/chips/src/evidence.rs b/crates/chips/src/evidence.rs
+index ffe7b22..afd46fd 100644
+--- a/crates/chips/src/evidence.rs
++++ b/crates/chips/src/evidence.rs
+@@ -3,7 +3,7 @@
+ 
+ use crate::hash::open_regular;
+ use crate::read::{file_bytes, refusal_message};
+-use chips_core::{evidence_line, read_requirement, sha256_hex};
++use chips_core::{MAX_LEN, evidence_line, read_requirement, sha256_hex};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+ use std::io::{self, Write};
+@@ -49,7 +49,7 @@ impl Plugin for Evidence {
+             Err(reason) => return value_refusal(err, "tool-version", reason),
+         };
+         let requirement_path = Path::new(requirement);
+-        let requirement_text = match file_bytes(requirement_path) {
++        let requirement_text = match file_bytes(requirement_path, MAX_LEN) {
+             Ok(text) => text,
+             Err(e) => {
+                 writeln!(err, "{}: {e}", requirement_path.display())?;
+diff --git a/crates/chips/src/verify_receipt.rs b/crates/chips/src/verify_receipt.rs
+index 2a68b57..284f841 100644
+--- a/crates/chips/src/verify_receipt.rs
++++ b/crates/chips/src/verify_receipt.rs
+@@ -61,26 +61,32 @@ impl Plugin for VerifyReceipt {
+             Ok(bytes) => bytes,
+             Err(e) => return no_answer(err, signers_path, e),
+         };
+-        let Some(sig) = parse_signature(&signature_text) else {
+-            return no_answer(
++        // Every file with a wrong form is named on standard error, the receipt first. Then there is no
++        // answer, so a no is not given.
++        let receipt_check =
++            check_document(&receipt_bytes, RECEIPT_MAX).and_then(|()| check_lines(&receipt_bytes));
++        let sig = parse_signature(&signature_text);
++        let list = parse_signers(&signers_text);
++        if let Err(refusal) = &receipt_check {
++            writeln!(err, "{}", refusal_message(receipt_path, refusal))?;
++        }
++        if sig.is_none() {
++            writeln!(
+                 err,
+-                signature_path,
+-                "not an SSH signature of the form chips reads",
+-            );
+-        };
+-        let Some(list) = parse_signers(&signers_text) else {
+-            return no_answer(
++                "{}: not an SSH signature of the form chips reads",
++                signature_path.display()
++            )?;
++        }
++        if list.is_none() {
++            writeln!(
+                 err,
+-                signers_path,
+-                "not a list of signers of the form chips reads",
+-            );
+-        };
+-        if let Err(refusal) =
+-            check_document(&receipt_bytes, RECEIPT_MAX).and_then(|()| check_lines(&receipt_bytes))
+-        {
+-            writeln!(err, "{}", refusal_message(receipt_path, &refusal))?;
+-            return Ok(Exit::Error);
++                "{}: not a list of signers of the form chips reads",
++                signers_path.display()
++            )?;
+         }
++        let (Some(sig), Some(list), Ok(())) = (sig, list, receipt_check) else {
++            return Ok(Exit::Error);
++        };
+         match check_signature(&sig, &list, PURPOSE, &receipt_bytes[..]) {
+             Ok(Check::Yes(name)) => {
+                 writeln!(out, "signer: {name}")?;
+-- 
+2.45.1.windows.1
+
