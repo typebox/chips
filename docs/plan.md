@@ -93,12 +93,14 @@ You learn to tie three things together: what was asked, what was shown, and the 
 - **Needs:** days 1, 4 and 5.
 
 ### Day 7. Sign the receipt
-You learn why the signed bytes and the stored bytes must be the same bytes.
-- **Requirement:** the signature covers the full receipt. chips shows a person what they sign, and
-  never asks for the key.
-- **Cases:** a signed receipt passes; a changed verdict fails; a signature moved from another
-  receipt fails.
-- **Judge:** `ssh-keygen -Y verify` on the stored file.
+You learn why the signed bytes, the stored bytes and the bytes on the screen must be the same bytes.
+- **Requirement:** a person signs the full receipt with their own tool. chips says yes only when a
+  listed person signed exactly these bytes as a receipt. Then it shows who signed what. chips never
+  asks for the key.
+- **Cases:** a signed receipt passes; a changed receipt fails; a signature from another receipt or
+  for another purpose fails; a file that is not a receipt has no answer, also with a good signature.
+- **Judge:** `ssh-keygen -Y verify` on the stored file, and a count of how often chips opens the
+  receipt.
 - **Needs:** days 3 and 6.
 
 ### Day 8. Does it still hold?
