@@ -30,6 +30,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |
 | [purpose](purpose.md) | 3 | The word that says what a signature is for, such as `release`. It is a part of the signed bytes. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
+| [receipt](receipt.md) | 6 | A text that ties one requirement, one build and the evidence with the verdict `pass` together. |
 | [requirement](requirement.md) | 0 | A document with one statement that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |

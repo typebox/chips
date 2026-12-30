@@ -3,9 +3,8 @@
 **Status: accepted on 2026-12-29.** The order can still change when a day shows that it is wrong.
 
 Each day needs only days before it. "Judge" is the outside tool that says whether chips is right. A
-day marked **Open** waits for a decision, listed at the end. A day with a **Proof** has one more
-judge: a proof tool. It looks for an input, up to a set size, that makes a statement false. The
-cases stay the contract, because a build in any language can run them.
+day with a **Proof** has one more judge: a proof tool. It looks for an input, up to a set size, that
+makes a statement false. The cases stay the contract, because a build in any language can run them.
 
 - **Each day** brings its own documents: requirements, decisions, their lenses, and the new words.
 - **Three ideas come first, by hand.** Day 0 shows the requirement and the decision, day 1 the
@@ -81,15 +80,17 @@ You learn that a verdict means nothing without its source.
 
 ### Day 6. The receipt
 You learn to tie three things together: what was asked, what was shown, and the exact build.
-- **Requirement:** a receipt holds the fingerprint of the requirement, the evidence and the
-  fingerprint of the build. The same input always gives the same bytes. A changed lens changes
-  nothing.
-- **Cases:** two runs give the same bytes; evidence for another requirement is refused; evidence for
-  another build is refused; evidence that says `fail` gives no receipt.
-- **Judge:** `sha256sum` for each fingerprint in the receipt.
-- **Proof:** no value can add a line, or change another field, in the written receipt.
+- **Requirement:** `chips receipt` writes a receipt only when the requirement, the build and the
+  evidence agree, and the verdict is `pass`. The same input always gives the same bytes. A changed
+  lens changes nothing.
+- **Cases:** a good receipt; evidence for another requirement; evidence for another build; evidence
+  that says `fail`; two of them at one time, and both are named; evidence that somebody changed by
+  hand, for each line.
+- **Judge:** `sha256sum` for each fingerprint, PyYAML, and `tail` with `cmp`, which must find the
+  evidence again.
+- **Proof:** what chips reads from a line of evidence is what chips wrote there.
 - **New words:** receipt.
-- **Needs:** days 2, 4 and 5. **Open:** C.
+- **Needs:** days 1, 4 and 5.
 
 ### Day 7. Sign the receipt
 You learn why the signed bytes and the stored bytes must be the same bytes.
@@ -314,8 +315,6 @@ More plugins, in no order yet:
 - **What does Kani ask of the code?** Small functions that write byte by byte into a buffer that the
   caller gives. It gave no answer in 60 to 170 seconds for a `Vec` that grows, a chain of iterators,
   or a whole list of files. So we prove one small step, and say in words why the step is enough.
-
-## Open decisions
-
-- **C. What form does the receipt have?** Proposed: plain `name: value` lines. Then the core needs
-  no JSON reader, and the file that you sign is the file that you read. The older chips keeps JSON.
+- **C. What form does the receipt have?** Plain `name: value` lines, decided on 2026-12-30. Then the
+  core needs no JSON reader, and the file that you sign is the file that you read. The older chips
+  keeps JSON. [The decision](epics/receipt/decisions/DD-receipt-is-plain-lines.md) says why.
