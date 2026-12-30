@@ -34,3 +34,40 @@ pub fn evidence_line(name: &[u8], value: &[u8], line: &mut [u8]) -> Option<usize
     line[at] = b'\n';
     Some(len)
 }
+
+/// Reads one line of an item of evidence at the start of `text`. It returns the value, and the text
+/// after the line.
+///
+/// It returns a value only when `evidence_line` writes exactly these bytes for this `name` and this
+/// value. So it returns `None` for another name, for a value that a title cannot be, and for a line
+/// that has no `\n` at its end. There is no other reason.
+pub fn evidence_value<'a>(name: &[u8], text: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+    // The name, a colon and a space come first.
+    let start = name.len() + 2;
+    if text.len() < start {
+        return None;
+    }
+    let mut i = 0;
+    while i < name.len() {
+        if text[i] != name[i] {
+            return None;
+        }
+        i += 1;
+    }
+    if text[name.len()] != b':' || text[name.len() + 1] != b' ' {
+        return None;
+    }
+    // The value ends at the first `\n`. A title has no `\n`, so that is its end.
+    let mut end = start;
+    while end < text.len() && text[end] != b'\n' {
+        end += 1;
+    }
+    if end == text.len() {
+        return None;
+    }
+    let value = &text[start..end];
+    if !is_title(value) {
+        return None;
+    }
+    Some((value, &text[end + 1..]))
+}

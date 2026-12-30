@@ -4,18 +4,20 @@ mod evidence;
 mod hash;
 mod hash_list;
 mod read;
+mod receipt;
 mod verify;
 
 use chips_plugin::Plugin;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let plugins: [&dyn Plugin; 5] = [
+    let plugins: [&dyn Plugin; 6] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
         &read::ReadRequirement,
         &evidence::Evidence,
+        &receipt::Receipt,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }

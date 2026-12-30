@@ -154,7 +154,7 @@ fn after_prefix<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
 
 /// Whether `id` is `RQ-` and one or more words, with one `-` between the words. A word has only
 /// the bytes `a` to `z` and `0` to `9`.
-fn is_id(id: &[u8]) -> bool {
+pub fn is_id(id: &[u8]) -> bool {
     if id.len() < 4 || id[0] != b'R' || id[1] != b'Q' || id[2] != b'-' {
         return false;
     }

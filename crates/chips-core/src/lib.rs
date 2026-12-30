@@ -7,7 +7,8 @@
 //! Day 1 adds the hash, [`sha256_hex`]. Day 2 adds one line of a list of files, [`list_line`].
 //! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
 //! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
-//! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`].
+//! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
+//! one back, with [`evidence_value`].
 //! `docs/plan.md` has the order.
 
 mod base64;
@@ -17,9 +18,9 @@ mod signature;
 mod signers;
 mod ssh;
 
-pub use evidence::evidence_line;
+pub use evidence::{evidence_line, evidence_value};
 pub use requirement::{
-    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, next_line, read_requirement,
+    HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
 };
 pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};
