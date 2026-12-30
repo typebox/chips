@@ -570,15 +570,13 @@ fn front(days: &[Day], later: &[(usize, String)]) -> String {
 <div class="lines">
 <pre id="log" role="log" aria-label="Terminal"><b>$ chips verify note.txt note.txt.sig signers release</b>
 ana
-<b>$ echo $?</b>
-0
+<i># exit code 0: yes, ana signed exactly this</i>
 
 <i># somebody changes one byte of note.txt</i>
 
 <b>$ chips verify note.txt note.txt.sig signers release</b>
 <em>chips: the signature is not good for these bytes</em>
-<b>$ echo $?</b>
-1
+<i># exit code 1: no</i>
 </pre>
 <form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type help" aria-label="Command"></form>
 </div>
