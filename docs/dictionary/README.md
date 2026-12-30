@@ -13,6 +13,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
+| [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. |
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |

@@ -103,15 +103,17 @@ You learn why the signed bytes, the stored bytes and the bytes on the screen mus
   receipt.
 - **Needs:** days 3 and 6.
 
-### Day 8. Does it still hold?
-You learn the question that chips exists for: is this still true today?
-- **Requirement:** chips says yes only when the requirement, the build and the signature all still
-  agree with the receipt. When one does not, it names which.
+### Day 8. Is it still true?
+You learn the question that chips exists for: is a promise of the past still true for the files of
+today?
+- **Requirement:** a receipt is current only when the requirement, the build and the signature all
+  still agree with it. When one does not, chips names it. Time alone changes nothing.
 - **Cases:** nothing changed; the requirement changed; the build changed; the signer was removed;
-  two things changed and both are named.
-- **Judge:** the tools of days 1 and 3, run by hand on one full example.
+  two things changed and both are named; a receipt that somebody changed to fit the new build.
+- **Judge:** `sha256sum` and `ssh-keygen`, on each good case and on random sets of files.
 - **Proof:** chips says yes only when the requirement, the build and the signature all agree. The
-  proof tool takes the answer of the signature tool as given.
+  proof tool takes the answer about the signature as given.
+- **New words:** current.
 - **Needs:** day 7.
 
 **The core is complete.** Stop here. A person reads all of it, and the outside checks run on all of
@@ -155,7 +157,7 @@ You learn to take a verdict from a test runner, and not to run the tests yoursel
 ### Day 13. The gate
 You learn to turn all of this into one yes or no for a pipeline. The hook grows here: a plugin can
 now add findings.
-- **Requirement:** each requirement has a receipt that still holds, or the gate says no. The gate
+- **Requirement:** each requirement has a current receipt, or the gate says no. The gate
   uses no AI and no network.
 - **Cases:** all good; no evidence; an old receipt; an empty repository; the same findings in the
   same order each time.
