@@ -11,3 +11,11 @@ workspace = true
 [dependencies]
 chips-core = { version = "0.0.0", path = "../chips-core" }
 chips-plugin = { path = "../chips-plugin" }
+
+[dev-dependencies]
+sha2 = { version = "0.11.3", default-features = false }
+
+# The test that runs the cases is next to the cases, so that one folder holds all that judges a build.
+[[test]]
+name = "days"
+path = "../../days/run.rs"

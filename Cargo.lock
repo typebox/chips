@@ -23,6 +23,7 @@ version = "0.0.0"
 dependencies = [
  "chips-core",
  "chips-plugin",
+ "sha2",
 ]
 
 [[package]]

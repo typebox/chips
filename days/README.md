@@ -26,4 +26,6 @@ Run all the cases against the build in this repository:
 cargo test -p chips --test days
 ```
 
-To test your own build, set `CHIPS_BIN` to its full path and run the same command.
+To run the cases of one day only, set `CHIPS_DAY` to its number. To test your own build, set
+`CHIPS_BIN` to its full path. Then run the same command. The program that runs the cases is
+`run.rs`. It takes no code from the build that it tests.

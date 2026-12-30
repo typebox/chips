@@ -1,8 +1,12 @@
 //! Runs each case under `days/` against a built chips, from outside: files and arguments in,
 //! output and exit code out. `days/README.md` gives the form of a case.
 //!
-//! `CHIPS_BIN` names another build to test, in any language.
+//! `CHIPS_BIN` names another build to test, in any language. `CHIPS_DAY` is the number of one day, and
+//! then only the cases of that day run.
+//!
+//! It takes no code from the build that it tests: chips is never the judge.
 
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -26,6 +30,11 @@ fn copy(from: &Path, to: &Path) {
             fs::copy(&path, &target).unwrap();
         }
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What is wrong with the case, or nothing when it passes.
@@ -68,7 +77,7 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
     }
     // The comparison above does not see a Windows line end. This one sees each byte.
     if let Some(expected) = read("stdout-sha256")
-        && chips_core::sha256_hex(&result.stdout[..]).unwrap() != expected.trim()
+        && sha256_hex(&result.stdout) != expected.trim()
     {
         wrong.push(format!(
             "the bytes of stdout are {:?}",
@@ -96,7 +105,13 @@ fn each_case_of_each_day_passes() {
     let bin = env::var_os("CHIPS_BIN").map_or(env!("CARGO_BIN_EXE_chips").into(), PathBuf::from);
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("case");
     let (mut count, mut wrong) = (0, Vec::new());
-    for day in folders(&days) {
+    let mut chosen = folders(&days);
+    if let Ok(day) = env::var("CHIPS_DAY") {
+        let number: u32 = day.parse().expect("CHIPS_DAY is the number of a day");
+        let start = format!("{number:02}-");
+        chosen.retain(|d| d.file_name().unwrap().to_string_lossy().starts_with(&start));
+    }
+    for day in chosen {
         let cases = folders(&day.join("cases"));
         assert!(!cases.is_empty(), "{} has no case", day.display());
         for case in cases {
