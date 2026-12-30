@@ -3,7 +3,7 @@
 //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
 
 use crate::read::{file_bytes, refusal_message};
-use crate::receipt::{RECEIPT_LINE, check_document, read_item};
+use crate::receipt::{Item, RECEIPT_LINE, check_document, read_item};
 use crate::verify::{read_limited, why};
 use chips_core::{Check, MAX_LEN, Refusal, check_signature, parse_signature, parse_signers};
 use chips_plugin::{Exit, Plugin};
@@ -16,10 +16,10 @@ use std::path::Path;
 const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
 
 /// The purpose of a signed receipt, in these exact letters.
-const PURPOSE: &[u8] = b"chips-receipt";
+pub(crate) const PURPOSE: &[u8] = b"chips-receipt";
 
 /// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
-const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
+pub(crate) const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
 
 /// The plugin of `chips verify-receipt`.
 pub struct VerifyReceipt;
@@ -84,7 +84,7 @@ impl Plugin for VerifyReceipt {
                 signers_path.display()
             )?;
         }
-        let (Some(sig), Some(list), Ok(())) = (sig, list, receipt_check) else {
+        let (Some(sig), Some(list), Ok(_)) = (sig, list, receipt_check) else {
             return Ok(Exit::Error);
         };
         match check_signature(&sig, &list, PURPOSE, &receipt_bytes[..]) {
@@ -103,16 +103,16 @@ impl Plugin for VerifyReceipt {
 }
 
 /// Reads the lines of a receipt: `receipt: 1`, then the six lines of evidence with the verdict
-/// `pass`, and nothing after the sixth line. The line numbers start at 1.
-fn check_lines(text: &[u8]) -> Result<(), Refusal> {
+/// `pass`, and nothing after the sixth line. The line numbers start at 1. It returns the values of
+/// the six lines.
+pub(crate) fn check_lines(text: &[u8]) -> Result<Item<'_>, Refusal> {
     let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
         return Err(Refusal::Line {
             line: 1,
             reason: "the first line is not receipt: 1",
         });
     };
-    read_item(evidence, 2, true)?;
-    Ok(())
+    read_item(evidence, 2, true)
 }
 
 /// Writes why `path` gives no answer, and ends with [`Exit::Error`].

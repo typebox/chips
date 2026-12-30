@@ -8,9 +8,11 @@
 //! Day 3 adds the check of a signature, [`check_signature`], and the reading of its parts. Day 4
 //! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
 //! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
-//! one back, with [`evidence_value`].
+//! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
+//! [`agreement`].
 //! `docs/plan.md` has the order.
 
+mod agreement;
 mod base64;
 mod evidence;
 mod requirement;
@@ -18,6 +20,7 @@ mod signature;
 mod signers;
 mod ssh;
 
+pub use agreement::{Agreement, Points, agreement};
 pub use evidence::{evidence_line, evidence_value};
 pub use requirement::{
     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
