@@ -428,17 +428,28 @@ of the file.
 cargo fmt
 cargo clippy --all-targets -- -D warnings
 cargo test -p chips --test days
+```
+
+`cargo fmt` puts your code in the common form, and `cargo clippy` looks for weak places in it.
+
+**You see:** no warning, and `test result: ok`. If not, repair it first. Then commit:
+
+```powershell
 git add -A
 git commit -m "Day 1: chips hash"
 ```
 
-`cargo fmt` puts your code in the common form, and `cargo clippy` looks for weak places in it. All
-is good? Then open [the page of day 1](README.md#cases) on the website, and press "My build passes:
-mark day 1 as solved". Does the website follow your fork? Then there is no button. Run `git push`,
-and the pipeline of your fork does it. Do you have no website yet? Then leave this out. The file
-`README.md` in `chips-play` says how to make the website.
+Do you play in a fork? Then push:
 
-**Day 1 is solved.**
+```powershell
+git push
+```
+
+Open **Actions** in your fork, and wait for the job "Day 1". When it is green, [the page of day
+1](README.md#cases) on the website says that the day is solved. Do you play without a fork? Then
+mark the day yourself on that page.
+
+**That was day 1.**
 
 You now have a program that tells two files apart when only one byte is different. Each later day
 uses it.

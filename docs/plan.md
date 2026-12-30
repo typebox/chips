@@ -326,3 +326,4 @@ More plugins, in no order yet:
 - **How does a player see their progress?** In their own fork, decided on 2026-12-30. The pipeline
   of the fork has one job for each day, and the website reads the result from GitHub. So there is no
   database and no login. A player can cheat in their own fork, so this is progress and not proof.
+  Without a fork, a player marks a day. The website says "marked" and not "solved".
