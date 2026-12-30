@@ -12,6 +12,10 @@ use std::path::Path;
 /// The words of the command line, as the help and the usage show them.
 const USAGE: &str = "chips receipt <requirement> <build> <evidence>";
 
+/// The first line of a receipt. It is 11 bytes, so a receipt can be 11 bytes larger than the
+/// evidence in it.
+pub(crate) const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
+
 /// The plugin of `chips receipt`.
 pub struct Receipt;
 
@@ -37,7 +41,7 @@ impl Plugin for Receipt {
         };
         // All three files are read and checked before the answer. A file that is wrong has no answer.
         let requirement_path = Path::new(requirement);
-        let requirement_text = match file_bytes(requirement_path) {
+        let requirement_text = match file_bytes(requirement_path, MAX_LEN) {
             Ok(text) => text,
             Err(e) => {
                 writeln!(err, "{}: {e}", requirement_path.display())?;
@@ -52,14 +56,16 @@ impl Plugin for Receipt {
             }
         };
         let evidence_path = Path::new(evidence);
-        let evidence_text = match file_bytes(evidence_path) {
+        let evidence_text = match file_bytes(evidence_path, MAX_LEN) {
             Ok(text) => text,
             Err(e) => {
                 writeln!(err, "{}: {e}", evidence_path.display())?;
                 return Ok(Exit::Error);
             }
         };
-        let item = match read_item(&evidence_text) {
+        let item = match check_document(&evidence_text, MAX_LEN)
+            .and_then(|()| read_item(&evidence_text, 1, false))
+        {
             Ok(item) => item,
             Err(refusal) => {
                 writeln!(err, "{}", refusal_message(evidence_path, &refusal))?;
@@ -92,62 +98,68 @@ impl Plugin for Receipt {
         if no {
             return Ok(Exit::Fail);
         }
-        out.write_all(b"receipt: 1\n")?;
+        out.write_all(RECEIPT_LINE)?;
         out.write_all(&evidence_text)?;
         Ok(Exit::Pass)
     }
 }
 
-/// The values of an item of evidence that a receipt compares, as the bytes of the file.
-struct Item<'a> {
-    id: &'a [u8],
-    requirement_sha256: &'a [u8],
-    build_sha256: &'a [u8],
-    verdict: &'a [u8],
-}
-
-/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
-/// nothing after the sixth line.
-fn read_item(text: &[u8]) -> Result<Item<'_>, Refusal> {
-    if text.len() > MAX_LEN {
-        return Err(Refusal::Document("the file is larger than 1 MiB"));
+/// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
+/// has no line number in its message, so this comes before the lines.
+pub(crate) fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
+    if text.len() > max {
+        return Err(Refusal::Document("the file is too large"));
     }
     if std::str::from_utf8(text).is_err() {
         return Err(Refusal::Document("the file is not UTF-8"));
     }
+    Ok(())
+}
+
+/// The values of an item of evidence that a receipt compares, as the bytes of the file.
+pub(crate) struct Item<'a> {
+    pub(crate) id: &'a [u8],
+    pub(crate) requirement_sha256: &'a [u8],
+    pub(crate) build_sha256: &'a [u8],
+    pub(crate) verdict: &'a [u8],
+}
+
+/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
+/// nothing after the sixth line. The first of the six lines has the number `first`. With
+/// `pass_only`, the verdict must be `pass`, and `fail` is a wrong line.
+pub(crate) fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>, Refusal> {
+    let (verdict_ok, verdict_reason): (fn(&[u8]) -> bool, &'static str) = if pass_only {
+        (is_pass, "the verdict is not pass")
+    } else {
+        (is_verdict, "the verdict is not pass or fail")
+    };
     let (id, rest) = line(
         text,
-        1,
+        first,
         "requirement",
         is_id,
         "the id is not the form of an id",
     )?;
     let (requirement_sha256, rest) = line(
         rest,
-        2,
+        first + 1,
         "requirement-sha256",
         is_fingerprint,
         "the fingerprint is not 64 characters from 0 to 9 and a to f",
     )?;
     let (build_sha256, rest) = line(
         rest,
-        3,
+        first + 2,
         "build-sha256",
         is_fingerprint,
         "the fingerprint is not 64 characters from 0 to 9 and a to f",
     )?;
-    let (verdict, rest) = line(
-        rest,
-        4,
-        "verdict",
-        is_verdict,
-        "the verdict is not pass or fail",
-    )?;
-    let (_, rest) = line(rest, 5, "tool", any, "")?;
-    let (_, rest) = line(rest, 6, "tool-version", any, "")?;
+    let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
+    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
+    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
     if !rest.is_empty() {
         return Err(Refusal::Line {
-            line: 7,
+            line: first + 6,
             reason: "there is a line after the sixth line",
         });
     }
@@ -191,6 +203,11 @@ fn is_fingerprint(text: &[u8]) -> bool {
 /// Whether `text` is a verdict that `chips evidence` writes: `pass` or `fail`.
 fn is_verdict(text: &[u8]) -> bool {
     text == b"pass" || text == b"fail"
+}
+
+/// Whether `text` is the verdict `pass`, the only one that a receipt has.
+fn is_pass(text: &[u8]) -> bool {
+    text == b"pass"
 }
 
 /// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.

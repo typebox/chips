@@ -31,7 +31,7 @@ impl Plugin for ReadRequirement {
             return Ok(Exit::Usage);
         };
         let path = Path::new(file);
-        let text = match file_bytes(path) {
+        let text = match file_bytes(path, MAX_LEN) {
             Ok(text) => text,
             Err(e) => {
                 writeln!(err, "{}: {e}", path.display())?;
@@ -54,12 +54,12 @@ impl Plugin for ReadRequirement {
     }
 }
 
-/// The bytes of the regular file at `path`. One byte more than the largest file is read, so that a
-/// larger file is seen as larger.
-pub(crate) fn file_bytes(path: &Path) -> io::Result<Vec<u8>> {
+/// The bytes of the regular file at `path`. One byte more than `max` is read, so that a larger file
+/// is seen as larger.
+pub(crate) fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
     let mut text = Vec::new();
     open_regular(path)?
-        .take(MAX_LEN as u64 + 1)
+        .take(max as u64 + 1)
         .read_to_end(&mut text)?;
     Ok(text)
 }

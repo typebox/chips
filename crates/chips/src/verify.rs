@@ -83,7 +83,7 @@ impl Plugin for Verify {
 }
 
 /// The bytes of the file at `path`, when it has at most 1 MiB.
-fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
+pub(crate) fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     open_regular(Path::new(path))?
         .take(LIMIT + 1)
@@ -101,7 +101,7 @@ fn cannot_read(err: &mut dyn Write, path: &OsStr, reason: impl Display) -> io::R
 }
 
 /// The reason of a no, in words that say no more than chips knows.
-fn why(reason: &Reason) -> &'static str {
+pub(crate) fn why(reason: &Reason) -> &'static str {
     match reason {
         Reason::UnknownKey => "the key that made the signature is not in the list of signers",
         Reason::OtherPurpose => "the signature is for another purpose",
