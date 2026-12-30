@@ -488,6 +488,11 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     } else {
         "<li>There is no record of a build for this mission.</li>\n"
     };
+    let guide = if has("GUIDE.md") {
+        "<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n<p class=\"note\">Or read the puzzle below, and find your own way.</p>\n"
+    } else {
+        ""
+    };
     let link = |d: &Day, class: &str, word: &str| {
         format!(
             "<a class=\"{class}\" href=\"{up}{}/index.html\"><small>{word}</small>Day {}: {}</a>",
@@ -507,7 +512,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
-{puzzle}
+{guide}{puzzle}
 </div>
 </div>
 <section class="after-puzzle open">
