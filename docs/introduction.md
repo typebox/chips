@@ -40,8 +40,12 @@ Change one byte of the requirement or of the program, and its fingerprint change
 does not agree any more, and chips says no until somebody checks again. That works today for one
 receipt. The gate is in the plan for day 13.
 
-The person signs with their own tool, `ssh-keygen`. chips never signs, and it never sees a private
-key.
+How do you know who made the receipt? The person **signs** it. A signature comes from a private key,
+which only that person has. Each person who has the public key can check it. Change one byte of the
+receipt, and the signature is not good any more.
+
+chips checks signatures, but it never makes one and never sees a private key. So a person signs with
+another tool. We use `ssh-keygen`, because most computers already have it.
 
 Three things are always true:
 
