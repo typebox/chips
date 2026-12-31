@@ -1,0 +1,1 @@
+mkfifo tests/a.cs
