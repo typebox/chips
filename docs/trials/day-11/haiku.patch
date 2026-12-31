@@ -1,0 +1,1428 @@
+From f43ffaa7d4eac9a8cc23a66791d7e46da022ecf0 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 18:42:11 +1100
+Subject: [PATCH 1/2] Day 11, try 1: passes
+
+Add the command chips tests. It lists each requirement of chips find
+with the scenarios of the features below the folder whose tags name it,
+and it names each wrong file. A new crate, chips-tests, reads the
+Gherkin by hand: keywords, tags, comments, doc strings and the rules of
+Tag and Examples, and it keeps the first wrong line of each file.
+
+The walk through the folders moves from chips-find to chips-core as
+walk_tree, with entry_named for the lookup of one folder. chips-find
+now uses the shared walk, and its behaviour does not change.
+
+All cases of day 11 pass, and cargo test passes for every day.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                        |  10 +
+ crates/chips-core/src/lib.rs      |   6 +-
+ crates/chips-core/src/tree.rs     | 118 +++++++++++
+ crates/chips-find/src/walk.rs     | 138 ++++--------
+ crates/chips-tests/Cargo.toml     |  15 ++
+ crates/chips-tests/src/gherkin.rs | 334 ++++++++++++++++++++++++++++++
+ crates/chips-tests/src/lib.rs     | 123 +++++++++++
+ crates/chips/Cargo.toml           |   1 +
+ crates/chips/src/main.rs          |   3 +-
+ 9 files changed, 646 insertions(+), 102 deletions(-)
+ create mode 100644 crates/chips-core/src/tree.rs
+ create mode 100644 crates/chips-tests/Cargo.toml
+ create mode 100644 crates/chips-tests/src/gherkin.rs
+ create mode 100644 crates/chips-tests/src/lib.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 6f0fd05..59f956b 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -25,6 +25,7 @@ dependencies = [
+  "chips-find",
+  "chips-lock",
+  "chips-plugin",
++ "chips-tests",
+  "sha2",
+ ]
+ 
+@@ -57,6 +58,15 @@ dependencies = [
+ name = "chips-plugin"
+ version = "0.0.0"
+ 
++[[package]]
++name = "chips-tests"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.3.2"
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 557a111..d2630c8 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -11,7 +11,9 @@
+ //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
+ //! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
+ //! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
+-//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`.
++//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`. Day 11 moves
++//! the walk of a folder, [`walk_tree`], and the lookup of one entry by its name, [`entry_named`],
++//! here from the crate `chips-find`.
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
+@@ -23,6 +25,7 @@ mod requirement;
+ mod signature;
+ mod signers;
+ mod ssh;
++mod tree;
+ 
+ pub use agreement::{Agreement, Points, agreement};
+ pub use evidence::{evidence_line, evidence_value};
+@@ -34,6 +37,7 @@ pub use requirement::{
+ };
+ pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
+ pub use signers::{Signer, parse_signers};
++pub use tree::{Tree, TreeFile, entry_named, walk_tree};
+ 
+ use sha2::{Digest, Sha256};
+ use std::io::{self, Read};
+diff --git a/crates/chips-core/src/tree.rs b/crates/chips-core/src/tree.rs
+new file mode 100644
+index 0000000..1198e23
+--- /dev/null
++++ b/crates/chips-core/src/tree.rs
+@@ -0,0 +1,118 @@
++//! Walks a folder of a repository, such as `docs` or `features`. The walk gives each file below the
++//! folder with its path in the list. Each name, folder or link that chips refuses is a line for
++//! standard error.
++
++use std::fs::{self, DirEntry};
++use std::io;
++use std::path::{Path, PathBuf};
++
++/// A file below the folder that a walk starts from.
++#[derive(Debug)]
++pub struct TreeFile {
++    /// The path in the list, with `/` between its parts, such as `docs/requirements/RQ-one-door.md`.
++    pub rel: String,
++    /// The path on disk.
++    pub disk: PathBuf,
++    /// The name of the file, such as `RQ-one-door.md`.
++    pub name: String,
++}
++
++/// What a walk has found: each file, and each wrong name, folder or link with its line.
++#[derive(Default)]
++pub struct Tree {
++    /// Each file that the walk does not refuse. The order is that of the computer, so sort them.
++    pub files: Vec<TreeFile>,
++    /// Each line for standard error, with the path of its file or folder first.
++    pub wrong: Vec<(String, String)>,
++}
++
++/// Walks the folder `dir`, whose path in the list is `rel`, and each folder below it.
++///
++/// A name that starts with a dot is skipped, and so is what is below it. A link is refused. A
++/// folder that has a name that is not UTF-8 or has a control character gets one line, and those
++/// names are not used. The folder `dir` itself can be a link.
++pub fn walk_tree(dir: &Path, rel: &str) -> Tree {
++    let mut tree = Tree::default();
++    visit(dir, rel, &mut tree);
++    tree
++}
++
++/// The path of the entry of `dir` with exactly the name `name`, when there is one. The names are
++/// compared byte by byte, so `Features` is not `features`, also where the computer finds both.
++///
++/// # Errors
++///
++/// The error of reading `dir`.
++pub fn entry_named(dir: &Path, name: &str) -> io::Result<Option<PathBuf>> {
++    let entries = read_entries(dir)?;
++    Ok(entries
++        .iter()
++        .find(|e| e.file_name().as_os_str() == name)
++        .map(DirEntry::path))
++}
++
++/// The entries of `dir`. One entry that cannot be read is an error for the whole folder.
++fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
++    fs::read_dir(dir).and_then(|entries| entries.collect())
++}
++
++/// Looks at each entry of `dir`, which has the path `rel` in the list.
++fn visit(dir: &Path, rel: &str, tree: &mut Tree) {
++    let entries = match read_entries(dir) {
++        Ok(entries) => entries,
++        Err(e) => {
++            tree.wrong.push((
++                rel.to_string(),
++                format!("{rel}: cannot read the folder: {e}"),
++            ));
++            return;
++        }
++    };
++    let mut children = Vec::new();
++    // A folder with a name that is not clear gets one line, and its unclear names are not used.
++    let mut unclear = None;
++    for entry in entries {
++        let name = entry.file_name();
++        if name.as_encoded_bytes().first() == Some(&b'.') {
++            continue;
++        }
++        match name.to_str() {
++            Some(text) if !text.chars().any(char::is_control) => {
++                children.push((text.to_string(), entry));
++            }
++            Some(_) => {
++                unclear.get_or_insert("a name in this folder has a control character");
++            }
++            None => unclear = Some("a name in this folder is not UTF-8"),
++        }
++    }
++    if let Some(reason) = unclear {
++        tree.wrong
++            .push((rel.to_string(), format!("{rel}: {reason}")));
++    }
++    for (name, entry) in children {
++        let child = format!("{rel}/{name}");
++        let meta = match entry.metadata() {
++            Ok(meta) => meta,
++            Err(e) => {
++                tree.wrong
++                    .push((child.clone(), format!("{child}: cannot read: {e}")));
++                continue;
++            }
++        };
++        if meta.file_type().is_symlink() {
++            tree.wrong.push((
++                child.clone(),
++                format!("{child}: is a link, and chips does not follow a link"),
++            ));
++        } else if meta.is_dir() {
++            visit(&entry.path(), &child, tree);
++        } else {
++            tree.files.push(TreeFile {
++                rel: child,
++                disk: entry.path(),
++                name,
++            });
++        }
++    }
++}
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index b601b71..acaf021 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -1,10 +1,10 @@
+ //! Walks the folder `docs` of one folder. Each document has a place that says what it is. The
+ //! list has the requirements, and only when no file is wrong.
+ 
+-use chips_core::{MAX_LEN, file_bytes, read_requirement, refusal_message};
++use chips_core::{
++    MAX_LEN, Tree, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
++};
+ use std::collections::{HashMap, HashSet};
+-use std::fs::{self, DirEntry};
+-use std::io;
+ use std::path::{Path, PathBuf};
+ 
+ /// What a document is. The nearest folder above it with one of these names decides.
+@@ -26,14 +26,6 @@ struct Doc {
+     kind: Kind,
+ }
+ 
+-/// What the walk has found: the documents, and each wrong file or folder with its line.
+-#[derive(Default)]
+-struct Walk {
+-    docs: Vec<Doc>,
+-    /// Each line for standard error, with the path of its file or folder first.
+-    wrong: Vec<(String, String)>,
+-}
+-
+ /// Finds the requirements below the folder `docs` of `folder`. It returns the id and the path of
+ /// each requirement, in the order of the bytes of the ids.
+ ///
+@@ -45,30 +37,47 @@ struct Walk {
+ /// The lines for standard error, when chips cannot give a list.
+ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+     let shown = folder.display();
+-    let entries =
+-        read_entries(folder).map_err(|e| vec![format!("{shown}: cannot read the folder: {e}")])?;
+-    let docs = entries
+-        .iter()
+-        .find(|e| e.file_name().as_os_str() == "docs")
+-        .map(DirEntry::path)
+-        .filter(|p| p.is_dir())
+-        .ok_or_else(|| vec![format!("{shown}: there is no folder docs")])?;
+-    let mut walk = Walk::default();
+-    visit(&docs, "docs", None, &mut walk);
+-    let Walk { docs, mut wrong } = walk;
++    let docs = match entry_named(folder, "docs") {
++        Ok(Some(path)) if path.is_dir() => path,
++        Ok(_) => return Err(vec![format!("{shown}: there is no folder docs")]),
++        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
++    };
++    let Tree { files, mut wrong } = walk_tree(&docs, "docs");
++    let mut list = Vec::new();
++    for file in files {
++        if !file.name.ends_with(".md") {
++            continue;
++        }
++        match kind_of(&file.rel) {
++            Some(kind) => list.push(Doc {
++                rel: file.rel,
++                disk: file.disk,
++                name: file.name,
++                kind,
++            }),
++            None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
++                let line = format!(
++                    "{}: no folder requirements, decisions or lenses above it",
++                    file.rel
++                );
++                wrong.push((file.rel, line));
++            }
++            None => {}
++        }
++    }
+ 
+     // A lens needs a requirement or a decision with the same file name, wrong or not.
+-    let names: HashSet<&str> = docs
++    let names: HashSet<&str> = list
+         .iter()
+         .filter(|d| d.kind != Kind::Lens)
+         .map(|d| d.name.as_str())
+         .collect();
+     let mut ids: HashMap<&str, usize> = HashMap::new();
+-    for doc in docs.iter().filter(|d| d.kind != Kind::Lens) {
++    for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
+         *ids.entry(stem(&doc.name)).or_default() += 1;
+     }
+     let mut rows = Vec::new();
+-    for doc in &docs {
++    for doc in &list {
+         let shared = doc.kind != Kind::Lens && ids.get(stem(&doc.name)).is_some_and(|n| *n > 1);
+         match check(doc, &names) {
+             Err(line) => wrong.push((doc.rel.clone(), line)),
+@@ -93,81 +102,10 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+     Ok(rows)
+ }
+ 
+-/// The entries of `dir`. One entry that cannot be read is an error for the whole folder.
+-fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
+-    fs::read_dir(dir).and_then(|entries| entries.collect())
+-}
+-
+-/// Looks at each entry of `dir`, which has the path `rel` in the list. `kind` is the kind that the
+-/// nearest folder above `dir` with a kind name gives. A name that starts with a dot is skipped.
+-fn visit(dir: &Path, rel: &str, kind: Option<Kind>, walk: &mut Walk) {
+-    let entries = match read_entries(dir) {
+-        Ok(entries) => entries,
+-        Err(e) => {
+-            walk.wrong.push((
+-                rel.to_string(),
+-                format!("{rel}: cannot read the folder: {e}"),
+-            ));
+-            return;
+-        }
+-    };
+-    let mut children = Vec::new();
+-    // A folder with a name that is not clear gets one line, and its names are not used.
+-    let mut unclear = None;
+-    for entry in entries {
+-        let name = entry.file_name();
+-        if name.as_encoded_bytes().first() == Some(&b'.') {
+-            continue;
+-        }
+-        match name.to_str() {
+-            Some(text) if !text.chars().any(char::is_control) => {
+-                children.push((text.to_string(), entry));
+-            }
+-            Some(_) => {
+-                unclear.get_or_insert("a name in this folder has a control character");
+-            }
+-            None => unclear = Some("a name in this folder is not UTF-8"),
+-        }
+-    }
+-    if let Some(reason) = unclear {
+-        walk.wrong
+-            .push((rel.to_string(), format!("{rel}: {reason}")));
+-    }
+-    for (name, entry) in children {
+-        let child = format!("{rel}/{name}");
+-        let meta = match entry.metadata() {
+-            Ok(meta) => meta,
+-            Err(e) => {
+-                walk.wrong
+-                    .push((child.clone(), format!("{child}: cannot read: {e}")));
+-                continue;
+-            }
+-        };
+-        if meta.file_type().is_symlink() {
+-            walk.wrong.push((
+-                child.clone(),
+-                format!("{child}: is a link, and chips does not follow a link"),
+-            ));
+-        } else if meta.is_dir() {
+-            visit(&entry.path(), &child, folder_kind(&name).or(kind), walk);
+-        } else if name.ends_with(".md") {
+-            match kind {
+-                Some(kind) => walk.docs.push(Doc {
+-                    rel: child,
+-                    disk: entry.path(),
+-                    name,
+-                    kind,
+-                }),
+-                None if name.starts_with("RQ-") || name.starts_with("DD-") => {
+-                    walk.wrong.push((
+-                        child.clone(),
+-                        format!("{child}: no folder requirements, decisions or lenses above it"),
+-                    ));
+-                }
+-                None => {}
+-            }
+-        }
+-    }
++/// The kind that the nearest folder above a file gives it, among the folders below `docs`. `rel`
++/// is the path of the file in the list.
++fn kind_of(rel: &str) -> Option<Kind> {
++    rel.split('/').rev().skip(1).find_map(folder_kind)
+ }
+ 
+ /// The kind that a folder with this name gives to the files below it.
+diff --git a/crates/chips-tests/Cargo.toml b/crates/chips-tests/Cargo.toml
+new file mode 100644
+index 0000000..326e1ba
+--- /dev/null
++++ b/crates/chips-tests/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "chips-tests"
++description = "The command chips tests: lists each requirement with the scenarios whose tags name it"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-tests/src/gherkin.rs b/crates/chips-tests/src/gherkin.rs
+new file mode 100644
+index 0000000..0d515a4
+--- /dev/null
++++ b/crates/chips-tests/src/gherkin.rs
+@@ -0,0 +1,334 @@
++//! Reads a file of Gherkin as far as chips needs it: the line of each scenario, and the ids of the
++//! requirements that its tags name. chips knows the English keywords only. Where a line is not
++//! clear, chips refuses the file and names the first wrong line.
++
++use chips_core::Refusal;
++use std::collections::HashSet;
++
++/// Where the reader is in the file.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Ctx {
++    /// Before the feature. Only comments, tags and the feature line are allowed.
++    Before,
++    /// In the description of the feature or of a rule. Its lines are text.
++    Desc,
++    /// In a background. Its steps are steps.
++    Background,
++    /// In a scenario. Its steps are steps, and `Examples:` starts a table.
++    Scenario,
++    /// After `Examples:`. Its table and the lines after it are text.
++    Examples,
++}
++
++/// What a line starts with, when it has a keyword of Gherkin.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Kind {
++    Feature,
++    Rule,
++    Background,
++    Scenario,
++    Examples,
++    Step,
++    Text,
++}
++
++/// The line that takes the tags before it.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Target {
++    Feature,
++    Rule,
++    Scenario,
++    Examples,
++    /// Any other line. The tags before it are refused.
++    Other,
++}
++
++/// The tags that wait for the next line that means something.
++struct Group {
++    /// The line of the first tag line.
++    start: usize,
++    /// Each tag with its line, and without its `@`.
++    tags: Vec<(usize, String)>,
++}
++
++/// The state of the reader of one file.
++struct Reader<'a> {
++    /// The ids of the requirements of the list.
++    ids: &'a HashSet<&'a str>,
++    ctx: Ctx,
++    /// The ids on the tags of the feature.
++    feature_ids: Vec<String>,
++    /// The ids on the tags of the rule that is open.
++    rule_ids: Vec<String>,
++    /// Whether a scenario has come since the feature or the rule.
++    scenario_seen: bool,
++    group: Option<Group>,
++    /// Whether the last line that means something is a step.
++    last_step: bool,
++    /// The line that opened a doc string, and its mark: `"""` or three backquotes.
++    doc: Option<(usize, &'static str)>,
++    /// Each wrong line, with its reason.
++    errors: Vec<(usize, &'static str)>,
++    /// The line of each scenario with the id of a tag that names it.
++    found: Vec<(usize, String)>,
++}
++
++/// The scenarios of one file of Gherkin: the line of each scenario, with each id that its tags
++/// name. `text` is the file, and `ids` are the ids of the requirements of the list.
++///
++/// # Errors
++///
++/// The first wrong line of the file, when chips refuses it.
++pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, Refusal> {
++    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
++    let mut reader = Reader::new(ids);
++    let parts: Vec<&str> = text.split('\n').collect();
++    let last = parts.len() - 1;
++    for (i, &part) in parts.iter().enumerate() {
++        // A line end is `\n` or `\r\n`. The last part has no line end.
++        let line = if i < last {
++            part.strip_suffix('\r').unwrap_or(part)
++        } else {
++            part
++        };
++        if line.contains('\r') {
++            reader.error(i + 1, "a carriage return is not part of a line end");
++        }
++        reader.line(i + 1, line);
++    }
++    reader.finish()
++}
++
++impl<'a> Reader<'a> {
++    fn new(ids: &'a HashSet<&'a str>) -> Self {
++        Reader {
++            ids,
++            ctx: Ctx::Before,
++            feature_ids: Vec::new(),
++            rule_ids: Vec::new(),
++            scenario_seen: false,
++            group: None,
++            last_step: false,
++            doc: None,
++            errors: Vec::new(),
++            found: Vec::new(),
++        }
++    }
++
++    fn error(&mut self, line: usize, reason: &'static str) {
++        self.errors.push((line, reason));
++    }
++
++    /// Reads one line, without its line end.
++    fn line(&mut self, n: usize, raw: &str) {
++        if let Some((_, mark)) = self.doc {
++            // In a doc string each line is text, up to the line that starts with the mark.
++            if raw.trim_start().starts_with(mark) {
++                self.doc = None;
++                self.last_step = false;
++            }
++            return;
++        }
++        let t = raw.trim_start();
++        if t.starts_with('#') {
++            if self.ctx == Ctx::Before && language_word(t).is_some_and(|word| word != "en") {
++                self.error(n, "the language of the feature is not en");
++            }
++            return;
++        }
++        if t.is_empty() {
++            return;
++        }
++        if t.starts_with('@') {
++            self.tag_line(n, t);
++            self.last_step = false;
++            return;
++        }
++        let target = self.target(t);
++        let own = self.close_group(target);
++        self.significant(n, t, own);
++    }
++
++    /// Reads a line with tags, and adds its tags to the group that waits for the next line.
++    fn tag_line(&mut self, n: usize, t: &str) {
++        let mut tags = Vec::new();
++        for part in cut_comment(t).split('@').skip(1) {
++            let name = part.trim_end_matches(&[' ', '\t'][..]);
++            if name.is_empty() {
++                continue;
++            }
++            if name.chars().any(char::is_whitespace) {
++                self.error(n, "a tag has whitespace in it");
++                continue;
++            }
++            if is_rq(name) && !self.ids.contains(name) {
++                self.error(
++                    n,
++                    "a tag that starts with @RQ- names no requirement of the list",
++                );
++            }
++            tags.push((n, name.to_string()));
++        }
++        let group = self.group.get_or_insert_with(|| Group {
++            start: n,
++            tags: Vec::new(),
++        });
++        group.tags.extend(tags);
++    }
++
++    /// The line that the tags before `t` would name.
++    fn target(&self, t: &str) -> Target {
++        match (kind(t), self.ctx) {
++            (Kind::Feature, Ctx::Before) => Target::Feature,
++            (Kind::Rule, c) if c != Ctx::Before => Target::Rule,
++            (Kind::Scenario, c) if c != Ctx::Before => Target::Scenario,
++            (Kind::Examples, Ctx::Scenario | Ctx::Examples) => Target::Examples,
++            _ => Target::Other,
++        }
++    }
++
++    /// Ends the group of tags, if there is one, at a line with `target`. It refuses the group when
++    /// the line does not take its tags. It returns the valid ids of the group.
++    fn close_group(&mut self, target: Target) -> Vec<String> {
++        let Some(group) = self.group.take() else {
++            return Vec::new();
++        };
++        let mut ids = Vec::new();
++        let mut first_rq = None;
++        for (line, name) in &group.tags {
++            if is_rq(name) {
++                first_rq.get_or_insert(*line);
++                if self.ids.contains(name.as_str()) {
++                    ids.push(name.clone());
++                }
++            }
++        }
++        match target {
++            Target::Other => self.error(
++                group.start,
++                "tags are not followed by a feature, a rule, a scenario or examples",
++            ),
++            Target::Examples => {
++                if let Some(line) = first_rq {
++                    self.error(line, "a tag that starts with @RQ- is not for examples");
++                }
++            }
++            Target::Feature | Target::Rule | Target::Scenario => {}
++        }
++        ids
++    }
++
++    /// Reads a line that is not empty, not a comment and not a tag. `own` are the valid ids of the
++    /// tags before it.
++    fn significant(&mut self, n: usize, t: &str, own: Vec<String>) {
++        if self.last_step && (t.starts_with("\"\"\"") || t.starts_with("```")) {
++            let mark = if t.starts_with("\"\"\"") {
++                "\"\"\""
++            } else {
++                "```"
++            };
++            self.doc = Some((n, mark));
++            self.last_step = false;
++            return;
++        }
++        let ctx = self.ctx;
++        self.last_step = false;
++        match (kind(t), ctx) {
++            (Kind::Step, Ctx::Background | Ctx::Scenario) => self.last_step = true,
++            (Kind::Feature, Ctx::Before) => {
++                self.feature_ids = own;
++                self.rule_ids.clear();
++                self.scenario_seen = false;
++                self.ctx = Ctx::Desc;
++            }
++            (Kind::Rule, c) if c != Ctx::Before => {
++                self.rule_ids = own;
++                self.scenario_seen = false;
++                self.ctx = Ctx::Desc;
++            }
++            (Kind::Scenario, c) if c != Ctx::Before => {
++                for id in self.feature_ids.iter().chain(&self.rule_ids).chain(&own) {
++                    self.found.push((n, id.clone()));
++                }
++                self.scenario_seen = true;
++                self.ctx = Ctx::Scenario;
++            }
++            (Kind::Background, Ctx::Desc | Ctx::Background) if !self.scenario_seen => {
++                self.ctx = Ctx::Background;
++            }
++            (Kind::Examples, Ctx::Scenario | Ctx::Examples) => self.ctx = Ctx::Examples,
++            _ if ctx == Ctx::Before => self.error(n, "text before the feature"),
++            _ => {}
++        }
++    }
++
++    /// Ends the file. It gives the first wrong line, or the scenarios when no line is wrong.
++    fn finish(mut self) -> Result<Vec<(usize, String)>, Refusal> {
++        self.close_group(Target::Other);
++        if let Some((line, _)) = self.doc {
++            self.error(line, "the doc string does not end");
++        }
++        match self.errors.iter().min_by_key(|(line, _)| *line) {
++            Some(&(line, reason)) => Err(Refusal::Line { line, reason }),
++            None => Ok(self.found),
++        }
++    }
++}
++
++/// The kind of a line that is not empty, not a comment and not a tag. `t` has no whitespace
++/// before it.
++fn kind(t: &str) -> Kind {
++    let any = |words: &[&str]| words.iter().any(|w| t.starts_with(*w));
++    if any(&["Feature:", "Ability:", "Business Need:"]) {
++        Kind::Feature
++    } else if any(&["Rule:"]) {
++        Kind::Rule
++    } else if any(&["Background:"]) {
++        Kind::Background
++    } else if any(&[
++        "Scenario:",
++        "Example:",
++        "Scenario Outline:",
++        "Scenario Template:",
++    ]) {
++        Kind::Scenario
++    } else if any(&["Examples:", "Scenarios:"]) {
++        Kind::Examples
++    } else if any(&["Given ", "When ", "Then ", "And ", "But ", "* "]) {
++        Kind::Step
++    } else {
++        Kind::Text
++    }
++}
++
++/// The word of a language comment such as `# language: fr`, when `t` is one. Whitespace can be
++/// before and after `#`, `language`, `:` and the word. The word has the letters `a` to `z` and `A`
++/// to `Z`, `-` and `_`, and nothing else.
++fn language_word(t: &str) -> Option<&str> {
++    let rest = t
++        .strip_prefix('#')?
++        .trim_start()
++        .strip_prefix("language")?
++        .trim_start()
++        .strip_prefix(':')?
++        .trim_start();
++    let len = rest
++        .bytes()
++        .take_while(|b| b.is_ascii_alphabetic() || *b == b'-' || *b == b'_')
++        .count();
++    let (word, tail) = rest.split_at(len);
++    (len > 0 && tail.trim().is_empty()).then_some(word)
++}
++
++/// Whether a tag names a requirement: it starts with `RQ-`, in small letters or in capitals.
++fn is_rq(name: &str) -> bool {
++    name.len() >= 3 && name.as_bytes()[..3].eq_ignore_ascii_case(b"RQ-")
++}
++
++/// The tag line without its comment. A comment starts at a `#` with a space or a tab before it.
++fn cut_comment(t: &str) -> &str {
++    let bytes = t.as_bytes();
++    (1..bytes.len())
++        .find(|&i| bytes[i] == b'#' && matches!(bytes[i - 1], b' ' | b'\t'))
++        .map_or(t, |i| &t[..i])
++}
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+new file mode 100644
+index 0000000..a2c38bb
+--- /dev/null
++++ b/crates/chips-tests/src/lib.rs
+@@ -0,0 +1,123 @@
++//! The command `chips tests <folder>`: prints each requirement of `chips find`, and each scenario
++//! below the folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it
++//! runs no test.
++
++mod gherkin;
++
++use chips_core::{MAX_LEN, Refusal, TreeFile, entry_named, file_bytes, refusal_message, walk_tree};
++use chips_plugin::{Exit, Plugin};
++use std::collections::{BTreeSet, HashSet};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips tests <folder>";
++
++/// The plugin of `chips tests`.
++pub struct Tests;
++
++impl Plugin for Tests {
++    fn name(&self) -> &'static str {
++        "tests"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print each requirement and each scenario whose tag names it, below a folder"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        let folder = Path::new(folder);
++        // The list of day 9 comes first. When it has no list, its messages are the only ones.
++        let rows = match chips_find::find(folder) {
++            Ok(rows) => rows,
++            Err(lines) => return report(err, &lines),
++        };
++        let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
++        let places = match tagged(folder, &ids) {
++            Ok(places) => places,
++            Err(lines) => return report(err, &lines),
++        };
++        for (id, _) in &rows {
++            let mut lines = places
++                .range((id.clone(), String::new(), 0)..)
++                .take_while(|(tagged, _, _)| tagged == id)
++                .peekable();
++            if lines.peek().is_none() {
++                writeln!(out, "{id}")?;
++            }
++            for (_, path, line) in lines {
++                writeln!(out, "{id}  {path}:{line}")?;
++            }
++        }
++        Ok(Exit::Pass)
++    }
++}
++
++/// Writes each line of `lines` to standard error, and ends with [`Exit::Error`].
++fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
++    for line in lines {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Error)
++}
++
++/// The scenarios whose tags name a requirement: the id, the path and the line of each one, in the
++/// order of the bytes of the ids, then of the paths, then of the lines. When a file is wrong, or
++/// when `features` is not a folder, it gives the lines for standard error instead.
++fn tagged(
++    folder: &Path,
++    ids: &HashSet<&str>,
++) -> Result<BTreeSet<(String, String, usize)>, Vec<String>> {
++    let features = match entry_named(folder, "features") {
++        Ok(Some(path)) if path.is_dir() => path,
++        Ok(Some(_)) => return Err(vec!["features: is not a folder".to_string()]),
++        Ok(None) => return Ok(BTreeSet::new()),
++        Err(e) => return Err(vec![format!("features: cannot read the folder: {e}")]),
++    };
++    let tree = walk_tree(&features, "features");
++    let mut wrong = tree.wrong;
++    let mut places = BTreeSet::new();
++    for file in tree.files.iter().filter(|f| f.name.ends_with(".feature")) {
++        match read_feature(file, ids) {
++            Ok(scenarios) => places.extend(
++                scenarios
++                    .into_iter()
++                    .map(|(line, id)| (id, file.rel.clone(), line)),
++            ),
++            Err(line) => wrong.push((file.rel.clone(), line)),
++        }
++    }
++    if !wrong.is_empty() {
++        wrong.sort_by(|a, b| a.0.cmp(&b.0));
++        return Err(wrong.into_iter().map(|(_, line)| line).collect());
++    }
++    Ok(places)
++}
++
++/// Reads one file of Gherkin. It returns the line of each scenario with each id that its tags
++/// name. A file that chips refuses gives its line for standard error.
++fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, String> {
++    let shown = &file.rel;
++    let text = file_bytes(&file.disk, MAX_LEN)
++        .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
++    if text.len() > MAX_LEN {
++        let refusal = Refusal::Document("the file is larger than 1 MiB");
++        return Err(refusal_message(shown, &refusal));
++    }
++    let Ok(text) = std::str::from_utf8(&text) else {
++        let refusal = Refusal::Document("the file is not UTF-8");
++        return Err(refusal_message(shown, &refusal));
++    };
++    gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index ffc1688..e4b3e5f 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -14,6 +14,7 @@ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
++chips-tests = { path = "../chips-tests" }
+ 
+ [dev-dependencies]
+ sha2 = { version = "0.11.3", default-features = false }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 5268ccd..5a19672 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 10] = [
++    let plugins: [&dyn Plugin; 11] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -24,6 +24,7 @@ fn main() -> ExitCode {
+         &check::CheckCommand,
+         &chips_find::Find,
+         &chips_lock::Save,
++        &chips_tests::Tests,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+
+From 7282f67c9cba927c225b63e1886423326009c32b Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 19:04:21 +1100
+Subject: [PATCH 2/2] Day 11, try 2: passes
+
+Fix four points of the review of try 1.
+
+1. Repeated tags: a tag that repeats on the feature or on a rule was
+   copied once for each scenario. The ids of the feature, the rule and
+   each scenario are now sets, so each id is kept once. A file of 16000
+   repeated tags and 16000 scenarios now takes about half a second.
+2. Deep folders: the walk called itself for each folder, and a folder
+   about 450 deep overflowed the stack. The walk now keeps a list of the
+   folders that still wait. The answers and the order of the messages do
+   not change, because every caller sorts by path.
+3. Reasons: a line that follows tags at a place where it does not count
+   now gets "the tags are not before a feature, a rule, a scenario or
+   examples in its place". A lowercase @RQ- tag now says it is not the
+   id of a requirement in the list.
+4. Repeated code: the report helper is one function in chips-plugin, used
+   by chips-find, chips-lock and chips-tests. The size and UTF-8 check is
+   one function in chips-core (text_of), used by read_requirement and by
+   chips-tests. Doc in chips-find wraps a TreeFile instead of copying
+   its fields.
+
+The messages of days 0 to 10 do not change, and all cases pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs         |  2 +-
+ crates/chips-core/src/requirement.rs | 19 +++++++----
+ crates/chips-core/src/tree.rs        | 14 +++++---
+ crates/chips-find/src/lib.rs         |  9 ++----
+ crates/chips-find/src/walk.rs        | 48 +++++++++++-----------------
+ crates/chips-lock/src/lib.rs         | 10 +-----
+ crates/chips-plugin/src/lib.rs       | 13 ++++++++
+ crates/chips-tests/src/gherkin.rs    | 40 +++++++++++------------
+ crates/chips-tests/src/lib.rs        | 25 +++------------
+ 9 files changed, 84 insertions(+), 96 deletions(-)
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index d2630c8..57a81e0 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -33,7 +33,7 @@ pub use file::{file_bytes, open_regular};
+ pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+-    refusal_message,
++    refusal_message, text_of,
+ };
+ pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
+ pub use signers::{Signer, parse_signers};
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+index c66432a..6e84162 100644
+--- a/crates/chips-core/src/requirement.rs
++++ b/crates/chips-core/src/requirement.rs
+@@ -83,12 +83,7 @@ pub fn header_line(line: &[u8]) -> Option<HeaderLine<'_>> {
+ /// A [`Refusal`] with the number of the first wrong line, or with no line when something is
+ /// missing. A file that is larger than [`MAX_LEN`], or that is not UTF-8, has no line.
+ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
+-    if text.len() > MAX_LEN {
+-        return Err(Refusal::Document("the file is larger than 1 MiB"));
+-    }
+-    if std::str::from_utf8(text).is_err() {
+-        return Err(Refusal::Document("the file is not UTF-8"));
+-    }
++    text_of(text)?;
+     let Some((first, mut rest)) = next_line(text) else {
+         return Err(line_refusal(1, "the first line is not ---"));
+     };
+@@ -138,6 +133,18 @@ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
+     Ok(Requirement { id, title })
+ }
+ 
++/// The text of a document with these bytes. It must be at most [`MAX_LEN`] bytes, and UTF-8.
++///
++/// # Errors
++///
++/// A [`Refusal`] without a line, for a file that is larger or not UTF-8.
++pub fn text_of(bytes: &[u8]) -> Result<&str, Refusal> {
++    if bytes.len() > MAX_LEN {
++        return Err(Refusal::Document("the file is larger than 1 MiB"));
++    }
++    std::str::from_utf8(bytes).map_err(|_| Refusal::Document("the file is not UTF-8"))
++}
++
+ fn line_refusal(line: usize, reason: &'static str) -> Refusal {
+     Refusal::Line { line, reason }
+ }
+diff --git a/crates/chips-core/src/tree.rs b/crates/chips-core/src/tree.rs
+index 1198e23..b0c3b54 100644
+--- a/crates/chips-core/src/tree.rs
++++ b/crates/chips-core/src/tree.rs
+@@ -33,7 +33,12 @@ pub struct Tree {
+ /// names are not used. The folder `dir` itself can be a link.
+ pub fn walk_tree(dir: &Path, rel: &str) -> Tree {
+     let mut tree = Tree::default();
+-    visit(dir, rel, &mut tree);
++    // The folders that still wait, each with its path and its path in the list. A list instead of
++    // a call for each folder, so that a deep folder does not overflow the stack.
++    let mut waiting = vec![(dir.to_path_buf(), rel.to_string())];
++    while let Some((dir, rel)) = waiting.pop() {
++        visit(&dir, &rel, &mut tree, &mut waiting);
++    }
+     tree
+ }
+ 
+@@ -56,8 +61,9 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
+     fs::read_dir(dir).and_then(|entries| entries.collect())
+ }
+ 
+-/// Looks at each entry of `dir`, which has the path `rel` in the list.
+-fn visit(dir: &Path, rel: &str, tree: &mut Tree) {
++/// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
++/// in `waiting`, to be looked at later.
++fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, String)>) {
+     let entries = match read_entries(dir) {
+         Ok(entries) => entries,
+         Err(e) => {
+@@ -106,7 +112,7 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree) {
+                 format!("{child}: is a link, and chips does not follow a link"),
+             ));
+         } else if meta.is_dir() {
+-            visit(&entry.path(), &child, tree);
++            waiting.push((entry.path(), child));
+         } else {
+             tree.files.push(TreeFile {
+                 rel: child,
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index 1270539..2e719c0 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -5,7 +5,7 @@ mod walk;
+ 
+ pub use walk::find;
+ 
+-use chips_plugin::{Exit, Plugin};
++use chips_plugin::{Exit, Plugin, report};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -40,12 +40,7 @@ impl Plugin for Find {
+                 }
+                 Ok(Exit::Pass)
+             }
+-            Err(lines) => {
+-                for line in lines {
+-                    writeln!(err, "{line}")?;
+-                }
+-                Ok(Exit::Error)
+-            }
++            Err(lines) => report(err, &lines),
+         }
+     }
+ }
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index acaf021..07de50b 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -2,10 +2,10 @@
+ //! list has the requirements, and only when no file is wrong.
+ 
+ use chips_core::{
+-    MAX_LEN, Tree, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
++    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
+ };
+ use std::collections::{HashMap, HashSet};
+-use std::path::{Path, PathBuf};
++use std::path::Path;
+ 
+ /// What a document is. The nearest folder above it with one of these names decides.
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -15,14 +15,9 @@ enum Kind {
+     Lens,
+ }
+ 
+-/// A file with a name that ends with `.md`, below `docs`.
++/// A file with a name that ends with `.md`, below `docs`, with its kind.
+ struct Doc {
+-    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
+-    rel: String,
+-    /// The path on disk.
+-    disk: PathBuf,
+-    /// The name of the file, such as `RQ-one-door.md`.
+-    name: String,
++    file: TreeFile,
+     kind: Kind,
+ }
+ 
+@@ -49,12 +44,7 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+             continue;
+         }
+         match kind_of(&file.rel) {
+-            Some(kind) => list.push(Doc {
+-                rel: file.rel,
+-                disk: file.disk,
+-                name: file.name,
+-                kind,
+-            }),
++            Some(kind) => list.push(Doc { file, kind }),
+             None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
+                 let line = format!(
+                     "{}: no folder requirements, decisions or lenses above it",
+@@ -70,24 +60,23 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+     let names: HashSet<&str> = list
+         .iter()
+         .filter(|d| d.kind != Kind::Lens)
+-        .map(|d| d.name.as_str())
++        .map(|d| d.file.name.as_str())
+         .collect();
+     let mut ids: HashMap<&str, usize> = HashMap::new();
+     for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
+-        *ids.entry(stem(&doc.name)).or_default() += 1;
++        *ids.entry(stem(&doc.file.name)).or_default() += 1;
+     }
+     let mut rows = Vec::new();
+     for doc in &list {
+-        let shared = doc.kind != Kind::Lens && ids.get(stem(&doc.name)).is_some_and(|n| *n > 1);
++        let shared =
++            doc.kind != Kind::Lens && ids.get(stem(&doc.file.name)).is_some_and(|n| *n > 1);
++        let rel = &doc.file.rel;
+         match check(doc, &names) {
+-            Err(line) => wrong.push((doc.rel.clone(), line)),
++            Err(line) => wrong.push((rel.clone(), line)),
+             Ok(_) if shared => {
+-                wrong.push((
+-                    doc.rel.clone(),
+-                    format!("{}: another document has this id", doc.rel),
+-                ));
++                wrong.push((rel.clone(), format!("{rel}: another document has this id")));
+             }
+-            Ok(Some(id)) => rows.push((id, doc.rel.clone())),
++            Ok(Some(id)) => rows.push((id, rel.clone())),
+             Ok(None) => {}
+         }
+     }
+@@ -121,21 +110,22 @@ fn folder_kind(name: &str) -> Option<Kind> {
+ /// Checks one document. It returns its id when it is a requirement, and the line for standard
+ /// error when chips refuses it.
+ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
+-    let rel = &doc.rel;
++    let rel = &doc.file.rel;
++    let name = &doc.file.name;
+     match doc.kind {
+-        Kind::Lens if names.contains(doc.name.as_str()) => Ok(None),
++        Kind::Lens if names.contains(name.as_str()) => Ok(None),
+         Kind::Lens => Err(format!(
+             "{rel}: no requirement or decision has this file name"
+         )),
+-        Kind::Decision if doc.name.starts_with("DD-") => Ok(None),
++        Kind::Decision if name.starts_with("DD-") => Ok(None),
+         Kind::Decision => Err(format!("{rel}: the name of a decision starts with DD-")),
+         Kind::Requirement => {
+-            let text = file_bytes(&doc.disk, MAX_LEN)
++            let text = file_bytes(&doc.file.disk, MAX_LEN)
+                 .map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
+             let req = read_requirement(&text).map_err(|refusal| refusal_message(rel, &refusal))?;
+             // The id is ASCII, because the reader checks it.
+             let id = String::from_utf8_lossy(req.id).into_owned();
+-            if doc.name != format!("{id}.md") {
++            if *name != format!("{id}.md") {
+                 return Err(format!("{rel}: the name is not its id and .md"));
+             }
+             Ok(Some(id))
+diff --git a/crates/chips-lock/src/lib.rs b/crates/chips-lock/src/lib.rs
+index 5df8cae..8c2f196 100644
+--- a/crates/chips-lock/src/lib.rs
++++ b/crates/chips-lock/src/lib.rs
+@@ -8,7 +8,7 @@ use chips_core::{
+     RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
+     sha256_hex,
+ };
+-use chips_plugin::{Exit, Plugin};
++use chips_plugin::{Exit, Plugin, report};
+ use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -92,14 +92,6 @@ impl Plugin for Save {
+     }
+ }
+ 
+-/// Writes each line on standard error, and ends with [`Exit::Error`], because there is no answer.
+-fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
+-    for line in lines {
+-        writeln!(err, "{line}")?;
+-    }
+-    Ok(Exit::Error)
+-}
+-
+ /// A receipt that `chips save` can put in the lock: its bytes, and the id and the fingerprint of its
+ /// requirement.
+ struct Receipt {
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index 0ecaf49..4b8f204 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -93,6 +93,19 @@ pub fn run(
+     Ok(Exit::Usage)
+ }
+ 
++/// Writes each line of `lines` to standard error, and returns [`Exit::Error`]. A command uses it
++/// when it has no answer, and the lines say why.
++///
++/// # Errors
++///
++/// A failed write to `err`.
++pub fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
++    for line in lines {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Error)
++}
++
+ fn help(plugins: &[&dyn Plugin], out: &mut dyn Write) -> io::Result<()> {
+     writeln!(out, "Usage: chips <command> [arguments]\n")?;
+     if plugins.is_empty() {
+diff --git a/crates/chips-tests/src/gherkin.rs b/crates/chips-tests/src/gherkin.rs
+index 0d515a4..3060847 100644
+--- a/crates/chips-tests/src/gherkin.rs
++++ b/crates/chips-tests/src/gherkin.rs
+@@ -3,7 +3,7 @@
+ //! clear, chips refuses the file and names the first wrong line.
+ 
+ use chips_core::Refusal;
+-use std::collections::HashSet;
++use std::collections::{BTreeSet, HashSet};
+ 
+ /// Where the reader is in the file.
+ #[derive(Clone, Copy, PartialEq, Eq)]
+@@ -56,10 +56,10 @@ struct Reader<'a> {
+     /// The ids of the requirements of the list.
+     ids: &'a HashSet<&'a str>,
+     ctx: Ctx,
+-    /// The ids on the tags of the feature.
+-    feature_ids: Vec<String>,
+-    /// The ids on the tags of the rule that is open.
+-    rule_ids: Vec<String>,
++    /// The ids on the tags of the feature. Each id is kept once, however often a tag repeats it.
++    feature_ids: BTreeSet<String>,
++    /// The ids on the tags of the rule that is open. Each id is kept once.
++    rule_ids: BTreeSet<String>,
+     /// Whether a scenario has come since the feature or the rule.
+     scenario_seen: bool,
+     group: Option<Group>,
+@@ -69,8 +69,8 @@ struct Reader<'a> {
+     doc: Option<(usize, &'static str)>,
+     /// Each wrong line, with its reason.
+     errors: Vec<(usize, &'static str)>,
+-    /// The line of each scenario with the id of a tag that names it.
+-    found: Vec<(usize, String)>,
++    /// The line of each scenario with the id of a tag that names it. Each pair is kept once.
++    found: BTreeSet<(usize, String)>,
+ }
+ 
+ /// The scenarios of one file of Gherkin: the line of each scenario, with each id that its tags
+@@ -79,7 +79,7 @@ struct Reader<'a> {
+ /// # Errors
+ ///
+ /// The first wrong line of the file, when chips refuses it.
+-pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, Refusal> {
++pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, Refusal> {
+     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+     let mut reader = Reader::new(ids);
+     let parts: Vec<&str> = text.split('\n').collect();
+@@ -104,14 +104,14 @@ impl<'a> Reader<'a> {
+         Reader {
+             ids,
+             ctx: Ctx::Before,
+-            feature_ids: Vec::new(),
+-            rule_ids: Vec::new(),
++            feature_ids: BTreeSet::new(),
++            rule_ids: BTreeSet::new(),
+             scenario_seen: false,
+             group: None,
+             last_step: false,
+             doc: None,
+             errors: Vec::new(),
+-            found: Vec::new(),
++            found: BTreeSet::new(),
+         }
+     }
+ 
+@@ -164,7 +164,7 @@ impl<'a> Reader<'a> {
+             if is_rq(name) && !self.ids.contains(name) {
+                 self.error(
+                     n,
+-                    "a tag that starts with @RQ- names no requirement of the list",
++                    "a tag that starts with @RQ- is not the id of a requirement in the list",
+                 );
+             }
+             tags.push((n, name.to_string()));
+@@ -189,24 +189,24 @@ impl<'a> Reader<'a> {
+ 
+     /// Ends the group of tags, if there is one, at a line with `target`. It refuses the group when
+     /// the line does not take its tags. It returns the valid ids of the group.
+-    fn close_group(&mut self, target: Target) -> Vec<String> {
++    fn close_group(&mut self, target: Target) -> BTreeSet<String> {
+         let Some(group) = self.group.take() else {
+-            return Vec::new();
++            return BTreeSet::new();
+         };
+-        let mut ids = Vec::new();
++        let mut ids = BTreeSet::new();
+         let mut first_rq = None;
+         for (line, name) in &group.tags {
+             if is_rq(name) {
+                 first_rq.get_or_insert(*line);
+                 if self.ids.contains(name.as_str()) {
+-                    ids.push(name.clone());
++                    ids.insert(name.clone());
+                 }
+             }
+         }
+         match target {
+             Target::Other => self.error(
+                 group.start,
+-                "tags are not followed by a feature, a rule, a scenario or examples",
++                "the tags are not before a feature, a rule, a scenario or examples in its place",
+             ),
+             Target::Examples => {
+                 if let Some(line) = first_rq {
+@@ -220,7 +220,7 @@ impl<'a> Reader<'a> {
+ 
+     /// Reads a line that is not empty, not a comment and not a tag. `own` are the valid ids of the
+     /// tags before it.
+-    fn significant(&mut self, n: usize, t: &str, own: Vec<String>) {
++    fn significant(&mut self, n: usize, t: &str, own: BTreeSet<String>) {
+         if self.last_step && (t.starts_with("\"\"\"") || t.starts_with("```")) {
+             let mark = if t.starts_with("\"\"\"") {
+                 "\"\"\""
+@@ -248,7 +248,7 @@ impl<'a> Reader<'a> {
+             }
+             (Kind::Scenario, c) if c != Ctx::Before => {
+                 for id in self.feature_ids.iter().chain(&self.rule_ids).chain(&own) {
+-                    self.found.push((n, id.clone()));
++                    self.found.insert((n, id.clone()));
+                 }
+                 self.scenario_seen = true;
+                 self.ctx = Ctx::Scenario;
+@@ -263,7 +263,7 @@ impl<'a> Reader<'a> {
+     }
+ 
+     /// Ends the file. It gives the first wrong line, or the scenarios when no line is wrong.
+-    fn finish(mut self) -> Result<Vec<(usize, String)>, Refusal> {
++    fn finish(mut self) -> Result<BTreeSet<(usize, String)>, Refusal> {
+         self.close_group(Target::Other);
+         if let Some((line, _)) = self.doc {
+             self.error(line, "the doc string does not end");
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index a2c38bb..96ce6a9 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -4,8 +4,8 @@
+ 
+ mod gherkin;
+ 
+-use chips_core::{MAX_LEN, Refusal, TreeFile, entry_named, file_bytes, refusal_message, walk_tree};
+-use chips_plugin::{Exit, Plugin};
++use chips_core::{MAX_LEN, TreeFile, entry_named, file_bytes, refusal_message, text_of, walk_tree};
++use chips_plugin::{Exit, Plugin, report};
+ use std::collections::{BTreeSet, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -64,14 +64,6 @@ impl Plugin for Tests {
+     }
+ }
+ 
+-/// Writes each line of `lines` to standard error, and ends with [`Exit::Error`].
+-fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
+-    for line in lines {
+-        writeln!(err, "{line}")?;
+-    }
+-    Ok(Exit::Error)
+-}
+-
+ /// The scenarios whose tags name a requirement: the id, the path and the line of each one, in the
+ /// order of the bytes of the ids, then of the paths, then of the lines. When a file is wrong, or
+ /// when `features` is not a folder, it gives the lines for standard error instead.
+@@ -107,17 +99,10 @@ fn tagged(
+ 
+ /// Reads one file of Gherkin. It returns the line of each scenario with each id that its tags
+ /// name. A file that chips refuses gives its line for standard error.
+-fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, String> {
++fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, String> {
+     let shown = &file.rel;
+-    let text = file_bytes(&file.disk, MAX_LEN)
++    let bytes = file_bytes(&file.disk, MAX_LEN)
+         .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
+-    if text.len() > MAX_LEN {
+-        let refusal = Refusal::Document("the file is larger than 1 MiB");
+-        return Err(refusal_message(shown, &refusal));
+-    }
+-    let Ok(text) = std::str::from_utf8(&text) else {
+-        let refusal = Refusal::Document("the file is not UTF-8");
+-        return Err(refusal_message(shown, &refusal));
+-    };
++    let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
+     gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))
+ }
+-- 
+2.45.1.windows.1
+
