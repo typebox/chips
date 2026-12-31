@@ -82,8 +82,8 @@ use a loop. It prints the names of the files that chips refuses:
 for f in ../../docs/epics/*/requirements/*.md; do chips read "$f" || echo "refused: $f"; done
 ```
 
-Some things have no case: a large file, devices and pipes, the reason in a refusal, and random
-documents. So check them yourself.
+Some things have no case: a large file, the reason in a refusal, and random documents. So check them
+yourself.
 
 **The proof**
 

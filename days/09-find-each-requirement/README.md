@@ -84,8 +84,8 @@ diff target/list.txt target/files.txt && echo "the same list"
 The second list comes from the names of the files only. So it is right for this repository, but it
 does not see an error in a file.
 
-Some things have no case: links, unclear names, a folder that chips cannot read, and the order of
-the messages. So check them yourself.
+The cases for links and unclear names run only on Linux. Some things have no case: a folder that
+chips cannot read, and the order of the messages. So check them yourself.
 
 ## New today: chips looks at chips
 

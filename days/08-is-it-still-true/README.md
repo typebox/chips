@@ -78,7 +78,7 @@ ssh-keygen -Y verify -f signers -I ana -n chips-receipt -s receipt.txt.sig < rec
 ```
 
 Some things have no case: a very large build, how often chips opens a file, and the dates of files.
-Devices, pipes, a full disk and random files have no case either. So check them yourself.
+Random files have no case either. So check them yourself.
 
 ## New today: what a yes does not say
 

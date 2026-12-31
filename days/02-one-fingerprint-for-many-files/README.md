@@ -59,8 +59,8 @@ It writes a line in another way when a name has a line end or a `\` in it. chips
 names, so the two always agree. For names that start with `-`, put `--` before the names. For the
 file `-`, add `< ./-` too, because `sha256sum` reads standard input for that name.
 
-Three things have no case: a name with a line end, a name that is not UTF-8, and a large file. So
-check them yourself.
+A large file has no case, so check it yourself. The case for a name that is not UTF-8 runs only on
+Linux.
 
 **The proof**
 

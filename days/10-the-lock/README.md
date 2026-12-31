@@ -87,8 +87,8 @@ find chips.lock -newer marker
 
 The last command prints nothing, because the second save wrote nothing.
 
-Some things have no case: links, a full disk, a program that somebody stops, and the reason in a
-message. So check them yourself.
+The cases for links and a full disk run only on Linux. Some things have no case: a program that
+somebody stops, and the reason in a message. So check them yourself.
 
 ## New today: put the lock in Git
 

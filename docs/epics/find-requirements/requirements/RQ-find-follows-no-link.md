@@ -6,4 +6,4 @@ chips refuses each link below `docs`: a symbolic link, and on Windows a junction
 path of the link. chips does not look at a link with a name that starts with a dot. `<folder>` and
 its `docs` can be links.
 
-No case shows this, because Git does not make links on each computer. The judge tests it.
+**Check:** Cases, only on Linux. The judge checks a junction by hand.

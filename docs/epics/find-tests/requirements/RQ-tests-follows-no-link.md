@@ -6,4 +6,4 @@ chips refuses each link below `features`, and each name there that is not UTF-8 
 character. The rules are the same as those of `chips find` below `docs`. `features` itself can be a
 link.
 
-No case shows this, because Git does not make links on each computer. The judge tests it.
+**Check:** Cases, only on Linux.

@@ -1,0 +1,2 @@
+printf x > 'a
+b'

@@ -117,8 +117,8 @@ ssh-keygen -Y verify -f signers -I ana -n release -s note.txt.sig < note.txt
 `ssh-keygen` takes more than chips does, such as text after the signature. That is fine. But when it
 says no, chips must never say yes.
 
-Some things have no case: large files, devices and pipes, the reason for a "no", and random changes
-to a good signature. So check them yourself.
+Some things have no case: large files, the reason for a "no", and random changes to a good
+signature. So check them yourself.
 
 ## New today: a requirement about the judge
 

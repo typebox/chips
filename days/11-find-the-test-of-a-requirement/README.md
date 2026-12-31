@@ -145,8 +145,8 @@ The last command prints the line that chips names. Do you have Cucumber? When it
 chips prints a list, both see the same scenarios, on the same lines and with the same tags. They do
 not always refuse the same files.
 
-Some things have no case: links, unclear names, a folder that chips cannot read, and the reason in a
-message. So check them yourself.
+The cases for links and unclear names run only on Linux. Some things have no case: a folder that
+chips cannot read, and the reason in a message. So check them yourself.
 
 ## New today: the promise and its test
 

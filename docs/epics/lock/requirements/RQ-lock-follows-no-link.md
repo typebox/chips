@@ -7,4 +7,4 @@ lock that is not a regular file. It refuses each name that is not UTF-8 or has a
 The path of a link is its own path. For an unclear name, the path is `chips.lock`. chips does not
 look at a name that starts with a dot, so such a name is no error.
 
-No case shows this, because Git does not make links on each computer. The judge tests it.
+**Check:** Cases, only on Linux.

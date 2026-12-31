@@ -67,8 +67,8 @@ python3 -c 'import sys, yaml
 print(yaml.load(open(sys.argv[1], encoding="utf-8"), yaml.BaseLoader))' evidence.txt
 ```
 
-Some things have no case: a very large build, devices and pipes, a value that is not UTF-8, the
-reason in a message, and random values. So check them yourself.
+Some things have no case: a very large build, the reason in a message, and random values. So check
+them yourself.
 
 **The proof**
 
