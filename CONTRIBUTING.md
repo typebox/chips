@@ -22,7 +22,8 @@ play, start with [day 0, step by step](days/00-the-empty-tool/GUIDE.md).
   requirement, its document says who checks it.
 - When a day shows that the plan is wrong, stop and change `docs/plan.md` first.
 - After a day is on `main`, run `play/make.sh ../chips-play-org`, with the folder of your copy of
-  `typebox/chips-play`. It brings the puzzle to the players, and not the answer.
+  `typebox/chips-play`. It brings the puzzle to the players, and not the answer. Push chips first,
+  because the website must know a new day before the players have it.
 - `days/run.rs` and `.github` decide which days a fork solved. The website counts each version of
   them that is in the history of `main` of chips.
 

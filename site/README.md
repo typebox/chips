@@ -1,5 +1,8 @@
 # The website
 
+It is at <https://typebox.github.io/chips/>. The pipeline publishes it after each push to `main` of
+chips, when all days pass.
+
 The site shows the days as missions. It has no text of its own about a day: a program reads `days/`
 and `docs/`, and writes the pages. So a change of a puzzle is a change of the site.
 
