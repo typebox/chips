@@ -9,7 +9,7 @@ mod text;
 
 use chips_core::{MAX_LEN, Refusal, entry_named, file_bytes, refusal_message, text_of, walk_tree};
 use chips_plugin::{Exit, Plugin, report};
-use dictionary::{Hit, Term, Trie};
+use dictionary::{Hit, Term, TrieBuilder};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -49,9 +49,12 @@ impl Plugin for Words {
                 Ok(Exit::Pass)
             }
             Ok(found) => {
+                // Standard error has no buffer, so one line each is one write each.
+                let mut buffered = io::BufWriter::new(err);
                 for line in &found.lines {
-                    writeln!(err, "{line}")?;
+                    writeln!(buffered, "{line}")?;
                 }
+                buffered.flush()?;
                 Ok(Exit::Fail)
             }
         }
@@ -91,21 +94,22 @@ fn check(folder: &Path) -> Result<Found, Vec<String>> {
         return Err(refused.into_values().collect());
     }
 
-    let mut trie = Trie::default();
+    let mut builder = TrieBuilder::new();
     for term in &terms {
         let hit = Hit {
             wrong: None,
             term: term.term.display.clone(),
         };
-        trie.insert(&term.term.key, hit);
+        builder.insert(&term.term.key, hit);
         for wrong in &term.wrong {
             let hit = Hit {
                 wrong: Some(wrong.display.clone()),
                 term: term.term.display.clone(),
             };
-            trie.insert(&wrong.key, hit);
+            builder.insert(&wrong.key, hit);
         }
     }
+    let trie = builder.build();
     let mut lines = Vec::new();
     for (path, body) in &texts {
         for paragraph in text::paragraphs(body) {
