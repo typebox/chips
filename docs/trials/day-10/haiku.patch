@@ -1,0 +1,1281 @@
+From f5fdc71fcefab54ddf341183f8a534d4e7449dd0 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 16:40:09 +1100
+Subject: [PATCH 1/4] Day 10, try 1: passes
+
+Add the crate chips-lock with the command chips save. It reads the
+list of find, then each file of chips.lock, then the new receipt. It
+writes the receipt to chips.lock/<id>.txt through a new file with a
+dot name and a rename, so a stop or a full disk leaves the old file.
+A save with no change writes nothing.
+
+Move the reader of a receipt (check_document, read_item, read_receipt
+and RECEIPT_LINE) from the crate chips to chips-core, and add is_link.
+Export find from chips-find for the new crate.
+
+All cases of day 10 pass, and so do the cases of the other days.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                         |  10 ++
+ crates/chips-core/src/file.rs      |  20 +++
+ crates/chips-core/src/lib.rs       |   8 +-
+ crates/chips-core/src/receipt.rs   | 144 ++++++++++++++++++++
+ crates/chips-find/src/lib.rs       |   2 +
+ crates/chips-lock/Cargo.toml       |  15 +++
+ crates/chips-lock/src/lib.rs       | 124 +++++++++++++++++
+ crates/chips-lock/src/lock.rs      | 209 +++++++++++++++++++++++++++++
+ crates/chips/Cargo.toml            |   1 +
+ crates/chips/src/main.rs           |   3 +-
+ crates/chips/src/receipt.rs        | 117 +---------------
+ crates/chips/src/verify_receipt.rs |  23 +---
+ 12 files changed, 537 insertions(+), 139 deletions(-)
+ create mode 100644 crates/chips-core/src/receipt.rs
+ create mode 100644 crates/chips-lock/Cargo.toml
+ create mode 100644 crates/chips-lock/src/lib.rs
+ create mode 100644 crates/chips-lock/src/lock.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 6ca0d90..6f0fd05 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -23,6 +23,7 @@ version = "0.0.0"
+ dependencies = [
+  "chips-core",
+  "chips-find",
++ "chips-lock",
+  "chips-plugin",
+  "sha2",
+ ]
+@@ -43,6 +44,15 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-lock"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "chips-plugin"
+ version = "0.0.0"
+diff --git a/crates/chips-core/src/file.rs b/crates/chips-core/src/file.rs
+index 7b335e8..03e2a14 100644
+--- a/crates/chips-core/src/file.rs
++++ b/crates/chips-core/src/file.rs
+@@ -25,3 +25,23 @@ pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+         .read_to_end(&mut text)?;
+     Ok(text)
+ }
++
++/// Whether `meta` is a link: a symbolic link, or on Windows a junction. A junction is a folder that
++/// points to another folder, and Rust does not call it a symbolic link.
++pub fn is_link(meta: &fs::Metadata) -> bool {
++    meta.file_type().is_symlink() || junction(meta)
++}
++
++/// Whether a folder is a junction. Windows marks each junction with the attribute of a reparse point.
++#[cfg(windows)]
++fn junction(meta: &fs::Metadata) -> bool {
++    use std::os::windows::fs::MetadataExt;
++    const REPARSE_POINT: u32 = 0x400;
++    meta.is_dir() && meta.file_attributes() & REPARSE_POINT != 0
++}
++
++/// Whether a folder is a junction. Only Windows has junctions.
++#[cfg(not(windows))]
++fn junction(_: &fs::Metadata) -> bool {
++    false
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 2d9aa7b..43e3524 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -10,13 +10,16 @@
+ //! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
+ //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
+ //! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
+-//! the crate `chips`, and adds the message for a refused document, [`refusal_message`].
++//! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
++//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`, and adds the
++//! check that a regular file is not a link, [`is_link`].
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
+ mod base64;
+ mod evidence;
+ mod file;
++mod receipt;
+ mod requirement;
+ mod signature;
+ mod signers;
+@@ -24,7 +27,8 @@ mod ssh;
+ 
+ pub use agreement::{Agreement, Points, agreement};
+ pub use evidence::{evidence_line, evidence_value};
+-pub use file::{file_bytes, open_regular};
++pub use file::{file_bytes, is_link, open_regular};
++pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+     refusal_message,
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+new file mode 100644
+index 0000000..a5458a4
+--- /dev/null
++++ b/crates/chips-core/src/receipt.rs
+@@ -0,0 +1,144 @@
++//! Reads a receipt, and the six lines of an item of evidence that a receipt holds. `chips receipt`,
++//! `chips verify-receipt` and the lock of day 10 all read them the same way.
++
++use crate::{MAX_LEN, Refusal, evidence_value, is_id};
++
++/// The first line of a receipt. It is 11 bytes, so a receipt can be 11 bytes larger than the
++/// evidence in it.
++pub const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
++
++/// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
++pub const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
++
++/// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
++/// has no line number in its message, so this comes before the lines.
++pub fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
++    if text.len() > max {
++        return Err(Refusal::Document("the file is too large"));
++    }
++    if std::str::from_utf8(text).is_err() {
++        return Err(Refusal::Document("the file is not UTF-8"));
++    }
++    Ok(())
++}
++
++/// The values of an item of evidence that a receipt compares, as the bytes of the file.
++pub struct Item<'a> {
++    /// The id of the requirement, such as `RQ-one-door`.
++    pub id: &'a [u8],
++    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
++    pub requirement_sha256: &'a [u8],
++    /// The SHA-256 of the build, as 64 lowercase hex digits.
++    pub build_sha256: &'a [u8],
++    /// The verdict: `pass`, or `fail` when `pass_only` is false.
++    pub verdict: &'a [u8],
++}
++
++/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
++/// nothing after the sixth line. The first of the six lines has the number `first`. With
++/// `pass_only`, the verdict must be `pass`, and `fail` is a wrong line.
++pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>, Refusal> {
++    let (verdict_ok, verdict_reason): (fn(&[u8]) -> bool, &'static str) = if pass_only {
++        (is_pass, "the verdict is not pass")
++    } else {
++        (is_verdict, "the verdict is not pass or fail")
++    };
++    let (id, rest) = line(
++        text,
++        first,
++        "requirement",
++        is_id,
++        "the id is not the form of an id",
++    )?;
++    let (requirement_sha256, rest) = line(
++        rest,
++        first + 1,
++        "requirement-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    let (build_sha256, rest) = line(
++        rest,
++        first + 2,
++        "build-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
++    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
++    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
++    if !rest.is_empty() {
++        return Err(Refusal::Line {
++            line: first + 6,
++            reason: "there is a line after the sixth line",
++        });
++    }
++    Ok(Item {
++        id,
++        requirement_sha256,
++        build_sha256,
++        verdict,
++    })
++}
++
++/// Reads a receipt as `chips verify-receipt` does: the line `receipt: 1`, then six lines of evidence
++/// with the verdict `pass`, and nothing after the sixth line. The line numbers start at 1. The
++/// caller checks the file as a whole with [`check_document`] first.
++///
++/// # Errors
++///
++/// A [`Refusal`] with the number of the first wrong line, or with no line when the first line is
++/// not `receipt: 1` and nothing else is wrong.
++pub fn read_receipt(text: &[u8]) -> Result<Item<'_>, Refusal> {
++    let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
++        return Err(Refusal::Line {
++            line: 1,
++            reason: "the first line is not receipt: 1",
++        });
++    };
++    read_item(evidence, 2, true)
++}
++
++/// Reads line `number` of `text`, which must be `name` with a value that `accepts` takes. It
++/// returns the value, and the text after the line.
++fn line<'a>(
++    text: &'a [u8],
++    number: usize,
++    name: &str,
++    accepts: fn(&[u8]) -> bool,
++    reason: &'static str,
++) -> Result<(&'a [u8], &'a [u8]), Refusal> {
++    let Some((value, rest)) = evidence_value(name.as_bytes(), text) else {
++        return Err(Refusal::Line {
++            line: number,
++            reason: "the line is missing, or it has another name or another value",
++        });
++    };
++    if !accepts(value) {
++        return Err(Refusal::Line {
++            line: number,
++            reason,
++        });
++    }
++    Ok((value, rest))
++}
++
++/// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
++fn is_fingerprint(text: &[u8]) -> bool {
++    text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
++}
++
++/// Whether `text` is a verdict that `chips evidence` writes: `pass` or `fail`.
++fn is_verdict(text: &[u8]) -> bool {
++    text == b"pass" || text == b"fail"
++}
++
++/// Whether `text` is the verdict `pass`, the only one that a receipt has.
++fn is_pass(text: &[u8]) -> bool {
++    text == b"pass"
++}
++
++/// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.
++fn any(_: &[u8]) -> bool {
++    true
++}
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index 11e0814..1270539 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -3,6 +3,8 @@
+ 
+ mod walk;
+ 
++pub use walk::find;
++
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+diff --git a/crates/chips-lock/Cargo.toml b/crates/chips-lock/Cargo.toml
+new file mode 100644
+index 0000000..099063e
+--- /dev/null
++++ b/crates/chips-lock/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "chips-lock"
++description = "The command chips save: puts a receipt in the lock, one file for each requirement"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-lock/src/lib.rs b/crates/chips-lock/src/lib.rs
+new file mode 100644
+index 0000000..5df8cae
+--- /dev/null
++++ b/crates/chips-lock/src/lib.rs
+@@ -0,0 +1,124 @@
++//! The command `chips save <folder> <receipt>`: puts a receipt in the lock of `<folder>`, the folder
++//! `chips.lock` with one file for each requirement. chips reads the whole lock before it writes, and
++//! it writes nothing when anything is wrong.
++
++mod lock;
++
++use chips_core::{
++    RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
++    sha256_hex,
++};
++use chips_plugin::{Exit, Plugin};
++use std::collections::HashSet;
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips save <folder> <receipt>";
++
++/// The plugin of `chips save`.
++pub struct Save;
++
++impl Plugin for Save {
++    fn name(&self) -> &'static str {
++        "save"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Put a receipt of today in the lock, the folder chips.lock, and print its path"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, receipt] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        let folder = Path::new(folder);
++        // The list of day 9 comes first. When it has no list, its messages are the only ones.
++        let rows = match chips_find::find(folder) {
++            Ok(rows) => rows,
++            Err(lines) => return report(err, &lines),
++        };
++        let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
++        let new = new_receipt(Path::new(receipt));
++        let target = new.as_ref().map_or("", |new| new.id.as_str());
++        let lock = lock::inspect(folder, &ids, target);
++        let mut wrong: Vec<String> = lock.problems.into_iter().map(|(_, line)| line).collect();
++        let new = match new {
++            Ok(new) => new,
++            Err(line) => {
++                wrong.push(line);
++                return report(err, &wrong);
++            }
++        };
++        if !wrong.is_empty() {
++            return report(err, &wrong);
++        }
++        // Only a receipt for the words of today is saved.
++        let Some((_, rel)) = rows.iter().find(|(id, _)| *id == new.id) else {
++            writeln!(
++                err,
++                "requirement: the receipt is for a requirement that is not in the list"
++            )?;
++            return Ok(Exit::Fail);
++        };
++        let today = match open_regular(&folder.join(rel)).and_then(sha256_hex) {
++            Ok(today) => today,
++            Err(e) => return report(err, &[format!("{rel}: {e}")]),
++        };
++        if today != new.sha256 {
++            writeln!(
++                err,
++                "requirement: the fingerprint is not that of the requirement as it is now"
++            )?;
++            return Ok(Exit::Fail);
++        }
++        let path = format!("chips.lock/{}.txt", new.id);
++        // A save with no change writes nothing, so the date of the file stays.
++        if lock.held.as_deref() != Some(new.bytes.as_slice())
++            && let Err(e) = lock::write(folder, &new.id, &new.bytes)
++        {
++            return report(err, &[format!("{path}: {e}")]);
++        }
++        writeln!(out, "{path}")?;
++        Ok(Exit::Pass)
++    }
++}
++
++/// Writes each line on standard error, and ends with [`Exit::Error`], because there is no answer.
++fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
++    for line in lines {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Error)
++}
++
++/// A receipt that `chips save` can put in the lock: its bytes, and the id and the fingerprint of its
++/// requirement.
++struct Receipt {
++    /// The bytes of the file, as they are.
++    bytes: Vec<u8>,
++    /// The id of the requirement, such as `RQ-one-door`.
++    id: String,
++    /// The fingerprint of the requirement, as 64 lowercase hex digits.
++    sha256: String,
++}
++
++/// Reads the receipt at `path`. The error is the line for standard error, when chips cannot read a
++/// receipt from the file.
++fn new_receipt(path: &Path) -> Result<Receipt, String> {
++    let bytes = file_bytes(path, RECEIPT_MAX).map_err(|e| format!("{}: {e}", path.display()))?;
++    let item = check_document(&bytes, RECEIPT_MAX)
++        .and_then(|()| read_receipt(&bytes))
++        .map_err(|refusal| refusal_message(path.display(), &refusal))?;
++    let id = String::from_utf8_lossy(item.id).into_owned();
++    let sha256 = String::from_utf8_lossy(item.requirement_sha256).into_owned();
++    Ok(Receipt { bytes, id, sha256 })
++}
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+new file mode 100644
+index 0000000..49ae8a2
+--- /dev/null
++++ b/crates/chips-lock/src/lock.rs
+@@ -0,0 +1,209 @@
++//! Reads the lock of a folder before `chips save` writes, and writes one receipt into it.
++
++use chips_core::{
++    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, is_link, read_receipt, refusal_message,
++};
++use std::collections::HashSet;
++use std::ffi::OsString;
++use std::fs;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// What `chips save` finds in the lock.
++pub(crate) struct Lock {
++    /// Each wrong file, with the path that it starts with, and its line for standard error. The
++    /// list is sorted by the bytes of the paths.
++    pub(crate) problems: Vec<(String, String)>,
++    /// The bytes of the receipt that the lock holds for the requirement of the new receipt, when
++    /// that receipt is good.
++    pub(crate) held: Option<Vec<u8>>,
++}
++
++/// Reads the whole lock of `folder`. `ids` holds the ids of the list, and `target` is the id of the
++/// new receipt, or empty when there is none. A folder with no lock has no problem.
++pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock {
++    let mut lock = Lock {
++        problems: Vec::new(),
++        held: None,
++    };
++    let entries: Vec<OsString> = fs::read_dir(folder)
++        .map(|entries| {
++            entries
++                .filter_map(Result::ok)
++                .map(|entry| entry.file_name())
++                .collect()
++        })
++        .unwrap_or_default();
++    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
++    for name in &entries {
++        if let Some(text) = name.to_str()
++            && text != "chips.lock"
++            && text.eq_ignore_ascii_case("chips.lock")
++        {
++            let line = format!("{text}: the name must be chips.lock, in small letters");
++            lock.problems.push((text.to_string(), line));
++        }
++    }
++    // Only the name exactly as it is decides whether there is a lock.
++    if !entries.iter().any(|name| name == "chips.lock") {
++        return lock;
++    }
++    let path = folder.join("chips.lock");
++    match fs::symlink_metadata(&path) {
++        Ok(meta) if is_link(&meta) => {
++            let line = "chips.lock: is a link, and chips does not follow a link";
++            lock.problems.push(("chips.lock".into(), line.into()));
++            return lock;
++        }
++        Ok(meta) if !meta.is_dir() => {
++            lock.problems
++                .push(("chips.lock".into(), "chips.lock: is not a folder".into()));
++            return lock;
++        }
++        Ok(_) => {}
++        Err(e) => {
++            let line = format!("chips.lock: cannot read: {e}");
++            lock.problems.push(("chips.lock".into(), line));
++            return lock;
++        }
++    }
++    let listing = match fs::read_dir(&path) {
++        Ok(listing) => listing,
++        Err(e) => {
++            let line = format!("chips.lock: cannot read the folder: {e}");
++            lock.problems.push(("chips.lock".into(), line));
++            return lock;
++        }
++    };
++    let mut items = Vec::new();
++    for entry in listing {
++        let entry = match entry {
++            Ok(entry) => entry,
++            Err(e) => {
++                let line = format!("chips.lock: cannot read a name: {e}");
++                lock.problems.push(("chips.lock".into(), line));
++                continue;
++            }
++        };
++        let raw = entry.file_name();
++        // A name that starts with a dot is not looked at.
++        if raw.as_encoded_bytes().first() == Some(&b'.') {
++            continue;
++        }
++        match raw.to_str() {
++            None => {
++                let line = "chips.lock: a name in the lock is not UTF-8";
++                lock.problems.push(("chips.lock".into(), line.into()));
++            }
++            Some(name) if name.chars().any(char::is_control) => {
++                let line = "chips.lock: a name in the lock has a control character";
++                lock.problems.push(("chips.lock".into(), line.into()));
++            }
++            Some(name) => items.push((name.to_string(), entry.path())),
++        }
++    }
++    let names: HashSet<&str> = items.iter().map(|(name, _)| name.as_str()).collect();
++    for (name, file) in &items {
++        let rel = format!("chips.lock/{name}");
++        check_entry(&mut lock, &rel, name, file, &names, ids, target);
++    }
++    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
++    lock
++}
++
++/// Checks one file of the lock. `rel` is its path, `name` its name, and `names` the names of all
++/// files of the lock. A good receipt of `target` is kept in `lock.held`.
++fn check_entry(
++    lock: &mut Lock,
++    rel: &str,
++    name: &str,
++    file: &Path,
++    names: &HashSet<&str>,
++    ids: &HashSet<&str>,
++    target: &str,
++) {
++    let (id, is_receipt) = if let Some(id) = name.strip_suffix(".txt.sig") {
++        (id, false)
++    } else if let Some(id) = name.strip_suffix(".txt") {
++        (id, true)
++    } else {
++        return refuse(lock, rel, "the name is not <id>.txt or <id>.txt.sig");
++    };
++    if !is_id(id.as_bytes()) {
++        return refuse(lock, rel, "the name has no requirement id");
++    }
++    if !ids.contains(id) {
++        return refuse(lock, rel, "no requirement of the list has this id");
++    }
++    let meta = match fs::symlink_metadata(file) {
++        Ok(meta) => meta,
++        Err(e) => return refuse(lock, rel, &format!("cannot read: {e}")),
++    };
++    if is_link(&meta) {
++        return refuse(lock, rel, "is a link, and chips does not follow a link");
++    }
++    if !meta.is_file() {
++        return refuse(lock, rel, "is not a regular file");
++    }
++    // A signature is not opened. It needs its receipt next to it, and nothing else.
++    if !is_receipt {
++        if !names.contains(format!("{id}.txt").as_str()) {
++            return refuse(lock, rel, &format!("its receipt {id}.txt is not there"));
++        }
++        return;
++    }
++    let bytes = match file_bytes(file, RECEIPT_MAX) {
++        Ok(bytes) => bytes,
++        Err(e) => return refuse(lock, rel, &format!("cannot read the file: {e}")),
++    };
++    let checked = check_document(&bytes, RECEIPT_MAX).and_then(|()| {
++        if read_receipt(&bytes)?.id == id.as_bytes() {
++            Ok(())
++        } else {
++            Err(Refusal::Document("the receipt is for another requirement"))
++        }
++    });
++    match checked {
++        Err(refusal) => lock
++            .problems
++            .push((rel.to_string(), refusal_message(rel, &refusal))),
++        Ok(()) if id == target => lock.held = Some(bytes),
++        Ok(()) => {}
++    }
++}
++
++/// Records a wrong file. The line starts with its path, a colon and a space.
++fn refuse(lock: &mut Lock, rel: &str, reason: &str) {
++    lock.problems
++        .push((rel.to_string(), format!("{rel}: {reason}")));
++}
++
++/// Writes `bytes` as the file `chips.lock/<id>.txt` of `folder`, and makes the folder `chips.lock`
++/// when there is none. The bytes go to a new file that starts with a dot, and then that file takes
++/// the place of the old one. So the file has the old bytes or the new ones, and never a half. When
++/// the write fails, the new file is removed.
++pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
++    let lock = folder.join("chips.lock");
++    if let Err(e) = fs::create_dir(&lock)
++        && e.kind() != io::ErrorKind::AlreadyExists
++    {
++        return Err(e);
++    }
++    let target = lock.join(format!("{id}.txt"));
++    let temp = lock.join(format!(".{id}.txt.{}.tmp", std::process::id()));
++    let result = write_new(&temp, bytes).and_then(|()| fs::rename(&temp, &target));
++    if result.is_err() {
++        let _ = fs::remove_file(&temp);
++    }
++    result
++}
++
++/// Writes `bytes` to the new file `path`, and waits until the disk has them.
++fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
++    let mut file = fs::OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .open(path)?;
++    file.write_all(bytes)?;
++    file.sync_all()
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 0bd9a73..ffc1688 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -13,6 +13,7 @@ workspace = true
+ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
++chips-lock = { path = "../chips-lock" }
+ 
+ [dev-dependencies]
+ sha2 = { version = "0.11.3", default-features = false }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index f2c41d9..5268ccd 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 9] = [
++    let plugins: [&dyn Plugin; 10] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -23,6 +23,7 @@ fn main() -> ExitCode {
+         &verify_receipt::VerifyReceipt,
+         &check::CheckCommand,
+         &chips_find::Find,
++        &chips_lock::Save,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/receipt.rs b/crates/chips/src/receipt.rs
+index be2e980..f9aea5b 100644
+--- a/crates/chips/src/receipt.rs
++++ b/crates/chips/src/receipt.rs
+@@ -2,7 +2,7 @@
+ //! the evidence agree, prints a receipt. The receipt is the evidence with one line before it.
+ 
+ use chips_core::{
+-    MAX_LEN, Refusal, evidence_value, file_bytes, is_id, open_regular, read_requirement,
++    MAX_LEN, RECEIPT_LINE, check_document, file_bytes, open_regular, read_item, read_requirement,
+     refusal_message, sha256_hex,
+ };
+ use chips_plugin::{Exit, Plugin};
+@@ -13,10 +13,6 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips receipt <requirement> <build> <evidence>";
+ 
+-/// The first line of a receipt. It is 11 bytes, so a receipt can be 11 bytes larger than the
+-/// evidence in it.
+-pub(crate) const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
+-
+ /// The plugin of `chips receipt`.
+ pub struct Receipt;
+ 
+@@ -112,114 +108,3 @@ impl Plugin for Receipt {
+         Ok(Exit::Pass)
+     }
+ }
+-
+-/// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
+-/// has no line number in its message, so this comes before the lines.
+-pub(crate) fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
+-    if text.len() > max {
+-        return Err(Refusal::Document("the file is too large"));
+-    }
+-    if std::str::from_utf8(text).is_err() {
+-        return Err(Refusal::Document("the file is not UTF-8"));
+-    }
+-    Ok(())
+-}
+-
+-/// The values of an item of evidence that a receipt compares, as the bytes of the file.
+-pub(crate) struct Item<'a> {
+-    pub(crate) id: &'a [u8],
+-    pub(crate) requirement_sha256: &'a [u8],
+-    pub(crate) build_sha256: &'a [u8],
+-    pub(crate) verdict: &'a [u8],
+-}
+-
+-/// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
+-/// nothing after the sixth line. The first of the six lines has the number `first`. With
+-/// `pass_only`, the verdict must be `pass`, and `fail` is a wrong line.
+-pub(crate) fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>, Refusal> {
+-    let (verdict_ok, verdict_reason): (fn(&[u8]) -> bool, &'static str) = if pass_only {
+-        (is_pass, "the verdict is not pass")
+-    } else {
+-        (is_verdict, "the verdict is not pass or fail")
+-    };
+-    let (id, rest) = line(
+-        text,
+-        first,
+-        "requirement",
+-        is_id,
+-        "the id is not the form of an id",
+-    )?;
+-    let (requirement_sha256, rest) = line(
+-        rest,
+-        first + 1,
+-        "requirement-sha256",
+-        is_fingerprint,
+-        "the fingerprint is not 64 characters from 0 to 9 and a to f",
+-    )?;
+-    let (build_sha256, rest) = line(
+-        rest,
+-        first + 2,
+-        "build-sha256",
+-        is_fingerprint,
+-        "the fingerprint is not 64 characters from 0 to 9 and a to f",
+-    )?;
+-    let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
+-    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
+-    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
+-    if !rest.is_empty() {
+-        return Err(Refusal::Line {
+-            line: first + 6,
+-            reason: "there is a line after the sixth line",
+-        });
+-    }
+-    Ok(Item {
+-        id,
+-        requirement_sha256,
+-        build_sha256,
+-        verdict,
+-    })
+-}
+-
+-/// Reads line `number` of `text`, which must be `name` with a value that `accepts` takes. It
+-/// returns the value, and the text after the line.
+-fn line<'a>(
+-    text: &'a [u8],
+-    number: usize,
+-    name: &str,
+-    accepts: fn(&[u8]) -> bool,
+-    reason: &'static str,
+-) -> Result<(&'a [u8], &'a [u8]), Refusal> {
+-    let Some((value, rest)) = evidence_value(name.as_bytes(), text) else {
+-        return Err(Refusal::Line {
+-            line: number,
+-            reason: "the line is missing, or it has another name or another value",
+-        });
+-    };
+-    if !accepts(value) {
+-        return Err(Refusal::Line {
+-            line: number,
+-            reason,
+-        });
+-    }
+-    Ok((value, rest))
+-}
+-
+-/// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
+-fn is_fingerprint(text: &[u8]) -> bool {
+-    text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+-}
+-
+-/// Whether `text` is a verdict that `chips evidence` writes: `pass` or `fail`.
+-fn is_verdict(text: &[u8]) -> bool {
+-    text == b"pass" || text == b"fail"
+-}
+-
+-/// Whether `text` is the verdict `pass`, the only one that a receipt has.
+-fn is_pass(text: &[u8]) -> bool {
+-    text == b"pass"
+-}
+-
+-/// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.
+-fn any(_: &[u8]) -> bool {
+-    true
+-}
+diff --git a/crates/chips/src/verify_receipt.rs b/crates/chips/src/verify_receipt.rs
+index da31335..b7debf2 100644
+--- a/crates/chips/src/verify_receipt.rs
++++ b/crates/chips/src/verify_receipt.rs
+@@ -2,11 +2,10 @@
+ //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
+ //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
+ 
+-use crate::receipt::{Item, RECEIPT_LINE, check_document, read_item};
+ use crate::verify::{read_limited, why};
+ use chips_core::{
+-    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, file_bytes, parse_signature,
+-    parse_signers, refusal_message,
++    Check, Item, RECEIPT_MAX, Signature, Signer, check_document, check_signature, file_bytes,
++    parse_signature, parse_signers, read_receipt, refusal_message,
+ };
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+@@ -20,9 +19,6 @@ const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
+ /// The purpose of a signed receipt, in these exact letters.
+ const PURPOSE: &[u8] = b"chips-receipt";
+ 
+-/// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
+-const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
+-
+ /// The plugin of `chips verify-receipt`.
+ pub struct VerifyReceipt;
+ 
+@@ -111,7 +107,7 @@ impl<'a> SignedFiles<'a> {
+     /// file with a wrong form, the receipt first.
+     pub(crate) fn parse(&self, err: &mut dyn Write) -> io::Result<Option<Signed<'_>>> {
+         let (receipt_path, receipt) = &self.receipt;
+-        let item = check_document(receipt, RECEIPT_MAX).and_then(|()| check_lines(receipt));
++        let item = check_document(receipt, RECEIPT_MAX).and_then(|()| read_receipt(receipt));
+         let signature = parse_signature(&self.signature.1);
+         let signers = parse_signers(&self.signers.1);
+         if let Err(refusal) = &item {
+@@ -151,19 +147,6 @@ impl Signed<'_> {
+     }
+ }
+ 
+-/// Reads the lines of a receipt: `receipt: 1`, then the six lines of evidence with the verdict
+-/// `pass`, and nothing after the sixth line. The line numbers start at 1. It returns the values of
+-/// the six lines.
+-fn check_lines(text: &[u8]) -> Result<Item<'_>, Refusal> {
+-    let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
+-        return Err(Refusal::Line {
+-            line: 1,
+-            reason: "the first line is not receipt: 1",
+-        });
+-    };
+-    read_item(evidence, 2, true)
+-}
+-
+ /// Writes why `path` gives no answer, and ends with [`Exit::Error`].
+ pub(crate) fn no_answer(
+     err: &mut dyn Write,
+-- 
+2.45.1.windows.1
+
+
+From 3bd85688eb7d499400ac1c471149d9497b8ad48e Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 16:41:51 +1100
+Subject: [PATCH 2/4] Day 10, try 2: passes
+
+Drop the helper is_link that try 1 added to chips-core. Rust reports a
+Windows junction as a symbolic link in FileType::is_symlink, and the
+test with a junction in place of chips.lock and the test with a
+junction below docs both gave the same message as before. So the lock
+and the core now call Metadata::is_symlink, and the core is smaller.
+
+All cases of day 10 pass, and so do the cases of the other days.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/file.rs | 20 --------------------
+ crates/chips-core/src/lib.rs  |  5 ++---
+ crates/chips-lock/src/lock.rs |  6 +++---
+ 3 files changed, 5 insertions(+), 26 deletions(-)
+
+diff --git a/crates/chips-core/src/file.rs b/crates/chips-core/src/file.rs
+index 03e2a14..7b335e8 100644
+--- a/crates/chips-core/src/file.rs
++++ b/crates/chips-core/src/file.rs
+@@ -25,23 +25,3 @@ pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+         .read_to_end(&mut text)?;
+     Ok(text)
+ }
+-
+-/// Whether `meta` is a link: a symbolic link, or on Windows a junction. A junction is a folder that
+-/// points to another folder, and Rust does not call it a symbolic link.
+-pub fn is_link(meta: &fs::Metadata) -> bool {
+-    meta.file_type().is_symlink() || junction(meta)
+-}
+-
+-/// Whether a folder is a junction. Windows marks each junction with the attribute of a reparse point.
+-#[cfg(windows)]
+-fn junction(meta: &fs::Metadata) -> bool {
+-    use std::os::windows::fs::MetadataExt;
+-    const REPARSE_POINT: u32 = 0x400;
+-    meta.is_dir() && meta.file_attributes() & REPARSE_POINT != 0
+-}
+-
+-/// Whether a folder is a junction. Only Windows has junctions.
+-#[cfg(not(windows))]
+-fn junction(_: &fs::Metadata) -> bool {
+-    false
+-}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 43e3524..557a111 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -11,8 +11,7 @@
+ //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
+ //! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
+ //! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
+-//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`, and adds the
+-//! check that a regular file is not a link, [`is_link`].
++//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`.
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
+@@ -27,7 +26,7 @@ mod ssh;
+ 
+ pub use agreement::{Agreement, Points, agreement};
+ pub use evidence::{evidence_line, evidence_value};
+-pub use file::{file_bytes, is_link, open_regular};
++pub use file::{file_bytes, open_regular};
+ pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 49ae8a2..85fc4c5 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -1,7 +1,7 @@
+ //! Reads the lock of a folder before `chips save` writes, and writes one receipt into it.
+ 
+ use chips_core::{
+-    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, is_link, read_receipt, refusal_message,
++    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
+ };
+ use std::collections::HashSet;
+ use std::ffi::OsString;
+@@ -50,7 +50,7 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock
+     }
+     let path = folder.join("chips.lock");
+     match fs::symlink_metadata(&path) {
+-        Ok(meta) if is_link(&meta) => {
++        Ok(meta) if meta.is_symlink() => {
+             let line = "chips.lock: is a link, and chips does not follow a link";
+             lock.problems.push(("chips.lock".into(), line.into()));
+             return lock;
+@@ -139,7 +139,7 @@ fn check_entry(
+         Ok(meta) => meta,
+         Err(e) => return refuse(lock, rel, &format!("cannot read: {e}")),
+     };
+-    if is_link(&meta) {
++    if meta.is_symlink() {
+         return refuse(lock, rel, "is a link, and chips does not follow a link");
+     }
+     if !meta.is_file() {
+-- 
+2.45.1.windows.1
+
+
+From af231263adf574c97cff0a0ee59ac501f6519613 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 16:43:32 +1100
+Subject: [PATCH 3/4] Day 10, try 3: passes
+
+Open the new file of a save before anything else, and remove it only
+when this save made it. Before, a failed create also ran remove_file
+on the same name, so a file that another save had left could be
+deleted. Chips deletes no file that it does not make in the save.
+
+The write still goes to a dot file and then renames it over the
+receipt, so a stop or a full disk keeps the old receipt.
+
+All cases of day 10 pass, and so do the cases of the other days.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-lock/src/lock.rs | 21 +++++++++------------
+ 1 file changed, 9 insertions(+), 12 deletions(-)
+
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 85fc4c5..694284f 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -181,7 +181,7 @@ fn refuse(lock: &mut Lock, rel: &str, reason: &str) {
+ /// Writes `bytes` as the file `chips.lock/<id>.txt` of `folder`, and makes the folder `chips.lock`
+ /// when there is none. The bytes go to a new file that starts with a dot, and then that file takes
+ /// the place of the old one. So the file has the old bytes or the new ones, and never a half. When
+-/// the write fails, the new file is removed.
++/// the write fails, the new file that this save made is removed. No other file is touched.
+ pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
+     let lock = folder.join("chips.lock");
+     if let Err(e) = fs::create_dir(&lock)
+@@ -191,19 +191,16 @@ pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
+     }
+     let target = lock.join(format!("{id}.txt"));
+     let temp = lock.join(format!(".{id}.txt.{}.tmp", std::process::id()));
+-    let result = write_new(&temp, bytes).and_then(|()| fs::rename(&temp, &target));
++    // A file that exists already is not ours to remove, so the new file is opened with `create_new`.
++    let mut file = fs::OpenOptions::new()
++        .write(true)
++        .create_new(true)
++        .open(&temp)?;
++    let written = file.write_all(bytes).and_then(|()| file.sync_all());
++    drop(file);
++    let result = written.and_then(|()| fs::rename(&temp, &target));
+     if result.is_err() {
+         let _ = fs::remove_file(&temp);
+     }
+     result
+ }
+-
+-/// Writes `bytes` to the new file `path`, and waits until the disk has them.
+-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+-    let mut file = fs::OpenOptions::new()
+-        .write(true)
+-        .create_new(true)
+-        .open(path)?;
+-    file.write_all(bytes)?;
+-    file.sync_all()
+-}
+-- 
+2.45.1.windows.1
+
+
+From b2de357563090ff9e06f7f2d5efda634ee398aa1 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 16:52:27 +1100
+Subject: [PATCH 4/4] Day 10, try 4: passes
+
+The judge found two things with no case, and two small points.
+
+1. A file that a stopped save left, with the same name as the next
+   temp file, made every later save end with 3 ("File exists"). The
+   new file now has a number, and a name that exists is skipped, so the
+   stale file is never touched and never removed.
+2. A save that failed after it made chips.lock left the empty folder.
+   The save now removes the folder when it made it and the save failed.
+   remove_dir takes only an empty folder, so another save's file stays.
+   A save that found the folder gone again makes it once more.
+3. A folder that cannot be read is now a problem of the lock: the line
+   starts with "chips.lock: " and the answer is 3. Before, it was taken
+   as no lock.
+4. The # Errors comment of read_receipt now says that a wrong first
+   line has the number 1.
+
+Tests: unit tests for the stopped save, the failed first save (the new
+file name is too long, so the save fails after it made the folder), and
+the folder that cannot be read. A real run with a 240-letter id left no
+chips.lock folder and printed the path with the error.
+
+All cases of day 10 pass, and so do the cases of the other days.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/receipt.rs |   4 +-
+ crates/chips-lock/src/lock.rs    | 137 +++++++++++++++++++++++++------
+ 2 files changed, 116 insertions(+), 25 deletions(-)
+
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index a5458a4..1001935 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -87,8 +87,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
+ ///
+ /// # Errors
+ ///
+-/// A [`Refusal`] with the number of the first wrong line, or with no line when the first line is
+-/// not `receipt: 1` and nothing else is wrong.
++/// A [`Refusal`] with the number of the first wrong line. When the text does not start with
++/// `receipt: 1`, the first line is wrong, and its number is 1.
+ pub fn read_receipt(text: &[u8]) -> Result<Item<'_>, Refusal> {
+     let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
+         return Err(Refusal::Line {
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 694284f..0e381bb 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -7,7 +7,7 @@ use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::fs;
+ use std::io::{self, Write};
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ 
+ /// What `chips save` finds in the lock.
+ pub(crate) struct Lock {
+@@ -26,14 +26,22 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock
+         problems: Vec::new(),
+         held: None,
+     };
+-    let entries: Vec<OsString> = fs::read_dir(folder)
+-        .map(|entries| {
+-            entries
+-                .filter_map(Result::ok)
+-                .map(|entry| entry.file_name())
+-                .collect()
+-        })
+-        .unwrap_or_default();
++    // When the folder cannot be read, chips does not know whether there is a lock.
++    let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
++        listing
++            .map(|entry| entry.map(|entry| entry.file_name()))
++            .collect()
++    }) {
++        Ok(entries) => entries,
++        Err(e) => {
++            let line = format!(
++                "chips.lock: cannot read the folder {}: {e}",
++                folder.display()
++            );
++            lock.problems.push(("chips.lock".into(), line));
++            return lock;
++        }
++    };
+     // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
+     for name in &entries {
+         if let Some(text) = name.to_str()
+@@ -178,29 +186,112 @@ fn refuse(lock: &mut Lock, rel: &str, reason: &str) {
+         .push((rel.to_string(), format!("{rel}: {reason}")));
+ }
+ 
++/// How many names a save tries for its new file. A name that a stopped save left is skipped.
++const NAMES: u32 = 100;
++
+ /// Writes `bytes` as the file `chips.lock/<id>.txt` of `folder`, and makes the folder `chips.lock`
+ /// when there is none. The bytes go to a new file that starts with a dot, and then that file takes
+ /// the place of the old one. So the file has the old bytes or the new ones, and never a half. When
+-/// the write fails, the new file that this save made is removed. No other file is touched.
++/// the write fails, the new file and a folder that this save made are removed. No other file is
++/// touched.
+ pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
+     let lock = folder.join("chips.lock");
+-    if let Err(e) = fs::create_dir(&lock)
+-        && e.kind() != io::ErrorKind::AlreadyExists
+-    {
+-        return Err(e);
+-    }
+-    let target = lock.join(format!("{id}.txt"));
+-    let temp = lock.join(format!(".{id}.txt.{}.tmp", std::process::id()));
+-    // A file that exists already is not ours to remove, so the new file is opened with `create_new`.
+-    let mut file = fs::OpenOptions::new()
+-        .write(true)
+-        .create_new(true)
+-        .open(&temp)?;
++    let mut made = false;
++    let result = write_in(&lock, id, bytes, &mut made);
++    // Only an empty folder goes, so a file of another save is never removed with it.
++    if result.is_err() && made {
++        let _ = fs::remove_dir(&lock);
++    }
++    result
++}
++
++/// The writing of [`write`] in the folder `lock`. `made` is set when this call makes the folder.
++fn write_in(lock: &Path, id: &str, bytes: &[u8], made: &mut bool) -> io::Result<()> {
++    let (mut file, temp) = open_new(lock, id, made)?;
+     let written = file.write_all(bytes).and_then(|()| file.sync_all());
+     drop(file);
+-    let result = written.and_then(|()| fs::rename(&temp, &target));
++    let result = written.and_then(|()| fs::rename(&temp, lock.join(format!("{id}.txt"))));
+     if result.is_err() {
+         let _ = fs::remove_file(&temp);
+     }
+     result
+ }
++
++/// Makes a new file in `lock` for the save of `id`, and returns it with its path. A file that
++/// already has the name is never touched, so the next name is tried.
++fn open_new(lock: &Path, id: &str, made: &mut bool) -> io::Result<(fs::File, PathBuf)> {
++    make_folder(lock, made)?;
++    let pid = std::process::id();
++    for n in 0..NAMES {
++        let temp = lock.join(format!(".{id}.txt.{pid}.{n}.tmp"));
++        match fs::OpenOptions::new()
++            .write(true)
++            .create_new(true)
++            .open(&temp)
++        {
++            Ok(file) => return Ok((file, temp)),
++            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
++            // The folder can go between the two calls of another save, so it is made again.
++            Err(e) if e.kind() == io::ErrorKind::NotFound => make_folder(lock, made)?,
++            Err(e) => return Err(e),
++        }
++    }
++    Err(io::Error::other("no free name for the new file"))
++}
++
++/// Makes the folder `lock` when it is not there, and sets `made` when this call makes it.
++fn make_folder(lock: &Path, made: &mut bool) -> io::Result<()> {
++    match fs::create_dir(lock) {
++        Ok(()) => {
++            *made = true;
++            Ok(())
++        }
++        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
++        Err(e) => Err(e),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A folder for one test, below the target folder of this build. It is removed at the end.
++    fn test_folder(name: &str) -> std::path::PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lock-tests");
++        folder.join(name)
++    }
++
++    #[test]
++    fn a_file_that_a_stopped_save_left_does_not_stop_the_next_save() {
++        let folder = test_folder("stopped");
++        let lock = folder.join("chips.lock");
++        fs::create_dir_all(&lock).unwrap();
++        let stale = lock.join(format!(".RQ-a.txt.{}.0.tmp", std::process::id()));
++        fs::write(&stale, b"half").unwrap();
++        write(&folder, "RQ-a", b"whole").unwrap();
++        assert_eq!(fs::read(lock.join("RQ-a.txt")).unwrap(), b"whole");
++        assert_eq!(fs::read(&stale).unwrap(), b"half");
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn a_save_that_fails_leaves_no_folder_that_it_made() {
++        let folder = test_folder("failed");
++        fs::create_dir_all(&folder).unwrap();
++        // A name of 240 bytes is a name of the target, but the new file has a longer name.
++        let id = "a".repeat(240);
++        assert!(write(&folder, &id, b"x").is_err());
++        assert!(!folder.join("chips.lock").exists());
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn a_folder_that_cannot_be_read_is_a_problem_of_the_lock() {
++        let lock = inspect(
++            Path::new("no-such-folder-for-the-test"),
++            &HashSet::new(),
++            "",
++        );
++        assert!(lock.problems[0].1.starts_with("chips.lock: "));
++    }
++}
+-- 
+2.45.1.windows.1
+
