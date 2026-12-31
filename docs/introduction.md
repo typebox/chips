@@ -131,7 +131,8 @@ Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one req
 writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed
 the receipt, and day 8 says if it is still true today. Day 9 finds each requirement of a repository,
 and day 10 keeps the receipts in one place. Day 11 finds the tests of each requirement, and day 12
-takes their verdicts from a report. Day 13 is the gate: one yes or no for a whole repository.
+takes their verdicts from a report. Day 13 is the gate: one yes or no for a whole repository. Day 14
+looks for words that the dictionary does not want.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each

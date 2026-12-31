@@ -10,12 +10,13 @@ to the exact bytes, and tells you when something changed after.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 13. The tool can take the fingerprint of a file and of a list of files, and check a
+**State:** day 14. The tool can take the fingerprint of a file and of a list of files, and check a
 signature. It can read one requirement, write one item of evidence, and write a receipt. It also
 says who signed a receipt, and if the receipt is still true for the files of today. It finds each
 requirement of a repository with the tests that show it, and takes their verdicts from the report of
 a test tool. It keeps the receipts in a lock, and the gate says yes only when each requirement has a
-signed receipt that is still true. It can do nothing more. Do not use it for real work.
+signed receipt that is still true. It also names each word that the dictionary does not want. It can
+do nothing more. Do not use it for real work.
 
 ## One day at a time
 
