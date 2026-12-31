@@ -9,8 +9,8 @@ example of days 0 to 8. It cannot check a whole repository yet, so do not use it
 **Today, the example build of chips can take fingerprints, check signatures, read a requirement,
 write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
 still true. The rest of this page is the goal**, and [the plan](plan.md) says on which day each part
-comes. The example build is on the branch `main`. On the branch `start`, you write that code
-yourself.
+comes. The example build is in the repository chips. In the repository chips-play, you write that
+code yourself.
 
 ## The question
 
@@ -117,7 +117,7 @@ the fingerprint of the promise.
 - Put the reason for a choice in a decision, and the explanation in a lens.
 - Look in [the dictionary](dictionary/README.md) before you use a new word.
 
-[CONTRIBUTING](../CONTRIBUTING.md) has all the rules for this repository.
+[CONTRIBUTING](../CONTRIBUTING.md) has all the rules for a change of chips.
 
 ## What is there today
 

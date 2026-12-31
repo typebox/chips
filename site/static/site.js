@@ -7,7 +7,7 @@
   const ALONE = 'chips-alone';
   const kept = () => { try { return JSON.parse(localStorage.getItem(FORK)); } catch { return undefined; } };
   const keep = v => { try { v ? localStorage.setItem(FORK, JSON.stringify(v)) : localStorage.removeItem(FORK); } catch { /* private mode */ } };
-  // A link with ?fork=name/chips shows the progress of that fork, and it does not change yours.
+  // A link with ?fork=name/chips-play shows the progress of that fork, and it does not change yours.
   const guest = Fork.name(new URLSearchParams(location.search).get('fork') || '');
   let state = guest ? { fork: guest, solved: [], notes: [] } : kept() ?? null;
   let solved = new Set();
@@ -115,7 +115,7 @@
       },
       status: () => say(`${days.filter(d => solved.has(d)).length} of ${days.length} missions ${word()}`),
       alone: () => { if (state) return say(`You follow ${state.fork}. Press Stop at the fork first.`, 'em'); goAlone(); say('You play without a fork, so you mark the missions yourself: solve <day>'); },
-      fork: (d, text) => { const f = Fork.name(text || ''); if (!f) return say('fork: give the name of your fork, such as: fork ana/chips', 'em'); follow(f); say(`I ask GitHub about ${f}.`); },
+      fork: (d, text) => { const f = Fork.name(text || ''); if (!f) return say('fork: give the name of your fork, such as: fork ana/chips-play', 'em'); follow(f); say(`I ask GitHub about ${f}.`); },
       reset: () => { if (state) return say('Your fork is the source of truth. Stop following it first.', 'em'); solved = new Set(); save(solved); chose = false; try { localStorage.removeItem(ALONE); } catch { /* private mode */ } paintList(); say('Nothing is marked now.'); },
       clear: () => log.replaceChildren(),
       chips: () => say('chips: this page has no chips. Build it yourself: open 0', 'em'),
@@ -147,7 +147,7 @@
     const field = box.querySelector('input'), out = document.getElementById('fork-state');
     box.querySelector('.again').hidden = box.querySelector('.stop').hidden = !state;
     // The command to get the files has the name of your fork, so you can copy it as it is.
-    document.querySelector('.fork-name').textContent = state && !guest ? state.fork : 'YOUR-NAME/chips';
+    document.querySelector('.fork-name').textContent = state && !guest ? state.fork : 'YOUR-NAME/chips-play';
     document.querySelector('.own').hidden = !!state && !guest;
     if (document.activeElement !== field) field.value = state ? state.fork : '';
     out.replaceChildren();
@@ -163,7 +163,7 @@
     box.onsubmit = e => {
       e.preventDefault();
       const f = Fork.name(box.querySelector('input').value);
-      if (f) follow(f); else document.getElementById('fork-state').textContent = 'Give the name of your fork, such as ana/chips.';
+      if (f) follow(f); else document.getElementById('fork-state').textContent = 'Give the name of your fork, such as ana/chips-play.';
     };
     box.querySelector('.again').onclick = () => refresh(true, paintFork);
     box.querySelector('.stop').onclick = () => { if (guest) { location.search = ''; return; } state = null; keep(null); solved = load(); paintFork(); };

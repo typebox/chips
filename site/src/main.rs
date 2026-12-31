@@ -722,22 +722,22 @@ ana
 <section id="play">
 <h2>Play in your fork</h2>
 <p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub. The cases run with Rust, also when you write chips in another language.</p>
-<p>A fork is your own copy of chips on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
+<p>A fork is your own copy of chips-play on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
 <ol>
-<li><a href="https://github.com/typebox/chips/fork">Fork chips on GitHub</a>. Take away the tick at "Copy the <code>main</code> branch only", because you need the branch <code>start</code>.</li>
+<li><a href="https://github.com/typebox/chips-play/fork">Fork chips-play on GitHub</a>. It has the puzzles, and only the code of day 0.</li>
 <li>Open <strong>Actions</strong> in your fork, and turn the pipelines on.</li>
 <li>Give the name of your fork here.
-<form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
+<form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips-play"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
 <div id="fork-state" role="status"></div></li>
 <li>Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
-<pre><code>git clone --single-branch --branch start https://github.com/<span class="fork-name">YOUR-NAME/chips</span>.git chips-play</code></pre></li>
+<pre><code>git clone https://github.com/<span class="fork-name">YOUR-NAME/chips-play</span>.git chips-play</code></pre></li>
 <li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the next day opens.</li>
 </ol>
 <p class="note">The jobs of the days that you did not solve yet are red. So GitHub shows the full pipeline as failed, and that is normal. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
 <details id="alone"><summary>Play without a fork</summary>
 <p>You need no account for this. Nobody runs the cases for you, so you mark each day yourself. This browser remembers it, and nobody else sees it.</p>
-<pre><code>git clone --single-branch --branch start https://github.com/typebox/chips.git chips-play</code></pre>
+<pre><code>git clone https://github.com/typebox/chips-play.git chips-play</code></pre>
 <p>Then open day 0. At the end of its page, press "I play without a fork". While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p></details>
 </section>
 <section class="rules">
@@ -751,7 +751,7 @@ ana
 </section>
 <section>
 <h2>Not open yet</h2>
-<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase --no-edit https://github.com/typebox/chips.git start</code>.</p>
+<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main</code>.</p>
 <ol class="soon">
 {soon}</ol>
 </section>"#,

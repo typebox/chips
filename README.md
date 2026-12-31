@@ -21,10 +21,11 @@ This repository is also the tutorial of how chips works. Each day adds one part 
 puzzle, the cases that say when it is solved, and code that passes them. Start at [day
 0](days/00-the-empty-tool/README.md). The [plan](docs/plan.md) lists the days to come.
 
-Do you want to play it? Work on the branch `start`, which has only the code of day 0. [How to
-start](play/start/README.md) has the steps. You work in your fork, and its pipeline runs the cases of
-each day. [The website](site/README.md) shows the days as missions, and it reads your progress from
-your fork. You can also play without a fork, and mark the days yourself.
+Do you want to play it? The players have a repository of their own,
+[chips-play](https://github.com/typebox/chips-play), with only the code of day 0. [How to
+start](play/start/README.md) has the steps. You work in your fork of it, and its pipeline runs the
+cases of each day. [The website](site/README.md) shows the days as missions, and it reads your
+progress from your fork. You can also play without a fork, and mark the days yourself.
 
 A small AI model writes the code from the puzzle and the cases, and an outside tool judges it. Each
 day says [who the builder was](days/01-the-fingerprint-of-a-file/BUILD.md) and what the judge said.

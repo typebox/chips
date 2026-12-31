@@ -2,8 +2,8 @@
 
 chips ties a promise, its test and a program together, and tells you when one of them changes. Here
 you write chips yourself, one day at a time. Each day adds one part to it, and has a puzzle and
-cases. The cases say when the day is solved. The branch `start` has the puzzles and the cases, and
-only the code of day 0.
+cases. The cases say when the day is solved. This repository has the puzzles and the cases, and only
+the code of day 0.
 
 **Do you want to code now?** Open [day 0, step by step](../../days/00-the-empty-tool/GUIDE.md). It
 starts with your own copy, and the coding takes five minutes. Then do [day 1, step by
@@ -28,20 +28,20 @@ New here? [The introduction](../../docs/introduction.md) says what chips is for.
 A fork is your own copy of the repository on GitHub. Its pipeline runs the cases after each push, so
 it keeps the score. A commit alone does not solve a day: the job of that day must be green.
 
-1. [Fork chips on GitHub](https://github.com/typebox/chips/fork). Take away the tick at "Copy the
-   `main` branch only", because you need the branch `start`. Your fork must be public.
+1. [Fork chips-play on GitHub](https://github.com/typebox/chips-play/fork). Your fork must be
+   public.
 2. Open **Actions** in your fork, and turn the pipelines on.
 3. Get the files. Write your name on GitHub in place of `YOUR-NAME`:
 
 ```sh
-git clone --single-branch --branch start https://github.com/YOUR-NAME/chips.git chips-play
+git clone https://github.com/YOUR-NAME/chips-play.git chips-play
 cd chips-play
 ```
 
 4. Commit and push after each day. The pipeline has one job for each day. The jobs of the days that
    you did not solve yet are red. So GitHub shows the full pipeline as failed, and that is normal.
-5. Give the name of your fork on the front page of [the website](#the-website). When the job of a day
-   is green, the website opens the next day.
+5. Give the name of your fork on the front page of [the website](#the-website). When the job of a
+   day is green, the website opens the next day.
 
 Each commit shows your name and your address to everybody. GitHub has a private address for you, in
 Settings, at "Emails".
@@ -51,7 +51,7 @@ Settings, at "Emails".
 You need no account for this. Nobody runs the cases for you, so you mark the days yourself:
 
 ```sh
-git clone --single-branch --branch start https://github.com/typebox/chips.git chips-play
+git clone https://github.com/typebox/chips-play.git chips-play
 cd chips-play
 ```
 
@@ -59,8 +59,8 @@ Do you want a fork later? Do the steps 1 and 2, and connect your copy to it. The
 empty, because a push with nothing new starts no pipeline:
 
 ```sh
-git remote set-url origin https://github.com/YOUR-NAME/chips.git
-git pull --no-rebase --no-edit origin start
+git remote set-url origin https://github.com/YOUR-NAME/chips-play.git
+git pull --no-rebase --no-edit origin main
 git commit --allow-empty -m "Start my fork"
 git push
 ```
@@ -96,7 +96,8 @@ PowerShell, `$env:CHIPS_DAY = $null` takes the number away again.
 
 **Do you want no hints?** Then read `BUILD.md` in the folder of a day only after you solve that day.
 It tells how the build of the AI model went. A `GUIDE.md` has answers too, but on the website they
-stay closed until you open them. The branch `main` has the full answers.
+stay closed until you open them. The repository [chips](https://github.com/typebox/chips) has the
+full answers.
 
 ## Another language
 
@@ -106,12 +107,12 @@ and puts it at `./chips`.
 
 ## The website
 
-The website shows the days as missions. The branch `main` has the program that makes it, and your
-copy has only the branch `start`. So make a second copy, next to `chips-play` and not in it. It has
-the answers too. Do this in a new window, in the folder that has `chips-play`:
+The website shows the days as missions. The repository chips has the program that makes it, and it
+has the answers too. So make a second copy, next to `chips-play` and not in it. Do this in a new
+window, in the folder that has `chips-play`:
 
 ```sh
-git clone --single-branch --branch main https://github.com/typebox/chips.git chips-main
+git clone https://github.com/typebox/chips.git chips-main
 cd chips-main
 cargo run --manifest-path site/Cargo.toml
 ```
@@ -131,7 +132,7 @@ press "I play without a fork" on the page of a day. Then you can mark that day.
 Commit your own work first. Then, in `chips-play`:
 
 ```sh
-git pull --no-rebase --no-edit https://github.com/typebox/chips.git start
+git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main
 ```
 
 Do you have the website? Make it again too, in `chips-main`. An old website does not know the new

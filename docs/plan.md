@@ -327,3 +327,6 @@ More plugins, in no order yet:
   of the fork has one job for each day, and the website reads the result from GitHub. So there is no
   database and no login. A player can cheat in their own fork, so this is progress and not proof.
   Without a fork, a player marks a day. The website says "marked" and not "solved".
+- **Where do the players work?** In a repository of their own, chips-play, decided on 2026-12-31. It
+  has a history without answers, so one click makes a good fork. In the repository chips,
+  `play/make.sh` fills it.

@@ -1,11 +1,11 @@
-// Asks GitHub how far a fork is. The last finished pipeline of its branch `start` is the source of
+// Asks GitHub how far a fork is. The last finished pipeline of its branch `main` is the source of
 // truth, so there is no database and no login. `KNOWN` comes from known.js: the fingerprints that
 // Git gives to each day, to the judge and to the pipeline of this repository, in each version.
 const Fork = {
-  // `me`, `me/chips` and the address of the page on GitHub are all fine.
+  // `me`, `me/chips-play` and the address of the page on GitHub are all fine.
   name(text) {
     const m = /^(?:https?:\/\/(?:www\.)?github\.com\/)?([A-Za-z0-9-]+)(?:\/([\w.-]+?))?(?:\.git)?\/?$/.exec(text.trim());
-    return m && !/^\.*$/.test(m[2] ?? 'chips') ? `${m[1]}/${m[2] ?? 'chips'}` : null;
+    return m && !/^\.*$/.test(m[2] ?? 'chips-play') ? `${m[1]}/${m[2] ?? 'chips-play'}` : null;
   },
   async ask(path, get) {
     let r;
@@ -22,10 +22,10 @@ const Fork = {
   // The answer: the solved days, the page of the pipeline, and notes for the player.
   async progress(fork, known, get) {
     const notes = [], none = note => ({ fork, solved: [], url: `https://github.com/${fork}`, notes: [note] });
-    const found = await this.ask(`${fork}/actions/workflows/days.yml/runs?branch=start&event=push&per_page=20`, get);
+    const found = await this.ask(`${fork}/actions/workflows/days.yml/runs?branch=main&event=push&per_page=20`, get);
     if (!found) return none('GitHub has no public fork with this name, or its pipelines are off. Look at the tab Actions of your fork.');
     const [last] = found.workflow_runs, run = found.workflow_runs.find(r => r.status === 'completed');
-    if (!run) return none(last ? 'The first pipeline is not finished yet.' : 'There is no pipeline on the branch start yet. Turn on Actions in your fork, and push one change.');
+    if (!run) return none(last ? 'The first pipeline is not finished yet.' : 'There is no pipeline on the branch main yet. Turn on Actions in your fork, and push one change.');
     if (last !== run) notes.push('A newer pipeline is not finished yet. This is the one before it.');
     const [jobs, tree] = await Promise.all([
       this.ask(`${fork}/actions/runs/${run.id}/jobs?per_page=100`, get), this.ask(`${fork}/git/trees/${run.head_sha}`, get)]);

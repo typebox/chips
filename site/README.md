@@ -12,15 +12,16 @@ to anybody, until you give the name of your fork.
 
 ## Your fork keeps the score
 
-A player solves the days in a fork, on the branch `start`. The pipeline of the fork has one job for
-each day. The page asks GitHub for the last finished pipeline, and shows each day that passed. So
-the fork is the source of truth, and there is no database, no login and no server of ours.
+A player solves the days in a fork of chips-play, on the branch `main`. The pipeline of the fork has
+one job for each day. The page asks GitHub for the last finished pipeline, and shows each day that
+passed. So the fork is the source of truth, and there is no database, no login and no server of
+ours.
 
 - The page also compares the fingerprints of the days, of `days/run.rs` and of `.github` with ours.
   A changed day does not count. A player can still cheat, because it is their fork.
-- A link with `?fork=name/chips` shows the progress of that fork.
+- A link with `?fork=name/chips-play` shows the progress of that fork.
 - One look costs four questions, and GitHub takes 60 in an hour from one address with no login.
-- `play/start.sh` makes the branch `start` from `main`. Run it after each new day.
+- `play/make.sh` fills the repository chips-play from this one. Run it after each new day.
 
 ## The files
 

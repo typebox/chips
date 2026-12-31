@@ -22,13 +22,13 @@ open a new window. Did you install Rust some time ago? Then run `rustup update` 
 cd chips-play
 ```
 
-If not, make your copy. You work in a fork: your own copy of chips on GitHub. After each push it runs
-the cases, and it says which days you solved.
+If not, make your copy. You work in a fork: your own copy of chips-play on GitHub. After each push
+it runs the cases, and it says which days you solved.
 
-1. Open [the fork page of chips](https://github.com/typebox/chips/fork) and sign in. Take away the
-   tick at "Copy the `main` branch only", because you need the branch `start`. Press "Create fork".
+1. Open [the fork page of chips-play](https://github.com/typebox/chips-play/fork) and sign in. Press
+   "Create fork".
 2. Type this command. It asks for the address of your fork. Copy it from your browser now, while you
-   see the first page of the fork. It looks like `https://github.com/ana/chips`.
+   see the first page of the fork. It looks like `https://github.com/ana/chips-play`.
 
 ```powershell
 $fork = Read-Host "The address of your fork"
@@ -39,14 +39,14 @@ $fork = Read-Host "The address of your fork"
 Now get the files:
 
 ```powershell
-git clone --single-branch --branch start $fork chips-play
+git clone $fork chips-play
 cd chips-play
 ```
 
 Do you want no GitHub account? Then use this in place of the steps above. You can add a fork later:
 
 ```powershell
-git clone --single-branch --branch start https://github.com/typebox/chips.git chips-play
+git clone https://github.com/typebox/chips-play.git chips-play
 cd chips-play
 ```
 
@@ -119,15 +119,15 @@ You finish a day with a push to your fork. First ask where your copy sends a pus
 git remote -v
 ```
 
-**You see:** the address of your fork, two times. Is it another address? Then your copy is not from a
-fork, so do not push yet:
+**You see:** the address of your fork, two times. Is it another address? Then your copy is not from
+a fork, so do not push yet:
 
-- Do you want a fork? Do the steps 1 to 3 of [Before you start](#before-you-start). Then connect your
-  copy to it:
+- Do you want a fork? Do the steps 1 to 3 of [Before you start](#before-you-start). Then connect
+  your copy to it:
 
 ```powershell
 git remote set-url origin $fork
-git pull --no-rebase --no-edit origin start
+git pull --no-rebase --no-edit origin main
 ```
 
 - Do you want no fork? Then you are ready here. On the website, open [the page of day
@@ -159,7 +159,7 @@ green. The other days are red until you solve them. So GitHub shows the full pip
 that is normal.
 
 Now open the website, and give the name of your fork at "Play in your fork". It reads the pipeline,
-and opens day 1. Do you have no website yet? The page **Actions** says the same. The file `README.md`
-in `chips-play` says how to make the website.
+and opens day 1. Do you have no website yet? The page **Actions** says the same. The file
+`README.md` in `chips-play` says how to make the website.
 
 **Go on with [day 1](../01-the-fingerprint-of-a-file/GUIDE.md).** There you write the code yourself.

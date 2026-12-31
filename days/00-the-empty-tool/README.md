@@ -2,8 +2,8 @@
 
 New here? [The introduction](../../docs/introduction.md) says what chips is for, on one page.
 
-**The branch `start` has the code of this day already.** So day 0 shows you how a day works. Do you
-use another language? Then write this program yourself.
+**The repository chips-play has the code of this day already.** So day 0 shows you how a day works.
+Do you use another language? Then write this program yourself.
 
 Before chips can say anything that you trust, it must be honest about what it cannot do.
 
