@@ -199,9 +199,9 @@ fn tagged(
     ids: &HashSet<&str>,
 ) -> Result<(Places, Files), Vec<String>> {
     let mut wrong = Vec::new();
-    // Every file is read and checked as text before any tag is judged, because a tag can need a
-    // constant of another file. Each kept file keeps its path, its bytes and its text.
-    let mut kept: Vec<(String, Vec<u8>, String)> = Vec::new();
+    // Every file is read and checked as text first, because a tag can need a constant of another
+    // file. Each kept file keeps its path and its text, with the U+FEFF at its start if it has one.
+    let mut kept: Vec<(String, String)> = Vec::new();
     for dir in dirs {
         let path = match entry_named(folder, dir) {
             Ok(Some(path)) if path.is_dir() => path,
@@ -222,13 +222,19 @@ fn tagged(
         wrong.extend(tree.wrong);
         for file in tree.files.iter().filter(|f| f.name.ends_with(ext)) {
             match read_text(file) {
-                Ok((bytes, text)) => kept.push((file.rel.clone(), bytes, text)),
+                Ok(text) => kept.push((file.rel.clone(), text)),
                 Err(line) => wrong.push((file.rel.clone(), line)),
             }
         }
     }
-    let texts: Vec<&str> = kept.iter().map(|(_, _, text)| text.as_str()).collect();
-    let results = scan(&texts, ids);
+    // The reader gets each text without its U+FEFF at the start, for any reader.
+    let results = {
+        let texts: Vec<&str> = kept
+            .iter()
+            .map(|(_, text)| text.strip_prefix('\u{feff}').unwrap_or(text))
+            .collect();
+        scan(&texts, ids)
+    };
     if results.len() != kept.len() {
         let line = format!(
             "chips: the reader gave {} answers for {} files",
@@ -239,11 +245,11 @@ fn tagged(
     }
     let mut places = BTreeSet::new();
     let mut files = BTreeMap::new();
-    for ((rel, bytes, _), result) in kept.into_iter().zip(results) {
+    for ((rel, text), result) in kept.into_iter().zip(results) {
         match result {
             Ok(tests) => {
                 if !tests.is_empty() {
-                    files.insert(rel.clone(), bytes);
+                    files.insert(rel.clone(), text.into_bytes());
                 }
                 places.extend(tests.into_iter().map(|(line, id)| (id, rel.clone(), line)));
             }
@@ -257,17 +263,13 @@ fn tagged(
     Ok((places, files))
 }
 
-/// Reads one file of a list and checks that it is text. It gives its bytes and its text, without a
-/// U+FEFF at its start, or the line for standard error when chips cannot read or refuses the file.
-fn read_text(file: &TreeFile) -> Result<(Vec<u8>, String), String> {
+/// Reads one file of a list and checks that it is text. It gives its text, with its U+FEFF at the
+/// start if it has one, or the line for standard error when chips cannot read or refuses the file.
+fn read_text(file: &TreeFile) -> Result<String, String> {
     let bytes = file_bytes(&file.disk, MAX_LEN)
         .map_err(|e| format!("{}: cannot read the file: {e}", file.rel))?;
     match text_of(&bytes) {
-        // A U+FEFF at the start is not a part of the text, for any reader.
-        Ok(text) => {
-            let text = text.strip_prefix('\u{feff}').unwrap_or(text).to_string();
-            Ok((bytes, text))
-        }
+        Ok(text) => Ok(text.to_string()),
         Err(refusal) => Err(refusal_message(&file.rel, &refusal)),
     }
 }

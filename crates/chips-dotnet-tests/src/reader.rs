@@ -149,10 +149,12 @@ struct Start {
     dollars: usize,
 }
 
-/// The string that starts in the run of `$` and `@` at the start of `rest`, when a `"` follows the
-/// run. The forms are `"`, `@"`, `$"`, `$@"` and `@$"`, and a raw string is `$` before three quotes
-/// or more. The first `$` of a raw string is its start, and the marks before it are no string. Else
-/// the last `$` or `@` of the run starts the string, and the marks before it are no string.
+/// The string that starts at the start of `rest`, after the marks before it. A run of `$` and `@`
+/// comes first, then a `"`. The starts are `"`, `@"`, `$"`, `$@"`, `@$"`, and a raw string with three
+/// quotes or more, which may have `$` before them. The first place in the run where one of them fits
+/// is the start, so `@$"` wins over a raw string with one `$` between the `@` and the quote, and
+/// `@$$"""` is a mark and then a raw string. Each place is one look at a few bytes, so a long run
+/// takes a time that grows with its length.
 fn string_start(rest: &str) -> Option<Start> {
     let bytes = rest.as_bytes();
     let run = bytes
@@ -163,58 +165,68 @@ fn string_start(rest: &str) -> Option<Start> {
         return None;
     }
     let quotes = bytes[run..].iter().take_while(|&&b| b == b'"').count();
+    // The `$` just before the quotes. A raw string starts at the first of them.
     let tail = bytes[..run]
         .iter()
         .rev()
         .take_while(|&&b| b == b'$')
         .count();
-    if quotes >= 3 && tail > 0 {
-        return Some(Start {
-            marks: run - tail,
-            len: tail + quotes,
-            form: Form::Raw(quotes),
-            dollars: tail,
-        });
-    }
     if run == 0 {
-        // Three quotes or more, with no `$`, is a raw string too.
-        let form = if quotes >= 3 {
-            Form::Raw(quotes)
+        return Some(if quotes >= 3 {
+            Start {
+                marks: 0,
+                len: quotes,
+                form: Form::Raw(quotes),
+                dollars: 0,
+            }
         } else {
-            Form::Plain
-        };
-        let len = if quotes >= 3 { quotes } else { 1 };
-        return Some(Start {
-            marks: 0,
-            len,
-            form,
-            dollars: 0,
+            Start {
+                marks: 0,
+                len: 1,
+                form: Form::Plain,
+                dollars: 0,
+            }
         });
     }
-    let last = bytes[run - 1];
-    let pair = run >= 2 && matches!((bytes[run - 2], last), (b'$', b'@') | (b'@', b'$'));
-    Some(if pair {
-        Start {
-            marks: run - 2,
-            len: 3,
-            form: Form::Verbatim,
-            dollars: 1,
-        }
-    } else if last == b'$' {
-        Start {
-            marks: run - 1,
-            len: 2,
-            form: Form::Plain,
-            dollars: 1,
-        }
-    } else {
-        Start {
-            marks: run - 1,
-            len: 2,
-            form: Form::Verbatim,
-            dollars: 0,
-        }
-    })
+    for i in 0..run {
+        let raw = tail > 0 && quotes >= 3 && i + tail == run;
+        let form = &bytes[i..run];
+        let start = if raw {
+            Start {
+                marks: i,
+                len: tail + quotes,
+                form: Form::Raw(quotes),
+                dollars: tail,
+            }
+        } else if form == b"@" {
+            Start {
+                marks: i,
+                len: 2,
+                form: Form::Verbatim,
+                dollars: 0,
+            }
+        } else if form == b"$" {
+            Start {
+                marks: i,
+                len: 2,
+                form: Form::Plain,
+                dollars: 1,
+            }
+        } else if form == b"$@" || form == b"@$" {
+            Start {
+                marks: i,
+                len: 3,
+                form: Form::Verbatim,
+                dollars: 1,
+            }
+        } else {
+            continue;
+        };
+        return Some(start);
+    }
+    // The last byte of the run is `$` or `@`, and one of the places above fits it, so this is not
+    // reached. It is kept as no string, rather than a panic.
+    None
 }
 
 /// The length in bytes of the character that starts at `rest`, which begins with `'`. It ends at the
@@ -1119,6 +1131,51 @@ mod tests {
         assert_eq!(read("string s = \"ü"), Err((1, STRING)));
         let word = "[Fact, Requirement\u{200b}(\"RQ-one-door\")]\nvoid A() { }\n";
         assert_eq!(read(word), Ok(vec![]));
+    }
+
+    #[test]
+    fn the_start_of_a_string_is_the_first_place_that_fits() {
+        use Form::{Plain, Raw, Verbatim};
+        // Each row: the text, the marks before the start, the length of the start with its quotes,
+        // the form, and the number of `$`.
+        let table = [
+            ("\"", 0, 1, Plain, 0),
+            ("\"\"", 0, 1, Plain, 0),
+            ("\"\"\"", 0, 3, Raw(3), 0),
+            ("\"\"\"\"", 0, 4, Raw(4), 0),
+            ("$\"", 0, 2, Plain, 1),
+            ("$\"\"", 0, 2, Plain, 1),
+            ("$\"\"\"", 0, 4, Raw(3), 1),
+            ("$$\"\"\"", 0, 5, Raw(3), 2),
+            ("$$\"", 1, 2, Plain, 1),
+            ("@\"", 0, 2, Verbatim, 0),
+            ("@\"\"\"", 0, 2, Verbatim, 0),
+            ("@@\"", 1, 2, Verbatim, 0),
+            ("@$\"", 0, 3, Verbatim, 1),
+            ("@$\"\"\"", 0, 3, Verbatim, 1),
+            ("@$$\"\"\"", 1, 5, Raw(3), 2),
+            ("$@\"", 0, 3, Verbatim, 1),
+            ("$@\"\"\"", 0, 3, Verbatim, 1),
+            ("$$@\"", 1, 3, Verbatim, 1),
+            ("$@$\"", 1, 3, Verbatim, 1),
+            ("@$@\"", 1, 3, Verbatim, 1),
+        ];
+        for (text, marks, len, form, dollars) in table {
+            let want = Start {
+                marks,
+                len,
+                form,
+                dollars,
+            };
+            assert_eq!(string_start(text), Some(want), "{text}");
+        }
+        assert_eq!(string_start("$x\""), None, "a mark before no quote");
+    }
+
+    #[test]
+    fn a_verbatim_string_with_one_dollar_and_quotes_is_not_raw() {
+        let text = "string S = @$\"\"\"front\"\" door {1}\";\n[Fact, Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(text), Ok(vec![(3, ONE.to_string())]));
     }
 
     #[test]
