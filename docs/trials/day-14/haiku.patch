@@ -1,0 +1,1443 @@
+From f6926729e0611e98da1b61e987050f3d6b08693e Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 02:01:43 +1100
+Subject: [PATCH 1/2] Day 14, try 1: passes
+
+Add the crate chips-words, with the command `chips words <folder>`. The
+command reads the dictionary in docs/dictionary, refuses each file that
+does not have the form of a term, and then looks for the wrong words in
+each requirement, decision and lens below docs.
+
+chips-find gets two public items, Document and documents, so that words
+has the list of all documents. The checks of find run first, and find
+gives the same list as before. The crate chips gets the command in its
+list of plugins, and the crate has no new dependency from outside.
+
+Cases of day 14: all pass. fmt, clippy with -D warnings, and the whole
+test suite pass.
+
+Next: check the speed on very large documents by hand, and read the
+requirements again one by one.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |  10 ++
+ crates/chips-find/src/lib.rs         |   2 +-
+ crates/chips-find/src/walk.rs        |  47 ++++-
+ crates/chips-words/Cargo.toml        |  15 ++
+ crates/chips-words/src/dictionary.rs | 201 ++++++++++++++++++++++
+ crates/chips-words/src/lib.rs        | 217 ++++++++++++++++++++++++
+ crates/chips-words/src/text.rs       | 245 +++++++++++++++++++++++++++
+ crates/chips/Cargo.toml              |   1 +
+ crates/chips/src/main.rs             |   3 +-
+ 9 files changed, 735 insertions(+), 6 deletions(-)
+ create mode 100644 crates/chips-words/Cargo.toml
+ create mode 100644 crates/chips-words/src/dictionary.rs
+ create mode 100644 crates/chips-words/src/lib.rs
+ create mode 100644 crates/chips-words/src/text.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 47eacb4..72fc3e2 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -28,6 +28,7 @@ dependencies = [
+  "chips-plugin",
+  "chips-tests",
+  "chips-verdicts",
++ "chips-words",
+  "sha2",
+ ]
+ 
+@@ -89,6 +90,15 @@ dependencies = [
+  "serde_json",
+ ]
+ 
++[[package]]
++name = "chips-words"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.3.2"
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index c8979b2..bcd5997 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -3,7 +3,7 @@
+ 
+ mod walk;
+ 
+-pub use walk::{Row, find};
++pub use walk::{Document, Kind, Row, documents, find};
+ 
+ use chips_plugin::{Exit, Plugin, report};
+ use std::ffi::OsString;
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index a2a1117..b3b0e9c 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -6,7 +6,7 @@ use chips_core::{
+     sha256_hex, walk_tree,
+ };
+ use std::collections::{HashMap, HashSet};
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ 
+ /// A requirement of the list: its id, its path, and the SHA-256 of the bytes that `find` read.
+ #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+@@ -20,13 +20,27 @@ pub struct Row {
+ }
+ 
+ /// What a document is. The nearest folder above it with one of these names decides.
+-#[derive(Clone, Copy, PartialEq, Eq)]
+-enum Kind {
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Kind {
++    /// A requirement: a file in a folder `requirements`.
+     Requirement,
++    /// A decision: a file in a folder `decisions`.
+     Decision,
++    /// A lens: a file in a folder `lenses`.
+     Lens,
+ }
+ 
++/// A document of the list: a requirement, a decision or a lens, with its path and its kind.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Document {
++    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
++    pub path: String,
++    /// What the document is.
++    pub kind: Kind,
++    /// The path on disk, which the caller opens to read the document.
++    pub disk: PathBuf,
++}
++
+ /// A file with a name that ends with `.md`, below `docs`, with its kind.
+ struct Doc {
+     file: TreeFile,
+@@ -43,6 +57,22 @@ struct Doc {
+ ///
+ /// The lines for standard error, when chips cannot give a list.
+ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
++    check_folder(folder).map(|(_, rows)| rows)
++}
++
++/// Returns each document below the folder `docs` of `folder`, requirements, decisions and lenses,
++/// in the order of the bytes of the paths. The same checks as [`find`] run first, so a folder
++/// without a requirement gives no documents either.
++///
++/// # Errors
++///
++/// The same lines for standard error as [`find`].
++pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
++    check_folder(folder).map(|(docs, _)| docs)
++}
++
++/// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
++fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>> {
+     let shown = folder.display();
+     let docs = match entry_named(folder, "docs") {
+         Ok(Some(path)) if path.is_dir() => path,
+@@ -99,8 +129,17 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+     if rows.is_empty() {
+         return Err(vec![format!("{shown}: there is no requirement below docs")]);
+     }
++    let mut docs: Vec<Document> = list
++        .iter()
++        .map(|doc| Document {
++            path: doc.file.rel.clone(),
++            kind: doc.kind,
++            disk: doc.file.disk.clone(),
++        })
++        .collect();
++    docs.sort_by(|a, b| a.path.cmp(&b.path));
+     rows.sort();
+-    Ok(rows)
++    Ok((docs, rows))
+ }
+ 
+ /// The kind that the nearest folder above a file gives it, among the folders below `docs`. `rel`
+diff --git a/crates/chips-words/Cargo.toml b/crates/chips-words/Cargo.toml
+new file mode 100644
+index 0000000..3289d51
+--- /dev/null
++++ b/crates/chips-words/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "chips-words"
++description = "The command chips words: names each word that the dictionary does not want"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-words/src/dictionary.rs b/crates/chips-words/src/dictionary.rs
+new file mode 100644
+index 0000000..7c2cf78
+--- /dev/null
++++ b/crates/chips-words/src/dictionary.rs
+@@ -0,0 +1,201 @@
++//! The terms of the dictionary: the words of each term and of each wrong word, read from its
++//! file, and a trie that finds the longest of them at each word of a text.
++
++use crate::text::{Item, Tok, fold, is_blank, lines, tokens};
++use std::collections::HashMap;
++
++/// The reason for a line that is not right, and its number. `None` is a file with no line to
++/// blame.
++pub type Refusal = (Option<usize>, &'static str);
++
++/// A term or a wrong word: its folded words, and the words as the file writes them, with one space
++/// between them.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Phrase {
++    /// The words in their folded form, for the comparison.
++    pub key: Vec<String>,
++    /// The words as the file writes them, for a message.
++    pub display: String,
++}
++
++/// A term of the dictionary, read from its file.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Term {
++    /// The term itself.
++    pub term: Phrase,
++    /// Each wrong word of the term.
++    pub wrong: Vec<Phrase>,
++}
++
++/// What a word of a text means: the term, and the wrong word when the word is one.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Hit {
++    /// The wrong word as the dictionary writes it, or `None` when the word is a term.
++    pub wrong: Option<String>,
++    /// The term, as the dictionary writes it.
++    pub term: String,
++}
++
++/// The words of `text` when they are one or more words, with spaces, tabs or line ends between
++/// them. It is `None` for any other text.
++pub fn phrase(text: &str) -> Option<Phrase> {
++    let items: Vec<Item> = text.chars().map(|c| Some((c, 0))).collect();
++    let toks = tokens(&items);
++    if !matches!(toks.first(), Some(Tok::Word { .. }))
++        || !matches!(toks.last(), Some(Tok::Word { .. }))
++    {
++        return None;
++    }
++    let (mut key, mut shown) = (Vec::new(), Vec::new());
++    for tok in &toks {
++        match tok {
++            Tok::Word { text, .. } => {
++                key.push(fold(text));
++                shown.push(text.as_str());
++            }
++            Tok::Space => {}
++            Tok::Other => return None,
++        }
++    }
++    Some(Phrase {
++        key,
++        display: shown.join(" "),
++    })
++}
++
++/// The term of a line `term: <term>`, when the line is right.
++fn term_of(line: &str) -> Option<Phrase> {
++    let value = line.strip_prefix("term:")?.strip_prefix(' ')?;
++    phrase(value.trim_matches([' ', '\t']))
++}
++
++/// Reads the file of a term. The file has a header with one line `term:`, and then a paragraph
++/// that starts with `**Do not use:**` and gives the wrong words, with a comma between them.
++///
++/// # Errors
++///
++/// The line that is not right, with its reason. The first such line in the file gives the reason.
++pub fn read_term(text: &str) -> Result<Term, Refusal> {
++    let lines = lines(text);
++    if lines.first() != Some(&"---") {
++        return Err((Some(1), "the first line is not ---"));
++    }
++    let Some(end) = lines
++        .iter()
++        .enumerate()
++        .skip(1)
++        .find(|(_, line)| **line == "---")
++        .map(|(i, _)| i)
++    else {
++        return Err((None, "the header does not end with ---"));
++    };
++    let found: Vec<(usize, &str)> = lines[1..end]
++        .iter()
++        .enumerate()
++        .map(|(i, line)| (i + 2, *line))
++        .filter(|(_, line)| line.starts_with("term:"))
++        .collect();
++    let bad_term = "the term line is not term: and a word";
++    let term = match found.as_slice() {
++        [] => return Err((None, "the header has no term line")),
++        [(n, line)] => term_of(line).ok_or((Some(*n), bad_term))?,
++        [(n, line), (m, _), ..] => {
++            term_of(line).ok_or((Some(*n), bad_term))?;
++            return Err((Some(*m), "the header has a second term line"));
++        }
++    };
++
++    // Each paragraph that starts with the mark, with its number and the text after the mark.
++    let mut paragraphs: Vec<(usize, String)> = Vec::new();
++    let mut current: Option<(usize, String)> = None;
++    let mut seen = false;
++    for (i, line) in lines.iter().enumerate().skip(end + 1) {
++        if is_blank(line) {
++            paragraphs.extend(current.take());
++        } else if line.starts_with("**Do not use") {
++            if seen {
++                return Err((Some(i + 1), "a term has one paragraph of wrong words"));
++            }
++            seen = true;
++            let rest = line
++                .strip_prefix("**Do not use:**")
++                .filter(|rest| rest.is_empty() || rest.starts_with(' '));
++            let Some(rest) = rest else {
++                return Err((Some(i + 1), "the mark is not **Do not use:** and a space"));
++            };
++            current = Some((i + 1, rest.to_string()));
++        } else if let Some((_, text)) = current.as_mut() {
++            text.push('\n');
++            text.push_str(line);
++        }
++    }
++    paragraphs.extend(current);
++
++    let mut wrong = Vec::new();
++    for (start, text) in paragraphs {
++        for item in text.split(',') {
++            let item = item.trim_matches([' ', '\t', '\n']);
++            wrong.push(phrase(item).ok_or((Some(start), "a wrong word is not one or more words"))?);
++        }
++    }
++    Ok(Term { term, wrong })
++}
++
++/// A trie of words: the path of the folded words of each term and wrong word leads to its hit.
++#[derive(Default)]
++pub struct Trie {
++    next: HashMap<String, Trie>,
++    hit: Option<Hit>,
++}
++
++impl Trie {
++    /// Adds a phrase with its meaning.
++    pub fn insert(&mut self, key: &[String], hit: Hit) {
++        let mut node = self;
++        for word in key {
++            node = node.next.entry(word.clone()).or_default();
++        }
++        node.hit = Some(hit);
++    }
++
++    /// The longest phrase that starts at the token `start`, with the index of its last token and
++    /// its hit. The words of a phrase are separated by spaces only.
++    pub fn longest(&self, toks: &[Tok], start: usize) -> Option<(usize, &Hit)> {
++        let mut node = self;
++        let mut best = None;
++        let mut at = start;
++        while let Some(Tok::Word { text, .. }) = toks.get(at) {
++            let Some(child) = node.next.get(&fold(text)) else {
++                break;
++            };
++            node = child;
++            if let Some(hit) = &node.hit {
++                best = Some((at, hit));
++            }
++            match (toks.get(at + 1), toks.get(at + 2)) {
++                (Some(Tok::Space), Some(Tok::Word { .. })) => at += 2,
++                _ => break,
++            }
++        }
++        best
++    }
++}
++
++/// Each wrong word in the tokens of a paragraph, from left to right, with its line, the wrong word
++/// and its term. A longer term or wrong word that starts at the same word wins.
++pub fn wrong_words(toks: &[Tok], trie: &Trie) -> Vec<(usize, String, String)> {
++    let mut found = Vec::new();
++    let mut t = 0;
++    while t < toks.len() {
++        match (&toks[t], trie.longest(toks, t)) {
++            (Tok::Word { line, .. }, Some((end, hit))) => {
++                if let Some(wrong) = &hit.wrong {
++                    found.push((*line, wrong.clone(), hit.term.clone()));
++                }
++                t = end + 1;
++            }
++            _ => t += 1,
++        }
++    }
++    found
++}
+diff --git a/crates/chips-words/src/lib.rs b/crates/chips-words/src/lib.rs
+new file mode 100644
+index 0000000..350d004
+--- /dev/null
++++ b/crates/chips-words/src/lib.rs
+@@ -0,0 +1,217 @@
++//! The command `chips words <folder>`: names each word that the dictionary in `docs/dictionary`
++//! does not want. It looks in each requirement, each decision and each lens below `docs`.
++//!
++//! The answer is yes when no word is wrong, and no when some are. When a file is refused, there is
++//! no answer, and the command names each refused file. `chips gate` never runs this command.
++
++mod dictionary;
++mod text;
++
++use chips_core::{MAX_LEN, entry_named, file_bytes, walk_tree};
++use chips_find::Document;
++use chips_plugin::{Exit, Plugin, report};
++use dictionary::{Hit, Term, Trie};
++use std::collections::HashMap;
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The plugin of `chips words`.
++pub struct Words;
++
++impl Plugin for Words {
++    fn name(&self) -> &'static str {
++        "words"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Name each word that the dictionary does not want"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: chips words <folder>\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder] = args else {
++            writeln!(err, "chips: usage: chips words <folder>")?;
++            return Ok(Exit::Usage);
++        };
++        match check(Path::new(folder)) {
++            Err(lines) => report(err, &lines),
++            Ok(found) if found.lines.is_empty() => {
++                writeln!(
++                    out,
++                    "documents: {}\nterms: {}",
++                    found.documents, found.terms
++                )?;
++                Ok(Exit::Pass)
++            }
++            Ok(found) => {
++                for line in &found.lines {
++                    writeln!(err, "{line}")?;
++                }
++                Ok(Exit::Fail)
++            }
++        }
++    }
++}
++
++/// What chips found in a folder that it could read: the counts, and a line for each wrong word.
++struct Found {
++    documents: usize,
++    terms: usize,
++    lines: Vec<String>,
++}
++
++/// Checks the folder and looks for the wrong words in it.
++///
++/// # Errors
++///
++/// The lines for standard error, when chips refuses a file or the dictionary, or has no list of
++/// documents. Nothing is looked for then.
++fn check(folder: &Path) -> Result<Found, Vec<String>> {
++    let documents = chips_find::documents(folder)?;
++    let mut refused: Vec<(String, String)> = Vec::new();
++    let terms = read_terms(folder, &mut refused);
++    let mut texts = Vec::new();
++    for doc in &documents {
++        match read_text(doc) {
++            Ok(text) => texts.push((doc.path.as_str(), text)),
++            Err(line) => refused.push((doc.path.clone(), line)),
++        }
++    }
++    if !refused.is_empty() {
++        refused.sort_by(|a, b| a.0.cmp(&b.0));
++        return Err(refused.into_iter().map(|(_, line)| line).collect());
++    }
++
++    let mut trie = Trie::default();
++    for term in &terms {
++        trie.insert(
++            &term.term.key,
++            Hit {
++                wrong: None,
++                term: term.term.display.clone(),
++            },
++        );
++        for wrong in &term.wrong {
++            let hit = Hit {
++                wrong: Some(wrong.display.clone()),
++                term: term.term.display.clone(),
++            };
++            trie.insert(&wrong.key, hit);
++        }
++    }
++    let mut lines = Vec::new();
++    for (path, body) in &texts {
++        for paragraph in text::paragraphs(body) {
++            let toks = text::paragraph_tokens(&paragraph);
++            for (line, wrong, term) in dictionary::wrong_words(&toks, &trie) {
++                lines.push(format!("{path}:{line}: {wrong}: write {term}"));
++            }
++        }
++    }
++    Ok(Found {
++        documents: documents.len(),
++        terms: terms.len(),
++        lines,
++    })
++}
++
++/// Reads each term of `docs/dictionary`. The files that are refused go to `refused`, and so does
++/// the folder itself when it has no term. A word that is in two terms, or in one term two times,
++/// refuses each of those files.
++fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
++    const DICTIONARY: &str = "docs/dictionary";
++    let dict = match entry_named(&folder.join("docs"), "dictionary") {
++        Ok(Some(path)) if path.is_dir() => path,
++        Ok(_) => {
++            let reason = "there is no folder docs/dictionary";
++            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
++            return Vec::new();
++        }
++        Err(e) => {
++            let reason = format!("cannot read the folder: {e}");
++            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
++            return Vec::new();
++        }
++    };
++    let tree = walk_tree(&dict, DICTIONARY);
++    refused.extend(tree.wrong);
++    let mut any = false;
++    let mut found: Vec<(String, Term)> = Vec::new();
++    for file in tree.files {
++        let name = file.name.as_str();
++        let top = file
++            .rel
++            .strip_prefix("docs/dictionary/")
++            .is_some_and(|n| !n.contains('/'));
++        if !top || !name.ends_with(".md") {
++            let line = format!(
++                "{}: is not a term, and a term is a .md file in docs/dictionary",
++                file.rel
++            );
++            refused.push((file.rel, line));
++            continue;
++        }
++        if name == "README.md" {
++            continue;
++        }
++        any = true;
++        match read_term(&file.rel, &file.disk) {
++            Ok(term) => found.push((file.rel, term)),
++            Err(line) => refused.push((file.rel, line)),
++        }
++    }
++    if !any {
++        let reason = "there is no term in this folder";
++        refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
++    }
++    // A word with two meanings refuses each term that has it.
++    let mut count: HashMap<String, usize> = HashMap::new();
++    for (_, term) in &found {
++        for phrase in std::iter::once(&term.term).chain(&term.wrong) {
++            *count.entry(phrase.key.join(" ")).or_default() += 1;
++        }
++    }
++    let mut terms = Vec::new();
++    for (rel, term) in found {
++        let twice = std::iter::once(&term.term)
++            .chain(&term.wrong)
++            .any(|phrase| count[&phrase.key.join(" ")] > 1);
++        if twice {
++            let line = format!("{rel}: a word of this term is in the dictionary two times");
++            refused.push((rel, line));
++        } else {
++            terms.push(term);
++        }
++    }
++    terms
++}
++
++/// Reads one term. The line that is refused, or the file, is the message.
++fn read_term(rel: &str, disk: &Path) -> Result<Term, String> {
++    let text = read_file(rel, disk)?;
++    dictionary::read_term(&text).map_err(|(line, reason)| match line {
++        Some(n) => format!("{rel}:{n}: {reason}"),
++        None => format!("{rel}: {reason}"),
++    })
++}
++
++/// Reads one document. A file that is refused gives its message.
++fn read_text(doc: &Document) -> Result<String, String> {
++    read_file(&doc.path, &doc.disk)
++}
++
++/// Reads a file of at most 1 MiB, in UTF-8.
++fn read_file(rel: &str, disk: &Path) -> Result<String, String> {
++    let bytes =
++        file_bytes(disk, MAX_LEN).map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
++    if bytes.len() > MAX_LEN {
++        return Err(format!("{rel}: the file is larger than 1 MiB"));
++    }
++    String::from_utf8(bytes).map_err(|_| format!("{rel}: the file is not UTF-8"))
++}
+diff --git a/crates/chips-words/src/text.rs b/crates/chips-words/src/text.rs
+new file mode 100644
+index 0000000..2efc28f
+--- /dev/null
++++ b/crates/chips-words/src/text.rs
+@@ -0,0 +1,245 @@
++//! The text of a document, as chips reads it. A paragraph is a run of lines, and chips cuts it
++//! into words. A part that chips does not look at, such as a block of code, is left out.
++
++use std::collections::HashMap;
++
++/// A character with the number of its line. `None` is a part that chips leaves out.
++pub type Item = Option<(char, usize)>;
++
++/// One token of a paragraph.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Tok {
++    /// A word, as it is written, and the number of its line.
++    Word { text: String, line: usize },
++    /// A space, a tab or a line end. It separates two words.
++    Space,
++    /// Any other character, or a part that is left out.
++    Other,
++}
++
++/// The lines of `text`, without their line ends. A line ends with `\n` or with `\r\n`, and a `\r`
++/// alone is a part of the line.
++pub fn lines(text: &str) -> Vec<&str> {
++    text.split_inclusive('\n')
++        .map(|piece| match piece.strip_suffix('\n') {
++            Some(line) => line.strip_suffix('\r').unwrap_or(line),
++            None => piece,
++        })
++        .collect()
++}
++
++/// Whether `c` is a character of a word: `A` to `Z`, `a` to `z`, `0` to `9`, or a character from
++/// U+00C0 on, except those from U+2000 to U+206F.
++pub fn is_word(c: char) -> bool {
++    let n = c as u32;
++    c.is_ascii_alphanumeric() || (n >= 0xC0 && !(0x2000..=0x206F).contains(&n))
++}
++
++/// The form of a word that is compared: `A` to `Z` become `a` to `z`, and no other character
++/// changes.
++pub fn fold(word: &str) -> String {
++    word.to_ascii_lowercase()
++}
++
++/// Whether the line is empty for chips: it has no character but spaces and tabs.
++pub fn is_blank(line: &str) -> bool {
++    line.chars().all(|c| c == ' ' || c == '\t')
++}
++
++/// Cuts the items of a paragraph into tokens. A word is a run of word characters, and a `-` is a
++/// part of it when a word character comes before and after it.
++pub fn tokens(items: &[Item]) -> Vec<Tok> {
++    let at = |i: usize| items.get(i).copied().flatten().map(|(c, _)| c);
++    let mut out = Vec::new();
++    let mut i = 0;
++    while let Some(item) = items.get(i).copied() {
++        match item {
++            Some((c, line)) if is_word(c) => {
++                let mut text = String::from(c);
++                i += 1;
++                loop {
++                    match at(i) {
++                        Some(d) if is_word(d) => text.push(d),
++                        Some('-') if at(i + 1).is_some_and(is_word) => text.push('-'),
++                        _ => break,
++                    }
++                    i += 1;
++                }
++                out.push(Tok::Word { text, line });
++            }
++            Some((' ' | '\t' | '\n', _)) => {
++                if out.last() != Some(&Tok::Space) {
++                    out.push(Tok::Space);
++                }
++                i += 1;
++            }
++            _ => {
++                out.push(Tok::Other);
++                i += 1;
++            }
++        }
++    }
++    out
++}
++
++/// Leaves out the parts of a paragraph that chips does not look at: code between backticks, the
++/// target of a link, and an address. The scan goes from left to right, so the part that starts
++/// first counts. Each character that is left out is `None`.
++pub fn hide(chars: &[(char, usize)]) -> Vec<Item> {
++    let n = chars.len();
++    // The starts of the runs of backticks, by their length, and the positions of each `)`.
++    let mut runs: HashMap<usize, Vec<usize>> = HashMap::new();
++    let mut closes = Vec::new();
++    let mut i = 0;
++    while i < n {
++        match chars[i].0 {
++            '`' => {
++                let start = i;
++                while i < n && chars[i].0 == '`' {
++                    i += 1;
++                }
++                runs.entry(i - start).or_default().push(start);
++            }
++            ')' => {
++                closes.push(i);
++                i += 1;
++            }
++            _ => i += 1,
++        }
++    }
++    let mut out = Vec::with_capacity(n);
++    let mut i = 0;
++    while i < n {
++        let (c, _) = chars[i];
++        let end = if c == '`' {
++            let k = chars[i..].iter().take_while(|x| x.0 == '`').count();
++            let same = runs.get(&k).map_or(&[][..], Vec::as_slice);
++            // The next run of as many backticks closes the code. A run with no close is text.
++            match same.get(same.partition_point(|&s| s < i + k)) {
++                Some(&s) => s + k,
++                None => {
++                    out.extend(chars[i..i + k].iter().map(|x| Some(*x)));
++                    i += k;
++                    continue;
++                }
++            }
++        } else if c == ']' && chars.get(i + 1).is_some_and(|x| x.0 == '(') {
++            match closes.get(closes.partition_point(|&p| p < i + 2)) {
++                Some(&p) => p + 1,
++                None => {
++                    out.push(Some(chars[i]));
++                    i += 1;
++                    continue;
++                }
++            }
++        } else if starts_address(chars, i) {
++            let mut j = i;
++            while j < n && !matches!(chars[j].0, ' ' | '\t' | '\n') {
++                j += 1;
++            }
++            j
++        } else {
++            out.push(Some(chars[i]));
++            i += 1;
++            continue;
++        };
++        out.extend((i..end).map(|_| None));
++        i = end;
++    }
++    out
++}
++
++/// Whether an address starts at `i`: `http://` or `https://`, in small letters.
++fn starts_address(chars: &[(char, usize)], i: usize) -> bool {
++    ["http://", "https://"].iter().any(|prefix| {
++        prefix
++            .chars()
++            .enumerate()
++            .all(|(k, p)| chars.get(i + k).is_some_and(|x| x.0 == p))
++    })
++}
++
++/// The tokens of a paragraph, given as its lines with their numbers. Each line but the last ends
++/// with a line end.
++pub fn paragraph_tokens(paragraph: &[(usize, &str)]) -> Vec<Tok> {
++    let mut chars = Vec::new();
++    for (k, (line, text)) in paragraph.iter().enumerate() {
++        chars.extend(text.chars().map(|c| (c, *line)));
++        if k + 1 < paragraph.len() {
++            chars.push(('\n', *line));
++        }
++    }
++    tokens(&hide(&chars))
++}
++
++/// The paragraphs of a document, each as its lines with their numbers. The title of a header is
++/// a paragraph of its own, and so is each line that starts with `#`. An empty line, a block of
++/// code and the end of the file end a paragraph.
++pub fn paragraphs(text: &str) -> Vec<Vec<(usize, &str)>> {
++    let lines = lines(text);
++    let mut out = Vec::new();
++    let mut start = 0;
++    if lines.first() == Some(&"---")
++        && let Some(end) = lines
++            .iter()
++            .skip(1)
++            .position(|l| *l == "---")
++            .map(|p| p + 1)
++    {
++        for (i, line) in lines.iter().enumerate().take(end).skip(1) {
++            if let Some(title) = line.strip_prefix("title:") {
++                out.push(vec![(i + 1, title)]);
++            }
++        }
++        start = end + 1;
++    }
++    let mut para = Vec::new();
++    let mut i = start;
++    while i < lines.len() {
++        let line = lines[i];
++        if let Some((mark, len)) = fence(line) {
++            flush(&mut para, &mut out);
++            i += 1;
++            while i < lines.len() && !closes(lines[i], mark, len) {
++                i += 1;
++            }
++        } else if is_blank(line) {
++            flush(&mut para, &mut out);
++        } else if line.starts_with('#') {
++            flush(&mut para, &mut out);
++            out.push(vec![(i + 1, line)]);
++        } else {
++            para.push((i + 1, line));
++        }
++        i += 1;
++    }
++    flush(&mut para, &mut out);
++    out
++}
++
++/// Moves a paragraph that has lines into `out`.
++fn flush<'a>(para: &mut Vec<(usize, &'a str)>, out: &mut Vec<Vec<(usize, &'a str)>>) {
++    if !para.is_empty() {
++        out.push(std::mem::take(para));
++    }
++}
++
++/// The mark and the number of marks of a line that opens a block of code: three or more
++/// backticks with no other backtick after them, or three or more `~`. Spaces and tabs can come
++/// before the marks.
++fn fence(line: &str) -> Option<(char, usize)> {
++    let t = line.trim_start_matches([' ', '\t']);
++    let mark = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
++    let len = t.chars().take_while(|c| *c == mark).count();
++    if len < 3 || (mark == '`' && t[len..].contains('`')) {
++        return None;
++    }
++    Some((mark, len))
++}
++
++/// Whether a line closes a block that was opened with `len` marks of `mark`: only the marks, as
++/// many as the opening or more, with spaces and tabs around them.
++fn closes(line: &str, mark: char, len: usize) -> bool {
++    let t = line.trim_matches([' ', '\t']);
++    t.len() >= len && t.chars().all(|c| c == mark)
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 4729f46..465dbf0 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -16,6 +16,7 @@ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
+ chips-gate = { path = "../chips-gate" }
+ chips-tests = { path = "../chips-tests" }
++chips-words = { path = "../chips-words" }
+ chips-verdicts = { path = "../chips-verdicts" }
+ 
+ [dev-dependencies]
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 162a2c6..dfc0b11 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 13] = [
++    let plugins: [&dyn Plugin; 14] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -27,6 +27,7 @@ fn main() -> ExitCode {
+         &chips_gate::Gate,
+         &chips_tests::Tests,
+         &chips_verdicts::Verdicts,
++        &chips_words::Words,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+
+From fe8cb7d4459ae51477e3e084b21ee8f8f0e4dcdd Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 02:14:53 +1100
+Subject: [PATCH 2/2] Day 14, try 2: passes
+
+The judge found six faults in try 1. Each one is changed:
+
+1. Crash on a long term. The trie held its children inside itself, so
+   dropping a phrase of about 8000 words overflowed the stack. The trie
+   now keeps its nodes in one list and refers to them by index. Nothing
+   recurses, also when the trie is dropped. A check with a 9000-word
+   wrong word and a text that holds it gives one line, with exit 3 gone.
+2. Two lines for one file. A file below docs/dictionary that is also a
+   document, such as docs/dictionary/decisions/DD-x.md, got two lines.
+   Each path now has one line in a map. The line of a document comes
+   first, so a file with a byte that is not UTF-8 gives one reason.
+3. A tab next to the term. The term line now takes only spaces before
+   and after the term. A tab before or after the term is refused with
+   the line number. Tabs between two words are still right.
+4. Copied code. The reading of a file now uses text_of, and each
+   message of a refused file or line uses refusal_message from
+   chips-core. The reading of a term returns chips_core::Refusal.
+5. Kind is private again in chips-find, and Document has no kind field.
+   The list of paragraphs in read_term is one paragraph, not a list.
+6. The comment of read_term now says the first problem the reading meets
+   gives the reason. The code is unchanged, so a mark on line 6 is
+   reported before a wrong word on line 4, as the comment says.
+
+Also: each word of a text is folded once, when it is cut into tokens,
+and the trie only reads that folded form.
+
+A blank line in a term file closes its paragraph, but the scan goes on,
+so a second mark after a blank line is still refused.
+
+Cases of day 14, fmt, clippy with -D warnings and the whole test suite
+pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-find/src/lib.rs         |   2 +-
+ crates/chips-find/src/walk.rs        |  10 +--
+ crates/chips-words/src/dictionary.rs | 101 ++++++++++++++--------
+ crates/chips-words/src/lib.rs        | 121 +++++++++++++++------------
+ crates/chips-words/src/text.rs       |  11 ++-
+ 5 files changed, 143 insertions(+), 102 deletions(-)
+
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index bcd5997..94af3fa 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -3,7 +3,7 @@
+ 
+ mod walk;
+ 
+-pub use walk::{Document, Kind, Row, documents, find};
++pub use walk::{Document, Row, documents, find};
+ 
+ use chips_plugin::{Exit, Plugin, report};
+ use std::ffi::OsString;
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index b3b0e9c..e322f72 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -20,13 +20,10 @@ pub struct Row {
+ }
+ 
+ /// What a document is. The nearest folder above it with one of these names decides.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-pub enum Kind {
+-    /// A requirement: a file in a folder `requirements`.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Kind {
+     Requirement,
+-    /// A decision: a file in a folder `decisions`.
+     Decision,
+-    /// A lens: a file in a folder `lenses`.
+     Lens,
+ }
+ 
+@@ -35,8 +32,6 @@ pub enum Kind {
+ pub struct Document {
+     /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
+     pub path: String,
+-    /// What the document is.
+-    pub kind: Kind,
+     /// The path on disk, which the caller opens to read the document.
+     pub disk: PathBuf,
+ }
+@@ -133,7 +128,6 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>>
+         .iter()
+         .map(|doc| Document {
+             path: doc.file.rel.clone(),
+-            kind: doc.kind,
+             disk: doc.file.disk.clone(),
+         })
+         .collect();
+diff --git a/crates/chips-words/src/dictionary.rs b/crates/chips-words/src/dictionary.rs
+index 7c2cf78..fc831c4 100644
+--- a/crates/chips-words/src/dictionary.rs
++++ b/crates/chips-words/src/dictionary.rs
+@@ -1,13 +1,10 @@
+ //! The terms of the dictionary: the words of each term and of each wrong word, read from its
+ //! file, and a trie that finds the longest of them at each word of a text.
+ 
+-use crate::text::{Item, Tok, fold, is_blank, lines, tokens};
++use crate::text::{Item, Tok, lines, tokens};
++use chips_core::Refusal;
+ use std::collections::HashMap;
+ 
+-/// The reason for a line that is not right, and its number. `None` is a file with no line to
+-/// blame.
+-pub type Refusal = (Option<usize>, &'static str);
+-
+ /// A term or a wrong word: its folded words, and the words as the file writes them, with one space
+ /// between them.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -49,8 +46,8 @@ pub fn phrase(text: &str) -> Option<Phrase> {
+     let (mut key, mut shown) = (Vec::new(), Vec::new());
+     for tok in &toks {
+         match tok {
+-            Tok::Word { text, .. } => {
+-                key.push(fold(text));
++            Tok::Word { text, key: k, .. } => {
++                key.push(k.clone());
+                 shown.push(text.as_str());
+             }
+             Tok::Space => {}
+@@ -63,10 +60,16 @@ pub fn phrase(text: &str) -> Option<Phrase> {
+     })
+ }
+ 
+-/// The term of a line `term: <term>`, when the line is right.
++/// The term of a line `term: <term>`, when the line is right. The value needs one space after the
++/// mark, and only spaces at its end count as no word, so a tab next to the term is refused.
+ fn term_of(line: &str) -> Option<Phrase> {
+     let value = line.strip_prefix("term:")?.strip_prefix(' ')?;
+-    phrase(value.trim_matches([' ', '\t']))
++    phrase(value.trim_matches(' '))
++}
++
++/// A refusal of the line `line`, with its reason.
++fn at(line: usize, reason: &'static str) -> Refusal {
++    Refusal::Line { line, reason }
+ }
+ 
+ /// Reads the file of a term. The file has a header with one line `term:`, and then a paragraph
+@@ -74,11 +77,12 @@ fn term_of(line: &str) -> Option<Phrase> {
+ ///
+ /// # Errors
+ ///
+-/// The line that is not right, with its reason. The first such line in the file gives the reason.
++/// The refusal for the first problem that the reading meets, with the number of its line when a
++/// line is to blame.
+ pub fn read_term(text: &str) -> Result<Term, Refusal> {
+     let lines = lines(text);
+     if lines.first() != Some(&"---") {
+-        return Err((Some(1), "the first line is not ---"));
++        return Err(at(1, "the first line is not ---"));
+     }
+     let Some(end) = lines
+         .iter()
+@@ -87,7 +91,7 @@ pub fn read_term(text: &str) -> Result<Term, Refusal> {
+         .find(|(_, line)| **line == "---")
+         .map(|(i, _)| i)
+     else {
+-        return Err((None, "the header does not end with ---"));
++        return Err(Refusal::Document("the header does not end with ---"));
+     };
+     let found: Vec<(usize, &str)> = lines[1..end]
+         .iter()
+@@ -95,81 +99,104 @@ pub fn read_term(text: &str) -> Result<Term, Refusal> {
+         .map(|(i, line)| (i + 2, *line))
+         .filter(|(_, line)| line.starts_with("term:"))
+         .collect();
+-    let bad_term = "the term line is not term: and a word";
++    let bad_term = "the term line is not term: and words";
+     let term = match found.as_slice() {
+-        [] => return Err((None, "the header has no term line")),
+-        [(n, line)] => term_of(line).ok_or((Some(*n), bad_term))?,
++        [] => return Err(Refusal::Document("the header has no term line")),
++        [(n, line)] => term_of(line).ok_or(at(*n, bad_term))?,
+         [(n, line), (m, _), ..] => {
+-            term_of(line).ok_or((Some(*n), bad_term))?;
+-            return Err((Some(*m), "the header has a second term line"));
++            term_of(line).ok_or(at(*n, bad_term))?;
++            return Err(at(*m, "the header has a second term line"));
+         }
+     };
+ 
+-    // Each paragraph that starts with the mark, with its number and the text after the mark.
+-    let mut paragraphs: Vec<(usize, String)> = Vec::new();
+-    let mut current: Option<(usize, String)> = None;
++    // The paragraph of wrong words: its first line, and the text after the mark and the lines
++    // that follow it, up to an empty line.
++    let mut paragraph: Option<(usize, String)> = None;
++    let mut open = false;
+     let mut seen = false;
+     for (i, line) in lines.iter().enumerate().skip(end + 1) {
+-        if is_blank(line) {
+-            paragraphs.extend(current.take());
++        if line.chars().all(|c| c == ' ' || c == '\t') {
++            open = false;
+         } else if line.starts_with("**Do not use") {
+             if seen {
+-                return Err((Some(i + 1), "a term has one paragraph of wrong words"));
++                return Err(at(i + 1, "a term has one paragraph of wrong words"));
+             }
+             seen = true;
+             let rest = line
+                 .strip_prefix("**Do not use:**")
+                 .filter(|rest| rest.is_empty() || rest.starts_with(' '));
+             let Some(rest) = rest else {
+-                return Err((Some(i + 1), "the mark is not **Do not use:** and a space"));
++                return Err(at(i + 1, "the mark is not **Do not use:** and a space"));
+             };
+-            current = Some((i + 1, rest.to_string()));
+-        } else if let Some((_, text)) = current.as_mut() {
++            paragraph = Some((i + 1, rest.to_string()));
++            open = true;
++        } else if let (true, Some((_, text))) = (open, paragraph.as_mut()) {
+             text.push('\n');
+             text.push_str(line);
+         }
+     }
+-    paragraphs.extend(current);
+ 
+     let mut wrong = Vec::new();
+-    for (start, text) in paragraphs {
++    if let Some((start, text)) = paragraph {
+         for item in text.split(',') {
+             let item = item.trim_matches([' ', '\t', '\n']);
+-            wrong.push(phrase(item).ok_or((Some(start), "a wrong word is not one or more words"))?);
++            wrong.push(phrase(item).ok_or(at(start, "a wrong word is not one or more words"))?);
+         }
+     }
+     Ok(Term { term, wrong })
+ }
+ 
+ /// A trie of words: the path of the folded words of each term and wrong word leads to its hit.
++/// The nodes sit in one list and refer to each other by their index, so that a deep trie is not a
++/// deep recursion, also when it is dropped.
+ #[derive(Default)]
+ pub struct Trie {
+-    next: HashMap<String, Trie>,
++    nodes: Vec<Node>,
++}
++
++/// A node of the trie: its children by word, and the hit of the phrase that ends here.
++#[derive(Default)]
++struct Node {
++    next: HashMap<String, usize>,
+     hit: Option<Hit>,
+ }
+ 
+ impl Trie {
+     /// Adds a phrase with its meaning.
+     pub fn insert(&mut self, key: &[String], hit: Hit) {
+-        let mut node = self;
++        if self.nodes.is_empty() {
++            self.nodes.push(Node::default());
++        }
++        let mut at = 0;
+         for word in key {
+-            node = node.next.entry(word.clone()).or_default();
++            at = match self.nodes[at].next.get(word) {
++                Some(&child) => child,
++                None => {
++                    self.nodes.push(Node::default());
++                    let child = self.nodes.len() - 1;
++                    self.nodes[at].next.insert(word.clone(), child);
++                    child
++                }
++            };
+         }
+-        node.hit = Some(hit);
++        self.nodes[at].hit = Some(hit);
+     }
+ 
+     /// The longest phrase that starts at the token `start`, with the index of its last token and
+     /// its hit. The words of a phrase are separated by spaces only.
+     pub fn longest(&self, toks: &[Tok], start: usize) -> Option<(usize, &Hit)> {
+-        let mut node = self;
++        if self.nodes.is_empty() {
++            return None;
++        }
++        let mut node = 0;
+         let mut best = None;
+         let mut at = start;
+-        while let Some(Tok::Word { text, .. }) = toks.get(at) {
+-            let Some(child) = node.next.get(&fold(text)) else {
++        while let Some(Tok::Word { key, .. }) = toks.get(at) {
++            let Some(&child) = self.nodes[node].next.get(key) else {
+                 break;
+             };
+             node = child;
+-            if let Some(hit) = &node.hit {
++            if let Some(hit) = &self.nodes[node].hit {
+                 best = Some((at, hit));
+             }
+             match (toks.get(at + 1), toks.get(at + 2)) {
+diff --git a/crates/chips-words/src/lib.rs b/crates/chips-words/src/lib.rs
+index 350d004..11ce1cb 100644
+--- a/crates/chips-words/src/lib.rs
++++ b/crates/chips-words/src/lib.rs
+@@ -7,11 +7,10 @@
+ mod dictionary;
+ mod text;
+ 
+-use chips_core::{MAX_LEN, entry_named, file_bytes, walk_tree};
+-use chips_find::Document;
++use chips_core::{MAX_LEN, Refusal, entry_named, file_bytes, refusal_message, text_of, walk_tree};
+ use chips_plugin::{Exit, Plugin, report};
+ use dictionary::{Hit, Term, Trie};
+-use std::collections::HashMap;
++use std::collections::{BTreeMap, HashMap};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -71,32 +70,34 @@ struct Found {
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips refuses a file or the dictionary, or has no list of
+-/// documents. Nothing is looked for then.
++/// documents. Each refused path has one line, in the order of its bytes. Nothing is looked for
++/// then.
+ fn check(folder: &Path) -> Result<Found, Vec<String>> {
+     let documents = chips_find::documents(folder)?;
+-    let mut refused: Vec<(String, String)> = Vec::new();
+-    let terms = read_terms(folder, &mut refused);
++    // One line for each path. The first line put in is the one kept, so a document gives its own
++    // reason before the dictionary can give another.
++    let mut refused: BTreeMap<String, String> = BTreeMap::new();
+     let mut texts = Vec::new();
+     for doc in &documents {
+-        match read_text(doc) {
++        match read_file(&doc.path, &doc.disk) {
+             Ok(text) => texts.push((doc.path.as_str(), text)),
+-            Err(line) => refused.push((doc.path.clone(), line)),
++            Err(line) => {
++                refused.insert(doc.path.clone(), line);
++            }
+         }
+     }
++    let terms = read_terms(folder, &mut refused);
+     if !refused.is_empty() {
+-        refused.sort_by(|a, b| a.0.cmp(&b.0));
+-        return Err(refused.into_iter().map(|(_, line)| line).collect());
++        return Err(refused.into_values().collect());
+     }
+ 
+     let mut trie = Trie::default();
+     for term in &terms {
+-        trie.insert(
+-            &term.term.key,
+-            Hit {
+-                wrong: None,
+-                term: term.term.display.clone(),
+-            },
+-        );
++        let hit = Hit {
++            wrong: None,
++            term: term.term.display.clone(),
++        };
++        trie.insert(&term.term.key, hit);
+         for wrong in &term.wrong {
+             let hit = Hit {
+                 wrong: Some(wrong.display.clone()),
+@@ -121,54 +122,67 @@ fn check(folder: &Path) -> Result<Found, Vec<String>> {
+     })
+ }
+ 
++/// The path of the dictionary, as it is written in a message.
++const DICTIONARY: &str = "docs/dictionary";
++
++/// Keeps the line of a refused path, unless the path has one already.
++fn refuse(refused: &mut BTreeMap<String, String>, path: &str, line: String) {
++    refused.entry(path.to_string()).or_insert(line);
++}
++
+ /// Reads each term of `docs/dictionary`. The files that are refused go to `refused`, and so does
+ /// the folder itself when it has no term. A word that is in two terms, or in one term two times,
+ /// refuses each of those files.
+-fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
+-    const DICTIONARY: &str = "docs/dictionary";
++fn read_terms(folder: &Path, refused: &mut BTreeMap<String, String>) -> Vec<Term> {
+     let dict = match entry_named(&folder.join("docs"), "dictionary") {
+         Ok(Some(path)) if path.is_dir() => path,
+         Ok(_) => {
+-            let reason = "there is no folder docs/dictionary";
+-            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
+-            return Vec::new();
++            let line = refusal_message(
++                DICTIONARY,
++                &Refusal::Document("there is no folder docs/dictionary"),
++            );
++            return refuse_dictionary(refused, line);
+         }
+         Err(e) => {
+-            let reason = format!("cannot read the folder: {e}");
+-            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
+-            return Vec::new();
++            let line = format!("{DICTIONARY}: cannot read the folder: {e}");
++            return refuse_dictionary(refused, line);
+         }
+     };
+     let tree = walk_tree(&dict, DICTIONARY);
+-    refused.extend(tree.wrong);
++    for (path, line) in tree.wrong {
++        refuse(refused, &path, line);
++    }
+     let mut any = false;
+     let mut found: Vec<(String, Term)> = Vec::new();
+     for file in tree.files {
+-        let name = file.name.as_str();
+         let top = file
+             .rel
+             .strip_prefix("docs/dictionary/")
+             .is_some_and(|n| !n.contains('/'));
+-        if !top || !name.ends_with(".md") {
+-            let line = format!(
+-                "{}: is not a term, and a term is a .md file in docs/dictionary",
+-                file.rel
++        if !top || !file.name.ends_with(".md") {
++            let reason = "is not a term, and a term is a .md file in docs/dictionary";
++            refuse(
++                refused,
++                &file.rel,
++                refusal_message(&file.rel, &Refusal::Document(reason)),
+             );
+-            refused.push((file.rel, line));
+             continue;
+         }
+-        if name == "README.md" {
++        if file.name == "README.md" {
+             continue;
+         }
+         any = true;
+         match read_term(&file.rel, &file.disk) {
+             Ok(term) => found.push((file.rel, term)),
+-            Err(line) => refused.push((file.rel, line)),
++            Err(line) => refuse(refused, &file.rel, line),
+         }
+     }
+     if !any {
+-        let reason = "there is no term in this folder";
+-        refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
++        let line = refusal_message(
++            DICTIONARY,
++            &Refusal::Document("there is no term in this folder"),
++        );
++        refuse(refused, DICTIONARY, line);
+     }
+     // A word with two meanings refuses each term that has it.
+     let mut count: HashMap<String, usize> = HashMap::new();
+@@ -183,8 +197,12 @@ fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
+             .chain(&term.wrong)
+             .any(|phrase| count[&phrase.key.join(" ")] > 1);
+         if twice {
+-            let line = format!("{rel}: a word of this term is in the dictionary two times");
+-            refused.push((rel, line));
++            let reason = "a word of this term is in the dictionary two times";
++            refuse(
++                refused,
++                &rel,
++                refusal_message(&rel, &Refusal::Document(reason)),
++            );
+         } else {
+             terms.push(term);
+         }
+@@ -192,26 +210,23 @@ fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
+     terms
+ }
+ 
+-/// Reads one term. The line that is refused, or the file, is the message.
+-fn read_term(rel: &str, disk: &Path) -> Result<Term, String> {
+-    let text = read_file(rel, disk)?;
+-    dictionary::read_term(&text).map_err(|(line, reason)| match line {
+-        Some(n) => format!("{rel}:{n}: {reason}"),
+-        None => format!("{rel}: {reason}"),
+-    })
++/// Refuses the dictionary with `line`, and returns no term.
++fn refuse_dictionary(refused: &mut BTreeMap<String, String>, line: String) -> Vec<Term> {
++    refuse(refused, DICTIONARY, line);
++    Vec::new()
+ }
+ 
+-/// Reads one document. A file that is refused gives its message.
+-fn read_text(doc: &Document) -> Result<String, String> {
+-    read_file(&doc.path, &doc.disk)
++/// Reads one term. The refusal of its file, or of its line, is the message.
++fn read_term(rel: &str, disk: &Path) -> Result<Term, String> {
++    let text = read_file(rel, disk)?;
++    dictionary::read_term(&text).map_err(|refusal| refusal_message(rel, &refusal))
+ }
+ 
+-/// Reads a file of at most 1 MiB, in UTF-8.
++/// Reads a file of at most 1 MiB, in UTF-8. The message of a refused file is its line.
+ fn read_file(rel: &str, disk: &Path) -> Result<String, String> {
+     let bytes =
+         file_bytes(disk, MAX_LEN).map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
+-    if bytes.len() > MAX_LEN {
+-        return Err(format!("{rel}: the file is larger than 1 MiB"));
+-    }
+-    String::from_utf8(bytes).map_err(|_| format!("{rel}: the file is not UTF-8"))
++    text_of(&bytes)
++        .map(str::to_string)
++        .map_err(|refusal| refusal_message(rel, &refusal))
+ }
+diff --git a/crates/chips-words/src/text.rs b/crates/chips-words/src/text.rs
+index 2efc28f..46560ee 100644
+--- a/crates/chips-words/src/text.rs
++++ b/crates/chips-words/src/text.rs
+@@ -9,8 +9,12 @@ pub type Item = Option<(char, usize)>;
+ /// One token of a paragraph.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum Tok {
+-    /// A word, as it is written, and the number of its line.
+-    Word { text: String, line: usize },
++    /// A word, as it is written, its folded form for the comparison, and the number of its line.
++    Word {
++        text: String,
++        key: String,
++        line: usize,
++    },
+     /// A space, a tab or a line end. It separates two words.
+     Space,
+     /// Any other character, or a part that is left out.
+@@ -65,7 +69,8 @@ pub fn tokens(items: &[Item]) -> Vec<Tok> {
+                     }
+                     i += 1;
+                 }
+-                out.push(Tok::Word { text, line });
++                let key = fold(&text);
++                out.push(Tok::Word { text, key, line });
+             }
+             Some((' ' | '\t' | '\n', _)) => {
+                 if out.last() != Some(&Tok::Space) {
+-- 
+2.45.1.windows.1
+
