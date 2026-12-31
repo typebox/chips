@@ -50,13 +50,13 @@ makes the list itself, and it must not lose a line in silence.
   is not a folder in it. It also ends with 3 when there is no requirement. When no file is wrong,
   the message then starts with `<folder>` as typed, a colon and a space. An empty name is not a
   folder.
-- chips refuses a link below `docs`. It also refuses a name with a control character, or with bytes
-  that are not UTF-8. [Find Follows No
+- chips refuses a link below `docs`. It also refuses a name with a control character, with bytes
+  that are not UTF-8, or with a dot or a space at the end. [Find Follows No
   Link](../../docs/epics/find-requirements/requirements/RQ-find-follows-no-link.md) and [Find
   Refuses Unclear
   Names](../../docs/epics/find-requirements/requirements/RQ-find-refuses-unclear-names.md) say how.
-- With no name, or with more than one, chips ends with 2 and standard error shows `chips find
-  <folder>`. `chips find --help` shows the same on standard output and ends with 0.
+- With no name, or with more than one, chips ends with 2 and standard error shows
+  `chips find <folder>`. `chips find --help` shows the same on standard output and ends with 0.
 
 **An easy way to lose a line?**
 
