@@ -25,23 +25,3 @@ pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
         .read_to_end(&mut text)?;
     Ok(text)
 }
-
-/// Whether `meta` is a link: a symbolic link, or on Windows a junction. A junction is a folder that
-/// points to another folder, and Rust does not call it a symbolic link.
-pub fn is_link(meta: &fs::Metadata) -> bool {
-    meta.file_type().is_symlink() || junction(meta)
-}
-
-/// Whether a folder is a junction. Windows marks each junction with the attribute of a reparse point.
-#[cfg(windows)]
-fn junction(meta: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const REPARSE_POINT: u32 = 0x400;
-    meta.is_dir() && meta.file_attributes() & REPARSE_POINT != 0
-}
-
-/// Whether a folder is a junction. Only Windows has junctions.
-#[cfg(not(windows))]
-fn junction(_: &fs::Metadata) -> bool {
-    false
-}

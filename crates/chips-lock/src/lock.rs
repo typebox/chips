@@ -1,7 +1,7 @@
 //! Reads the lock of a folder before `chips save` writes, and writes one receipt into it.
 
 use chips_core::{
-    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, is_link, read_receipt, refusal_message,
+    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
 };
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -50,7 +50,7 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock 
     }
     let path = folder.join("chips.lock");
     match fs::symlink_metadata(&path) {
-        Ok(meta) if is_link(&meta) => {
+        Ok(meta) if meta.is_symlink() => {
             let line = "chips.lock: is a link, and chips does not follow a link";
             lock.problems.push(("chips.lock".into(), line.into()));
             return lock;
@@ -139,7 +139,7 @@ fn check_entry(
         Ok(meta) => meta,
         Err(e) => return refuse(lock, rel, &format!("cannot read: {e}")),
     };
-    if is_link(&meta) {
+    if meta.is_symlink() {
         return refuse(lock, rel, "is a link, and chips does not follow a link");
     }
     if !meta.is_file() {
