@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-find-knows-a-document-by-its-place
+requirement-sha256: 8742f6ed9b0857376f797662bfdc07d8c510eeeb28260cf7c440060cc8656457
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

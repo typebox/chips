@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-document-has-its-id-as-its-name
+requirement-sha256: d70b4a574f5d7605c8604e1ec5d2af662af27c8755cf54a89fc1a4133566c9d1
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

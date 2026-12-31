@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-find-names-each-wrong-file
+requirement-sha256: eb8361ef2458f96d0c7ee8273fe8f7523c37b705e16f512fa694980c0c9f96da
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

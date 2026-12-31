@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-find-gives-the-same-list-on-each-computer
+requirement-sha256: 5dacf062197041dea932bd4ed539285d78e68c6a3ddd8dcb07f63fd83391f12b
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

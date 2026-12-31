@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lens-needs-its-document
+requirement-sha256: 67016adfbb6ac776e2e1af99f318661689d728b10a8c7ab1120c761f6ebcb6f5
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

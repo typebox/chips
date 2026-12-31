@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-find-takes-one-folder
+requirement-sha256: 62336c1cb730605e3c486441cc41c13f17f501040e86c830ca2f05cca4a3cfc2
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

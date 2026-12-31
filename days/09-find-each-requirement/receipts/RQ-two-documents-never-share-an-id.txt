@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-two-documents-never-share-an-id
+requirement-sha256: e3051a4cc86e9fef5a35c5f7b44c8721d1ef8e84c20b18a7d126746215d33d5e
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

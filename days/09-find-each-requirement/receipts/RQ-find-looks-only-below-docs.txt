@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-find-looks-only-below-docs
+requirement-sha256: 782cec5f3b5e2939d0ae0f9aca1097ed10e407cc6147006e8f28641dec9251ea
+build-sha256: 3eea5224224d675cefaf9d25d12bafe6a82229e3bc55926d9531d26f2ebe08f9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
