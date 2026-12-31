@@ -1,9 +1,10 @@
 //! The command `chips receipt <requirement> <build> <evidence>`: when the requirement, the build and
 //! the evidence agree, prints a receipt. The receipt is the evidence with one line before it.
 
-use crate::hash::open_regular;
-use crate::read::{file_bytes, refusal_message};
-use chips_core::{MAX_LEN, Refusal, evidence_value, is_id, read_requirement, sha256_hex};
+use chips_core::{
+    MAX_LEN, Refusal, evidence_value, file_bytes, is_id, open_regular, read_requirement,
+    refusal_message, sha256_hex,
+};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -51,7 +52,11 @@ impl Plugin for Receipt {
         let req = match read_requirement(&requirement_text) {
             Ok(req) => req,
             Err(refusal) => {
-                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
+                writeln!(
+                    err,
+                    "{}",
+                    refusal_message(requirement_path.display(), &refusal)
+                )?;
                 return Ok(Exit::Error);
             }
         };
@@ -68,7 +73,11 @@ impl Plugin for Receipt {
         {
             Ok(item) => item,
             Err(refusal) => {
-                writeln!(err, "{}", refusal_message(evidence_path, &refusal))?;
+                writeln!(
+                    err,
+                    "{}",
+                    refusal_message(evidence_path.display(), &refusal)
+                )?;
                 return Ok(Exit::Error);
             }
         };

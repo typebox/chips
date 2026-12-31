@@ -1,10 +1,9 @@
 //! The command `chips read <file>`: prints the id and the title of a requirement.
 
-use crate::hash::open_regular;
-use chips_core::{MAX_LEN, Refusal, read_requirement};
+use chips_core::{MAX_LEN, file_bytes, read_requirement, refusal_message};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
 
 /// The plugin of `chips read`.
@@ -47,27 +46,9 @@ impl Plugin for ReadRequirement {
                 Ok(Exit::Pass)
             }
             Err(refusal) => {
-                writeln!(err, "{}", refusal_message(path, &refusal))?;
+                writeln!(err, "{}", refusal_message(path.display(), &refusal))?;
                 Ok(Exit::Error)
             }
         }
-    }
-}
-
-/// The bytes of the regular file at `path`. One byte more than `max` is read, so that a larger file
-/// is seen as larger.
-pub(crate) fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
-    let mut text = Vec::new();
-    open_regular(path)?
-        .take(max as u64 + 1)
-        .read_to_end(&mut text)?;
-    Ok(text)
-}
-
-/// The message on standard error for a requirement at `path` that chips refuses.
-pub(crate) fn refusal_message(path: &Path, refusal: &Refusal) -> String {
-    match refusal {
-        Refusal::Line { line, reason } => format!("{}:{line}: {reason}", path.display()),
-        Refusal::Document(reason) => format!("{}: {reason}", path.display()),
     }
 }

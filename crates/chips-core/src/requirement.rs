@@ -1,6 +1,8 @@
 //! Reads the header of a requirement: its id and its title. The header is a small part of YAML, as
 //! `DD-header-is-a-small-part-of-yaml` says, so chips reads each of its lines by hand.
 
+use std::fmt::Display;
+
 /// The largest requirement that chips reads, in bytes. A larger file is refused.
 pub const MAX_LEN: usize = 1 << 20;
 
@@ -138,6 +140,15 @@ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
 
 fn line_refusal(line: usize, reason: &'static str) -> Refusal {
     Refusal::Line { line, reason }
+}
+
+/// The message on standard error for a document at `path` that chips refuses: `<path>:<line>:
+/// <reason>` when a line is to blame, and `<path>: <reason>` when none is.
+pub fn refusal_message(path: impl Display, refusal: &Refusal) -> String {
+    match refusal {
+        Refusal::Line { line, reason } => format!("{path}:{line}: {reason}"),
+        Refusal::Document(reason) => format!("{path}: {reason}"),
+    }
 }
 
 /// The bytes of `line` after `prefix`, when `line` starts with `prefix`.

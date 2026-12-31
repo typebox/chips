@@ -1,8 +1,7 @@
 //! The command `chips verify <file> <signature> <signers> <purpose>`: prints the name of a listed
 //! signer who signed the file for the purpose, and ends with 1 when nobody did.
 
-use crate::hash::open_regular;
-use chips_core::{Check, Reason, check_signature, parse_signature, parse_signers};
+use chips_core::{Check, Reason, check_signature, open_regular, parse_signature, parse_signers};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;

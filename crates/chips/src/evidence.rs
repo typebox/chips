@@ -1,9 +1,9 @@
 //! The command `chips evidence <requirement> <build> <verdict> <tool> <tool-version>`: prints an
 //! item of evidence, six plain lines that say which requirement and which build a verdict is for.
 
-use crate::hash::open_regular;
-use crate::read::{file_bytes, refusal_message};
-use chips_core::{MAX_LEN, evidence_line, read_requirement, sha256_hex};
+use chips_core::{
+    MAX_LEN, evidence_line, file_bytes, open_regular, read_requirement, refusal_message, sha256_hex,
+};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
@@ -59,7 +59,11 @@ impl Plugin for Evidence {
         let req = match read_requirement(&requirement_text) {
             Ok(req) => req,
             Err(refusal) => {
-                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
+                writeln!(
+                    err,
+                    "{}",
+                    refusal_message(requirement_path.display(), &refusal)
+                )?;
                 return Ok(Exit::Error);
             }
         };

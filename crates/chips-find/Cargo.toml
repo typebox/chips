@@ -1,0 +1,14 @@
+[package]
+name = "chips-find"
+description = "The command chips find: lists each requirement below a folder, or names each wrong file"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-plugin = { path = "../chips-plugin" }

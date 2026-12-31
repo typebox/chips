@@ -2,11 +2,11 @@
 //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
 //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
 
-use crate::read::{file_bytes, refusal_message};
 use crate::receipt::{Item, RECEIPT_LINE, check_document, read_item};
 use crate::verify::{read_limited, why};
 use chips_core::{
-    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, parse_signature, parse_signers,
+    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, file_bytes, parse_signature,
+    parse_signers, refusal_message,
 };
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
@@ -115,7 +115,7 @@ impl<'a> SignedFiles<'a> {
         let signature = parse_signature(&self.signature.1);
         let signers = parse_signers(&self.signers.1);
         if let Err(refusal) = &item {
-            writeln!(err, "{}", refusal_message(receipt_path, refusal))?;
+            writeln!(err, "{}", refusal_message(receipt_path.display(), refusal))?;
         }
         if signature.is_none() {
             let reason = "not an SSH signature of the form chips reads";

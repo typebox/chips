@@ -2,11 +2,12 @@
 //! receipt is current. It is current when its requirement, its build and its signature agree with
 //! the files of today. Yes prints the receipt, and no ends with 1.
 
-use crate::hash::open_regular;
-use crate::read::{file_bytes, refusal_message};
 use crate::verify::why;
 use crate::verify_receipt::{SignedFiles, no_answer};
-use chips_core::{Check, MAX_LEN, Points, agreement, read_requirement, sha256_hex};
+use chips_core::{
+    Check, MAX_LEN, Points, agreement, file_bytes, open_regular, read_requirement, refusal_message,
+    sha256_hex,
+};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -57,7 +58,11 @@ impl Plugin for CheckCommand {
         // no is not given.
         let req = read_requirement(&requirement_text);
         if let Err(refusal) = &req {
-            writeln!(err, "{}", refusal_message(requirement_path, refusal))?;
+            writeln!(
+                err,
+                "{}",
+                refusal_message(requirement_path.display(), refusal)
+            )?;
         }
         let (Some(signed), Ok(req)) = (files.parse(err)?, req) else {
             return Ok(Exit::Error);
