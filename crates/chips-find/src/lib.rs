@@ -5,7 +5,7 @@ mod walk;
 
 pub use walk::find;
 
-use chips_plugin::{Exit, Plugin};
+use chips_plugin::{Exit, Plugin, report};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -40,12 +40,7 @@ impl Plugin for Find {
                 }
                 Ok(Exit::Pass)
             }
-            Err(lines) => {
-                for line in lines {
-                    writeln!(err, "{line}")?;
-                }
-                Ok(Exit::Error)
-            }
+            Err(lines) => report(err, &lines),
         }
     }
 }

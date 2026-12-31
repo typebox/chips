@@ -8,7 +8,7 @@ use chips_core::{
     RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
     sha256_hex,
 };
-use chips_plugin::{Exit, Plugin};
+use chips_plugin::{Exit, Plugin, report};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -90,14 +90,6 @@ impl Plugin for Save {
         writeln!(out, "{path}")?;
         Ok(Exit::Pass)
     }
-}
-
-/// Writes each line on standard error, and ends with [`Exit::Error`], because there is no answer.
-fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
-    for line in lines {
-        writeln!(err, "{line}")?;
-    }
-    Ok(Exit::Error)
 }
 
 /// A receipt that `chips save` can put in the lock: its bytes, and the id and the fingerprint of its

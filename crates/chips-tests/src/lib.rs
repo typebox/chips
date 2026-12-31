@@ -4,8 +4,8 @@
 
 mod gherkin;
 
-use chips_core::{MAX_LEN, Refusal, TreeFile, entry_named, file_bytes, refusal_message, walk_tree};
-use chips_plugin::{Exit, Plugin};
+use chips_core::{MAX_LEN, TreeFile, entry_named, file_bytes, refusal_message, text_of, walk_tree};
+use chips_plugin::{Exit, Plugin, report};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -64,14 +64,6 @@ impl Plugin for Tests {
     }
 }
 
-/// Writes each line of `lines` to standard error, and ends with [`Exit::Error`].
-fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
-    for line in lines {
-        writeln!(err, "{line}")?;
-    }
-    Ok(Exit::Error)
-}
-
 /// The scenarios whose tags name a requirement: the id, the path and the line of each one, in the
 /// order of the bytes of the ids, then of the paths, then of the lines. When a file is wrong, or
 /// when `features` is not a folder, it gives the lines for standard error instead.
@@ -107,17 +99,10 @@ fn tagged(
 
 /// Reads one file of Gherkin. It returns the line of each scenario with each id that its tags
 /// name. A file that chips refuses gives its line for standard error.
-fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, String> {
+fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, String> {
     let shown = &file.rel;
-    let text = file_bytes(&file.disk, MAX_LEN)
+    let bytes = file_bytes(&file.disk, MAX_LEN)
         .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
-    if text.len() > MAX_LEN {
-        let refusal = Refusal::Document("the file is larger than 1 MiB");
-        return Err(refusal_message(shown, &refusal));
-    }
-    let Ok(text) = std::str::from_utf8(&text) else {
-        let refusal = Refusal::Document("the file is not UTF-8");
-        return Err(refusal_message(shown, &refusal));
-    };
+    let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
     gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))
 }

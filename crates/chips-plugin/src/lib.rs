@@ -93,6 +93,19 @@ pub fn run(
     Ok(Exit::Usage)
 }
 
+/// Writes each line of `lines` to standard error, and returns [`Exit::Error`]. A command uses it
+/// when it has no answer, and the lines say why.
+///
+/// # Errors
+///
+/// A failed write to `err`.
+pub fn report(err: &mut dyn Write, lines: &[String]) -> io::Result<Exit> {
+    for line in lines {
+        writeln!(err, "{line}")?;
+    }
+    Ok(Exit::Error)
+}
+
 fn help(plugins: &[&dyn Plugin], out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "Usage: chips <command> [arguments]\n")?;
     if plugins.is_empty() {

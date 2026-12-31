@@ -33,7 +33,7 @@ pub use file::{file_bytes, open_regular};
 pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
 pub use requirement::{
     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
-    refusal_message,
+    refusal_message, text_of,
 };
 pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};

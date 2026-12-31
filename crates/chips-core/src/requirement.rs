@@ -83,12 +83,7 @@ pub fn header_line(line: &[u8]) -> Option<HeaderLine<'_>> {
 /// A [`Refusal`] with the number of the first wrong line, or with no line when something is
 /// missing. A file that is larger than [`MAX_LEN`], or that is not UTF-8, has no line.
 pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
-    if text.len() > MAX_LEN {
-        return Err(Refusal::Document("the file is larger than 1 MiB"));
-    }
-    if std::str::from_utf8(text).is_err() {
-        return Err(Refusal::Document("the file is not UTF-8"));
-    }
+    text_of(text)?;
     let Some((first, mut rest)) = next_line(text) else {
         return Err(line_refusal(1, "the first line is not ---"));
     };
@@ -136,6 +131,18 @@ pub fn read_requirement(text: &[u8]) -> Result<Requirement<'_>, Refusal> {
         return Err(Refusal::Document("the text after the header is empty"));
     }
     Ok(Requirement { id, title })
+}
+
+/// The text of a document with these bytes. It must be at most [`MAX_LEN`] bytes, and UTF-8.
+///
+/// # Errors
+///
+/// A [`Refusal`] without a line, for a file that is larger or not UTF-8.
+pub fn text_of(bytes: &[u8]) -> Result<&str, Refusal> {
+    if bytes.len() > MAX_LEN {
+        return Err(Refusal::Document("the file is larger than 1 MiB"));
+    }
+    std::str::from_utf8(bytes).map_err(|_| Refusal::Document("the file is not UTF-8"))
 }
 
 fn line_refusal(line: usize, reason: &'static str) -> Refusal {

@@ -2,10 +2,10 @@
 //! list has the requirements, and only when no file is wrong.
 
 use chips_core::{
-    MAX_LEN, Tree, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
+    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
 };
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a document is. The nearest folder above it with one of these names decides.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,14 +15,9 @@ enum Kind {
     Lens,
 }
 
-/// A file with a name that ends with `.md`, below `docs`.
+/// A file with a name that ends with `.md`, below `docs`, with its kind.
 struct Doc {
-    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
-    rel: String,
-    /// The path on disk.
-    disk: PathBuf,
-    /// The name of the file, such as `RQ-one-door.md`.
-    name: String,
+    file: TreeFile,
     kind: Kind,
 }
 
@@ -49,12 +44,7 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
             continue;
         }
         match kind_of(&file.rel) {
-            Some(kind) => list.push(Doc {
-                rel: file.rel,
-                disk: file.disk,
-                name: file.name,
-                kind,
-            }),
+            Some(kind) => list.push(Doc { file, kind }),
             None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
                 let line = format!(
                     "{}: no folder requirements, decisions or lenses above it",
@@ -70,24 +60,23 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
     let names: HashSet<&str> = list
         .iter()
         .filter(|d| d.kind != Kind::Lens)
-        .map(|d| d.name.as_str())
+        .map(|d| d.file.name.as_str())
         .collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
     for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
-        *ids.entry(stem(&doc.name)).or_default() += 1;
+        *ids.entry(stem(&doc.file.name)).or_default() += 1;
     }
     let mut rows = Vec::new();
     for doc in &list {
-        let shared = doc.kind != Kind::Lens && ids.get(stem(&doc.name)).is_some_and(|n| *n > 1);
+        let shared =
+            doc.kind != Kind::Lens && ids.get(stem(&doc.file.name)).is_some_and(|n| *n > 1);
+        let rel = &doc.file.rel;
         match check(doc, &names) {
-            Err(line) => wrong.push((doc.rel.clone(), line)),
+            Err(line) => wrong.push((rel.clone(), line)),
             Ok(_) if shared => {
-                wrong.push((
-                    doc.rel.clone(),
-                    format!("{}: another document has this id", doc.rel),
-                ));
+                wrong.push((rel.clone(), format!("{rel}: another document has this id")));
             }
-            Ok(Some(id)) => rows.push((id, doc.rel.clone())),
+            Ok(Some(id)) => rows.push((id, rel.clone())),
             Ok(None) => {}
         }
     }
@@ -121,21 +110,22 @@ fn folder_kind(name: &str) -> Option<Kind> {
 /// Checks one document. It returns its id when it is a requirement, and the line for standard
 /// error when chips refuses it.
 fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
-    let rel = &doc.rel;
+    let rel = &doc.file.rel;
+    let name = &doc.file.name;
     match doc.kind {
-        Kind::Lens if names.contains(doc.name.as_str()) => Ok(None),
+        Kind::Lens if names.contains(name.as_str()) => Ok(None),
         Kind::Lens => Err(format!(
             "{rel}: no requirement or decision has this file name"
         )),
-        Kind::Decision if doc.name.starts_with("DD-") => Ok(None),
+        Kind::Decision if name.starts_with("DD-") => Ok(None),
         Kind::Decision => Err(format!("{rel}: the name of a decision starts with DD-")),
         Kind::Requirement => {
-            let text = file_bytes(&doc.disk, MAX_LEN)
+            let text = file_bytes(&doc.file.disk, MAX_LEN)
                 .map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
             let req = read_requirement(&text).map_err(|refusal| refusal_message(rel, &refusal))?;
             // The id is ASCII, because the reader checks it.
             let id = String::from_utf8_lossy(req.id).into_owned();
-            if doc.name != format!("{id}.md") {
+            if *name != format!("{id}.md") {
                 return Err(format!("{rel}: the name is not its id and .md"));
             }
             Ok(Some(id))

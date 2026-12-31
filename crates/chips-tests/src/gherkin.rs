@@ -3,7 +3,7 @@
 //! clear, chips refuses the file and names the first wrong line.
 
 use chips_core::Refusal;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Where the reader is in the file.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,10 +56,10 @@ struct Reader<'a> {
     /// The ids of the requirements of the list.
     ids: &'a HashSet<&'a str>,
     ctx: Ctx,
-    /// The ids on the tags of the feature.
-    feature_ids: Vec<String>,
-    /// The ids on the tags of the rule that is open.
-    rule_ids: Vec<String>,
+    /// The ids on the tags of the feature. Each id is kept once, however often a tag repeats it.
+    feature_ids: BTreeSet<String>,
+    /// The ids on the tags of the rule that is open. Each id is kept once.
+    rule_ids: BTreeSet<String>,
     /// Whether a scenario has come since the feature or the rule.
     scenario_seen: bool,
     group: Option<Group>,
@@ -69,8 +69,8 @@ struct Reader<'a> {
     doc: Option<(usize, &'static str)>,
     /// Each wrong line, with its reason.
     errors: Vec<(usize, &'static str)>,
-    /// The line of each scenario with the id of a tag that names it.
-    found: Vec<(usize, String)>,
+    /// The line of each scenario with the id of a tag that names it. Each pair is kept once.
+    found: BTreeSet<(usize, String)>,
 }
 
 /// The scenarios of one file of Gherkin: the line of each scenario, with each id that its tags
@@ -79,7 +79,7 @@ struct Reader<'a> {
 /// # Errors
 ///
 /// The first wrong line of the file, when chips refuses it.
-pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<Vec<(usize, String)>, Refusal> {
+pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, Refusal> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = Reader::new(ids);
     let parts: Vec<&str> = text.split('\n').collect();
@@ -104,14 +104,14 @@ impl<'a> Reader<'a> {
         Reader {
             ids,
             ctx: Ctx::Before,
-            feature_ids: Vec::new(),
-            rule_ids: Vec::new(),
+            feature_ids: BTreeSet::new(),
+            rule_ids: BTreeSet::new(),
             scenario_seen: false,
             group: None,
             last_step: false,
             doc: None,
             errors: Vec::new(),
-            found: Vec::new(),
+            found: BTreeSet::new(),
         }
     }
 
@@ -164,7 +164,7 @@ impl<'a> Reader<'a> {
             if is_rq(name) && !self.ids.contains(name) {
                 self.error(
                     n,
-                    "a tag that starts with @RQ- names no requirement of the list",
+                    "a tag that starts with @RQ- is not the id of a requirement in the list",
                 );
             }
             tags.push((n, name.to_string()));
@@ -189,24 +189,24 @@ impl<'a> Reader<'a> {
 
     /// Ends the group of tags, if there is one, at a line with `target`. It refuses the group when
     /// the line does not take its tags. It returns the valid ids of the group.
-    fn close_group(&mut self, target: Target) -> Vec<String> {
+    fn close_group(&mut self, target: Target) -> BTreeSet<String> {
         let Some(group) = self.group.take() else {
-            return Vec::new();
+            return BTreeSet::new();
         };
-        let mut ids = Vec::new();
+        let mut ids = BTreeSet::new();
         let mut first_rq = None;
         for (line, name) in &group.tags {
             if is_rq(name) {
                 first_rq.get_or_insert(*line);
                 if self.ids.contains(name.as_str()) {
-                    ids.push(name.clone());
+                    ids.insert(name.clone());
                 }
             }
         }
         match target {
             Target::Other => self.error(
                 group.start,
-                "tags are not followed by a feature, a rule, a scenario or examples",
+                "the tags are not before a feature, a rule, a scenario or examples in its place",
             ),
             Target::Examples => {
                 if let Some(line) = first_rq {
@@ -220,7 +220,7 @@ impl<'a> Reader<'a> {
 
     /// Reads a line that is not empty, not a comment and not a tag. `own` are the valid ids of the
     /// tags before it.
-    fn significant(&mut self, n: usize, t: &str, own: Vec<String>) {
+    fn significant(&mut self, n: usize, t: &str, own: BTreeSet<String>) {
         if self.last_step && (t.starts_with("\"\"\"") || t.starts_with("```")) {
             let mark = if t.starts_with("\"\"\"") {
                 "\"\"\""
@@ -248,7 +248,7 @@ impl<'a> Reader<'a> {
             }
             (Kind::Scenario, c) if c != Ctx::Before => {
                 for id in self.feature_ids.iter().chain(&self.rule_ids).chain(&own) {
-                    self.found.push((n, id.clone()));
+                    self.found.insert((n, id.clone()));
                 }
                 self.scenario_seen = true;
                 self.ctx = Ctx::Scenario;
@@ -263,7 +263,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Ends the file. It gives the first wrong line, or the scenarios when no line is wrong.
-    fn finish(mut self) -> Result<Vec<(usize, String)>, Refusal> {
+    fn finish(mut self) -> Result<BTreeSet<(usize, String)>, Refusal> {
         self.close_group(Target::Other);
         if let Some((line, _)) = self.doc {
             self.error(line, "the doc string does not end");

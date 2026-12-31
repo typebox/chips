@@ -33,7 +33,12 @@ pub struct Tree {
 /// names are not used. The folder `dir` itself can be a link.
 pub fn walk_tree(dir: &Path, rel: &str) -> Tree {
     let mut tree = Tree::default();
-    visit(dir, rel, &mut tree);
+    // The folders that still wait, each with its path and its path in the list. A list instead of
+    // a call for each folder, so that a deep folder does not overflow the stack.
+    let mut waiting = vec![(dir.to_path_buf(), rel.to_string())];
+    while let Some((dir, rel)) = waiting.pop() {
+        visit(&dir, &rel, &mut tree, &mut waiting);
+    }
     tree
 }
 
@@ -56,8 +61,9 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
     fs::read_dir(dir).and_then(|entries| entries.collect())
 }
 
-/// Looks at each entry of `dir`, which has the path `rel` in the list.
-fn visit(dir: &Path, rel: &str, tree: &mut Tree) {
+/// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
+/// in `waiting`, to be looked at later.
+fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, String)>) {
     let entries = match read_entries(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -106,7 +112,7 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree) {
                 format!("{child}: is a link, and chips does not follow a link"),
             ));
         } else if meta.is_dir() {
-            visit(&entry.path(), &child, tree);
+            waiting.push((entry.path(), child));
         } else {
             tree.files.push(TreeFile {
                 rel: child,
