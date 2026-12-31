@@ -34,8 +34,9 @@ On Windows, use Git Bash for this:
 sha256sum file.txt
 ```
 
-Two things have no case. A file of 1 GiB would make this repository large, and devices and pipes are
-different on each system. So make them, and check your program yourself.
+Some cases need a pipe, a device or a full disk, so they run only on Linux. The pipeline runs them
+too. A file of 1 GiB has no case, because it would make this repository large. So make one, and
+check your program yourself.
 
 The standard (FIPS 180) gives the answer for the text `abc`. It starts with `ba7816bf`.
 
@@ -55,6 +56,8 @@ We also keep our sentences short and simple. The decision below says which stand
 
 **Requirements of this day**
 
+- [Lost Output Is No
+  Answer](../../docs/epics/command-line/requirements/RQ-lost-output-is-no-answer.md)
 - [A Fingerprint Is the SHA-256 of the Exact
   Bytes](../../docs/epics/file-fingerprint/requirements/RQ-hash-is-exact-bytes.md)
 - [Hash Takes One File](../../docs/epics/file-fingerprint/requirements/RQ-hash-takes-one-file.md)
