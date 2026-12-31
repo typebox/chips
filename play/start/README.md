@@ -124,3 +124,8 @@ Commit your own work first. Then, in `chips-play`:
 ```sh
 git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main
 ```
+
+## Licence
+
+[Apache-2.0](https://github.com/typebox/chips/blob/main/LICENSE), as for chips itself. You can use,
+change and sell the code. Keep the licence with it, and say what you changed.

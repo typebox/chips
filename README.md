@@ -58,5 +58,5 @@ cargo test
 
 ## Licence
 
-Not chosen yet. Until this repository has a licence file, nobody has permission to use, copy or
-change the code.
+[Apache-2.0](LICENSE), for the code, the cases and the documents. You can use, change and sell them.
+Keep the licence with them, and say what you changed.

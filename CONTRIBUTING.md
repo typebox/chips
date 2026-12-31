@@ -62,6 +62,11 @@ each person who asks for it.
 - Use the present tense and short, common words. Do not use idioms.
 - Use a list when a sentence has more than three parts.
 
+## Licence
+
+chips has the licence [Apache-2.0](https://github.com/typebox/chips/blob/main/LICENSE). When you
+give a change to chips, you give it under the same licence.
+
 ## Before you open a change
 
 ```sh

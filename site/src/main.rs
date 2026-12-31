@@ -409,7 +409,7 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <main id="main">
 {main}
 </main>
-<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody, until you give the name of your fork. Then your browser asks GitHub about it.</p></footer>
+<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody, until you give the name of your fork. Then your browser asks GitHub about it.</p><p>The code and the texts have the licence <a href="https://github.com/typebox/chips/blob/main/LICENSE">Apache-2.0</a>.</p></footer>
 <script src="{up}known.js"></script>
 <script src="{up}fork.js"></script>
 <script src="{up}site.js"></script>
