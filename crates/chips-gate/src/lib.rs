@@ -146,8 +146,8 @@ fn gate(
 }
 
 /// Reads each signature that the lock names, and parses it. A signature that chips does not read
-/// becomes a problem of the lock, and the problems stay in the order of the paths. The result holds
-/// each good signature by the id of its receipt.
+/// becomes a problem of the lock, and the problems stay in the order of the path and then of the
+/// line. The result holds each good signature by the id of its receipt.
 fn read_signatures(lock: &mut Lock) -> BTreeMap<String, Signature> {
     let mut signatures = BTreeMap::new();
     for (id, path) in &lock.signatures {
@@ -161,7 +161,7 @@ fn read_signatures(lock: &mut Lock) -> BTreeMap<String, Signature> {
                 .push((rel.clone(), format!("{rel}: {reason}"))),
         }
     }
-    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
+    lock.problems.sort();
     signatures
 }
 

@@ -152,7 +152,7 @@ fn tagged(folder: &Path, ids: &HashSet<&str>) -> Result<(Places, Files), Vec<Str
         }
     }
     if !wrong.is_empty() {
-        wrong.sort_by(|a, b| a.0.cmp(&b.0));
+        wrong.sort();
         return Err(wrong.into_iter().map(|(_, line)| line).collect());
     }
     Ok((places, files))

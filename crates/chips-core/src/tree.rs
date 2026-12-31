@@ -29,8 +29,8 @@ pub struct Tree {
 /// Walks the folder `dir`, whose path in the list is `rel`, and each folder below it.
 ///
 /// A name that starts with a dot is skipped, and so is what is below it. A link is refused. A
-/// folder that has a name that is not UTF-8 or has a control character gets one line, and those
-/// names are not used. The folder `dir` itself can be a link.
+/// folder that has a name that is not UTF-8, has a control character, or ends with a dot or a space
+/// gets one line, and those names are not used. The folder `dir` itself can be a link.
 pub fn walk_tree(dir: &Path, rel: &str) -> Tree {
     let mut tree = Tree::default();
     // The folders that still wait, each with its path and its path in the list. A list instead of
@@ -61,6 +61,18 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
     fs::read_dir(dir).and_then(|entries| entries.collect())
 }
 
+/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name. Windows
+/// drops a dot or a space at the end of a name, so a program that opens `notes.` gets `notes`.
+fn unclear_reason(name: &str) -> Option<&'static str> {
+    if name.chars().any(char::is_control) {
+        Some("a name in this folder has a control character")
+    } else if name.ends_with(['.', ' ']) {
+        Some("a name in this folder ends with a dot or a space")
+    } else {
+        None
+    }
+}
+
 /// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
 /// in `waiting`, to be looked at later.
 fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, String)>) {
@@ -83,12 +95,12 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
             continue;
         }
         match name.to_str() {
-            Some(text) if !text.chars().any(char::is_control) => {
-                children.push((text.to_string(), entry));
-            }
-            Some(_) => {
-                unclear.get_or_insert("a name in this folder has a control character");
-            }
+            Some(text) => match unclear_reason(text) {
+                None => children.push((text.to_string(), entry)),
+                Some(reason) => {
+                    unclear.get_or_insert(reason);
+                }
+            },
             None => unclear = Some("a name in this folder is not UTF-8"),
         }
     }
@@ -120,5 +132,19 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
                 name,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unclear_reason;
+
+    #[test]
+    fn a_dot_or_a_space_at_the_end_is_unclear_and_one_inside_is_not() {
+        assert!(unclear_reason("notes.").is_some());
+        assert!(unclear_reason("a.txt ").is_some());
+        assert!(unclear_reason("deep. x").is_none());
+        assert!(unclear_reason("a .txt").is_none());
+        assert!(unclear_reason("a\u{7}b").is_some());
     }
 }

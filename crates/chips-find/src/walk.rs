@@ -93,7 +93,7 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
         }
     }
     if !wrong.is_empty() {
-        wrong.sort_by(|a, b| a.0.cmp(&b.0));
+        wrong.sort();
         return Err(wrong.into_iter().map(|(_, line)| line).collect());
     }
     if rows.is_empty() {

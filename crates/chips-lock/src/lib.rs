@@ -6,10 +6,7 @@ mod lock;
 
 pub use lock::{Lock, Stored, read_lock};
 
-use chips_core::{
-    RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
-    sha256_hex,
-};
+use chips_core::{RECEIPT_MAX, check_document, file_bytes, read_receipt, refusal_message};
 use chips_plugin::{Exit, Plugin, report};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -70,11 +67,8 @@ impl Plugin for Save {
             )?;
             return Ok(Exit::Fail);
         };
-        let today = match open_regular(&folder.join(&row.path)).and_then(sha256_hex) {
-            Ok(today) => today,
-            Err(e) => return report(err, &[format!("{}: {e}", row.path)]),
-        };
-        if today != new.sha256 {
+        // The fingerprint of the list is the one that `find` read, so the file is not read again.
+        if row.sha256 != new.sha256 {
             writeln!(
                 err,
                 "requirement: the fingerprint is not that of the requirement as it is now"

@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 /// What the lock of a folder holds, as `chips save` and `chips gate` read it.
 pub struct Lock {
     /// Each wrong file, with the path that it starts with, and its line for standard error. The
-    /// list is sorted by the bytes of the paths.
+    /// list is sorted by the bytes of the path, and then by the bytes of the line, so two lines with
+    /// one path come in one order.
     pub problems: Vec<(String, String)>,
     /// Each receipt that chips reads with no problem, by the id of its requirement.
     pub receipts: BTreeMap<String, Stored>,
@@ -39,6 +40,15 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
         receipts: BTreeMap::new(),
         signatures: BTreeMap::new(),
     };
+    fill(folder, ids, &mut lock);
+    // Every way that `fill` ends comes here, so the problems are in one order for each one.
+    lock.problems.sort();
+    lock
+}
+
+/// Reads the lock of `folder` into `lock`. Each `return` of this function is one way for the read
+/// to end, and [`read_lock`] sorts the problems after each one.
+fn fill(folder: &Path, ids: &HashSet<&str>, lock: &mut Lock) {
     // When the folder cannot be read, chips does not know whether there is a lock.
     let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
         listing
@@ -52,40 +62,51 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
                 folder.display()
             );
             lock.problems.push(("chips.lock".into(), line));
-            return lock;
+            return;
         }
     };
-    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
+    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`. A name
+    // with a dot or a space at its end is wrong too, because Windows drops that end.
     for name in &entries {
-        if let Some(text) = name.to_str()
-            && text != "chips.lock"
-            && text.eq_ignore_ascii_case("chips.lock")
-        {
+        let Some(text) = name.to_str() else {
+            continue;
+        };
+        if text == "chips.lock" {
+            continue;
+        }
+        if text.eq_ignore_ascii_case("chips.lock") {
             let line = format!("{text}: the name must be chips.lock, in small letters");
+            lock.problems.push((text.to_string(), line));
+        } else if text
+            .trim_end_matches(['.', ' '])
+            .eq_ignore_ascii_case("chips.lock")
+        {
+            let line =
+                format!("{text}: the name ends with a dot or a space, so it is not chips.lock");
             lock.problems.push((text.to_string(), line));
         }
     }
     // Only the name exactly as it is decides whether there is a lock.
     if !entries.iter().any(|name| name == "chips.lock") {
-        return lock;
+        return;
     }
     let path = folder.join("chips.lock");
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_symlink() => {
             let line = "chips.lock: is a link, and chips does not follow a link";
             lock.problems.push(("chips.lock".into(), line.into()));
-            return lock;
+            return;
         }
         Ok(meta) if !meta.is_dir() => {
             lock.problems
                 .push(("chips.lock".into(), "chips.lock: is not a folder".into()));
-            return lock;
+            return;
         }
         Ok(_) => {}
         Err(e) => {
             let line = format!("chips.lock: cannot read: {e}");
             lock.problems.push(("chips.lock".into(), line));
-            return lock;
+            return;
         }
     }
     let listing = match fs::read_dir(&path) {
@@ -93,7 +114,7 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
         Err(e) => {
             let line = format!("chips.lock: cannot read the folder: {e}");
             lock.problems.push(("chips.lock".into(), line));
-            return lock;
+            return;
         }
     };
     let mut items = Vec::new();
@@ -126,10 +147,8 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
     let names: HashSet<&str> = items.iter().map(|(name, _)| name.as_str()).collect();
     for (name, file) in &items {
         let rel = format!("chips.lock/{name}");
-        check_entry(&mut lock, &rel, name, file, &names, ids);
+        check_entry(lock, &rel, name, file, &names, ids);
     }
-    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
-    lock
 }
 
 /// Checks one file of the lock. `rel` is its path, `name` its name, and `names` the names of all
