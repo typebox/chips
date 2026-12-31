@@ -17,6 +17,9 @@ feature, but they are not crates of their own. Each one is a module of the crate
 file. It reads the command line, calls `chips-core` and prints the answer. So the plugins of days 1
 to 8 are modules, and each plugin from day 9 on is a crate.
 
+A plugin crate cannot use the code of the crate `chips`. When a module and a plugin need the same
+code, move it to `chips-core`, and do not copy it. An example is the code that opens a regular file.
+
 ## The rules
 
 1. **The core stays small enough to read in full.** It prints nothing, reads no command line, uses
