@@ -192,9 +192,12 @@ You learn to read the code of another person, and to know what in it is code.
 - **Needs:** day 11.
 
 ### Day 16. .NET tests
-- **Requirement:** the same as day 15, for C# attributes.
-- **Cases:** the same cases as day 15, with constants as ids.
-- **Needs:** day 11.
+You learn to read strings that have code in them, and to find a name in another file.
+- **Requirement:** the same as day 15, for C# attributes. The id can be in a constant.
+- **Cases:** a tag with a string; a tag with a constant from another file; two constants with one
+  name; a string with code in it.
+- **Judge:** Roslyn, the compiler of C#, on random files and on the code of other people.
+- **Needs:** day 15.
 
 ### Day 17. Python tests
 - **Requirement:** the same as day 15, for pytest markers.

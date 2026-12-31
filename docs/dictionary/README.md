@@ -42,6 +42,6 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [scenario](scenario.md) | 11 | One test in the language Gherkin: a name, and steps that start with words such as `Given` and `Then`. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
-| [tag](tag.md) | 11 | A mark on a test that names the requirement that the test shows. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`. |
+| [tag](tag.md) | 11 | A mark on a test that names the requirement that the test shows. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. |
 | [term](term.md) | 14 | A word with a special meaning, with its own file in the dictionary. The file has the meaning and the words that we do not write for it. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
