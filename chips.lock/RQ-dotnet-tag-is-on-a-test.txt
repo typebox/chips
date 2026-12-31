@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-tag-is-on-a-test
+requirement-sha256: cf07e627c2cce46adecf3873441b5922ee4005ca1a77bb57c93e21c4177f9a4a
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

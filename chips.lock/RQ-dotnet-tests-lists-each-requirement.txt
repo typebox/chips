@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-tests-lists-each-requirement
+requirement-sha256: 7efe663d39a1911bcd67638968ac9a8e867f3ba916f1841d2f7814a96ed89a7c
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-tests-takes-one-folder
+requirement-sha256: 59520244371dcd9609df3d5db3c357a66896dd7798d8125afb7bcedb47404a17
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

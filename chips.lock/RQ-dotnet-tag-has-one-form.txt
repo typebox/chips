@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-tag-has-one-form
+requirement-sha256: 41e812cd72fee9ee0373ebef8dc26462277593b3036c9e0d5a6f4c543ad6bccf
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

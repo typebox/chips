@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-string-can-hold-code
+requirement-sha256: b06dfa80319e112061b02c2240ea950225730415b602140cfaa0808220a331dc
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

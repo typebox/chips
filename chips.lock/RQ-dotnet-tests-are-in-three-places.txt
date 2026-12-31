@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-dotnet-tests-are-in-three-places
+requirement-sha256: 78d92c437f57589b494f85be72c5103c1d4691203fead2a069f47ee743ebf6df
+build-sha256: da6b565baff0b6d20412e4af0b78b096e45d22bf865ffac549c38ecfd9390bca
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
