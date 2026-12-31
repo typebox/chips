@@ -6,3 +6,6 @@ days/*/cases/*/files/** -text
 days/*/cases/*/after/** -text
 # Git must not mix two receipts into one that nobody made.
 chips.lock/** -text -merge
+# GitHub takes a signature for Standard ML. The files of the cases are not our code.
+*.sig -linguist-detectable
+days/*/cases/** -linguist-detectable
