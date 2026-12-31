@@ -1,10 +1,13 @@
 //! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
-//! test. The command `chips verdicts` uses the same list through [`list`].
+//! test. The command `chips verdicts` uses the same list through [`list`]. The command
+//! `chips rust-tests` uses the same walk, messages and list through [`list_with`] and [`command`].
 
 mod gherkin;
 
-use chips_core::{MAX_LEN, TreeFile, entry_named, file_bytes, refusal_message, text_of, walk_tree};
+use chips_core::{
+    MAX_LEN, Refusal, TreeFile, entry_named, file_bytes, refusal_message, text_of, walk_tree,
+};
 use chips_plugin::{Exit, Plugin, report};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
@@ -20,8 +23,13 @@ type Places = BTreeSet<(String, String, usize)>;
 /// The bytes of each file with a test, by its path in the list.
 type Files = BTreeMap<String, Vec<u8>>;
 
-/// The lines of the scenarios of a file, each with the ids that its tags name.
-type Scenarios = BTreeSet<(usize, String)>;
+/// The lines of the tests of a file, each with the ids that its tags name. A test is a scenario
+/// of Gherkin or a function in Rust, and its line is the line that a person looks for.
+pub type Scenarios = BTreeSet<(usize, String)>;
+
+/// Reads one file of a list. It gives the line of each test with each id that its tags name, or
+/// the reason that chips refuses the file. `ids` are the ids of the requirements of the list.
+pub type Scan = fn(&str, &HashSet<&str>) -> Result<Scenarios, Refusal>;
 
 /// One test of a requirement: a scenario whose tag names it.
 pub struct Test {
@@ -60,43 +68,75 @@ impl Plugin for Tests {
     }
 
     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
-        if let [arg] = args
-            && arg == "--help"
-        {
-            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
-            return Ok(Exit::Pass);
-        }
-        let [folder] = args else {
-            writeln!(err, "chips: usage: {USAGE}")?;
-            return Ok(Exit::Usage);
-        };
-        let listing = match list(Path::new(folder)) {
-            Ok(listing) => listing,
-            Err(lines) => return report(err, &lines),
-        };
-        for req in &listing.requirements {
-            if req.tests.is_empty() {
-                writeln!(out, "{}", req.id)?;
-            }
-            for test in &req.tests {
-                writeln!(out, "{}  {}:{}", req.id, test.path, test.line)?;
-            }
-        }
-        Ok(Exit::Pass)
+        command(USAGE, self.summary(), args, out, err, list)
     }
 }
 
+/// Runs a command that prints the list of [`Listing`]. `usage` is its usage line, and `summary`
+/// its line for the help. `lister` makes the list from the folder.
+///
+/// # Errors
+///
+/// An error of writing to `out` or `err`.
+pub fn command(
+    usage: &str,
+    summary: &str,
+    args: &[OsString],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    lister: fn(&Path) -> Result<Listing, Vec<String>>,
+) -> io::Result<Exit> {
+    if let [arg] = args
+        && arg == "--help"
+    {
+        writeln!(out, "Usage: {usage}\n\n{summary}")?;
+        return Ok(Exit::Pass);
+    }
+    let [folder] = args else {
+        writeln!(err, "chips: usage: {usage}")?;
+        return Ok(Exit::Usage);
+    };
+    let listing = match lister(Path::new(folder)) {
+        Ok(listing) => listing,
+        Err(lines) => return report(err, &lines),
+    };
+    for req in &listing.requirements {
+        if req.tests.is_empty() {
+            writeln!(out, "{}", req.id)?;
+        }
+        for test in &req.tests {
+            writeln!(out, "{}  {}:{}", req.id, test.path, test.line)?;
+        }
+    }
+    Ok(Exit::Pass)
+}
+
 /// Lists each requirement of `chips find` with the tests that name it, and reads each file that has
-/// a test once.
+/// a test once. The tests are the scenarios of Gherkin below `features`.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
 pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
+    list_with(folder, &["features"], ".feature", gherkin::scenarios)
+}
+
+/// Lists each requirement of `chips find` with the tests that name it. `dirs` are the folders
+/// below `folder` to read, and each file whose name ends with `ext` is read with `scan`.
+///
+/// # Errors
+///
+/// The lines for standard error, when chips cannot give the list.
+pub fn list_with(
+    folder: &Path,
+    dirs: &[&str],
+    ext: &str,
+    scan: Scan,
+) -> Result<Listing, Vec<String>> {
     // The list of day 9 comes first. When it has no list, its messages are the only ones.
     let rows = chips_find::find(folder)?;
     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let (places, files) = tagged(folder, &ids)?;
+    let (places, files) = tagged(folder, dirs, ext, scan, &ids)?;
     let requirements = rows
         .iter()
         .map(|row| {
@@ -121,34 +161,52 @@ pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
     })
 }
 
-/// The scenarios whose tags name a requirement: the id, the path and the line of each one, in the
+/// The tests whose tags name a requirement: the id, the path and the line of each one, in the
 /// order of the bytes of the ids, then of the paths, then of the lines. It also gives the bytes of
-/// each file with one of them. When a file is wrong, or when `features` is not a folder, it gives
-/// the lines for standard error instead.
-fn tagged(folder: &Path, ids: &HashSet<&str>) -> Result<(Places, Files), Vec<String>> {
-    let features = match entry_named(folder, "features") {
-        Ok(Some(path)) if path.is_dir() => path,
-        Ok(Some(_)) => return Err(vec!["features: is not a folder".to_string()]),
-        Ok(None) => return Ok((Places::new(), Files::new())),
-        Err(e) => return Err(vec![format!("features: cannot read the folder: {e}")]),
-    };
-    let tree = walk_tree(&features, "features");
-    let mut wrong = tree.wrong;
+/// each file with one of them. When a file is wrong, or when a folder is not a folder, it gives the
+/// lines for standard error instead.
+fn tagged(
+    folder: &Path,
+    dirs: &[&str],
+    ext: &str,
+    scan: Scan,
+    ids: &HashSet<&str>,
+) -> Result<(Places, Files), Vec<String>> {
+    let mut wrong = Vec::new();
     let mut places = BTreeSet::new();
     let mut files = BTreeMap::new();
-    for file in tree.files.iter().filter(|f| f.name.ends_with(".feature")) {
-        match read_feature(file, ids) {
-            Ok((bytes, scenarios)) => {
-                if !scenarios.is_empty() {
-                    files.insert(file.rel.clone(), bytes);
-                }
-                places.extend(
-                    scenarios
-                        .into_iter()
-                        .map(|(line, id)| (id, file.rel.clone(), line)),
-                );
+    for dir in dirs {
+        let path = match entry_named(folder, dir) {
+            Ok(Some(path)) if path.is_dir() => path,
+            Ok(Some(_)) => {
+                wrong.push((dir.to_string(), format!("{dir}: is not a folder")));
+                continue;
             }
-            Err(line) => wrong.push((file.rel.clone(), line)),
+            Ok(None) => continue,
+            Err(e) => {
+                wrong.push((
+                    dir.to_string(),
+                    format!("{dir}: cannot read the folder: {e}"),
+                ));
+                continue;
+            }
+        };
+        let tree = walk_tree(&path, dir);
+        wrong.extend(tree.wrong);
+        for file in tree.files.iter().filter(|f| f.name.ends_with(ext)) {
+            match read_file(file, ids, scan) {
+                Ok((bytes, scenarios)) => {
+                    if !scenarios.is_empty() {
+                        files.insert(file.rel.clone(), bytes);
+                    }
+                    places.extend(
+                        scenarios
+                            .into_iter()
+                            .map(|(line, id)| (id, file.rel.clone(), line)),
+                    );
+                }
+                Err(line) => wrong.push((file.rel.clone(), line)),
+            }
         }
     }
     if !wrong.is_empty() {
@@ -158,14 +216,17 @@ fn tagged(folder: &Path, ids: &HashSet<&str>) -> Result<(Places, Files), Vec<Str
     Ok((places, files))
 }
 
-/// Reads one file of Gherkin. It returns the bytes of the file, and the line of each scenario with
+/// Reads one file with `scan`. It returns the bytes of the file, and the line of each test with
 /// each id that its tags name. A file that chips refuses gives its line for standard error.
-fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<(Vec<u8>, Scenarios), String> {
+fn read_file(
+    file: &TreeFile,
+    ids: &HashSet<&str>,
+    scan: Scan,
+) -> Result<(Vec<u8>, Scenarios), String> {
     let shown = &file.rel;
     let bytes = file_bytes(&file.disk, MAX_LEN)
         .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
     let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
-    let scenarios =
-        gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
+    let scenarios = scan(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
     Ok((bytes, scenarios))
 }
