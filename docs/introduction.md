@@ -32,14 +32,14 @@ chips ties the parts together, and tells you when one of them changes.
 | 2 | Who checked it, and what did they say? | **Evidence**: the tool, its version and its verdict |
 | 3 | For which program? | The **fingerprint** of the exact program: a short text that changes when one byte changes |
 | 4 | Who stands behind this? | A **receipt** with all of that. A person signs it, and the **signature** is in a second file |
-| 5 | Is it still true today? | One yes or no. `chips check` gives it for one receipt, and later the **gate** gives it for a whole repository |
+| 5 | Is it still true today? | One yes or no. `chips check` gives it for one receipt, and the **gate** gives it for a whole repository |
 
 A **verdict** is "pass" or "fail". A pipeline is the list of steps that a program goes through
 before you ship it.
 
 Change one byte of the requirement or of the program, and its fingerprint changes. Then the receipt
-does not agree any more, and chips says no until somebody checks again. That works today for one
-receipt. The gate is in the plan for day 13.
+does not agree any more, and chips says no until somebody checks again. `chips check` does that for
+one receipt. The gate does it for each requirement of a repository, and one "no" is enough to stop.
 
 How do you know who made the receipt? The person **signs** it. A signature comes from a private key,
 which only that person has. Each person who has the public key can check it. Change one byte of the
@@ -131,7 +131,7 @@ Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one req
 writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed
 the receipt, and day 8 says if it is still true today. Day 9 finds each requirement of a repository,
 and day 10 keeps the receipts in one place. Day 11 finds the tests of each requirement, and day 12
-takes their verdicts from a report. The gate for a whole repository comes later.
+takes their verdicts from a report. Day 13 is the gate: one yes or no for a whole repository.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
