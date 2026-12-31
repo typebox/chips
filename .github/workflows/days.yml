@@ -41,7 +41,8 @@ jobs:
       - if: hashFiles('build.sh') != ''
         run: sh build.sh && echo "CHIPS_BIN=$PWD/chips" >> "$GITHUB_ENV"
       - run: cargo test -p chips --test days
-  # Only the repository chips has a website. In chips-play and in each fork, GitHub leaves this job out.
+  # Only the repository chips has the two jobs below. In chips-play and in each fork, GitHub leaves them
+  # out.
   website:
     name: Publish the website
     needs: day
@@ -67,3 +68,20 @@ jobs:
           path: target/site
       - id: publish
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  # Brings a change of the days or the documents to the players. The website is first, because it must
+  # know a new day before a player has it.
+  players:
+    name: Fill chips-play
+    needs: website
+    if: github.repository == 'typebox/chips' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    concurrency: players
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # The script looks in the history for what changed since the last time.
+          fetch-depth: 0
+      - run: bash play/send.sh
+        env:
+          CHIPS_PLAY_KEY: ${{ secrets.CHIPS_PLAY_KEY }}

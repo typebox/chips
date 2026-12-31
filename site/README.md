@@ -24,7 +24,7 @@ server of ours.
   A changed day does not count. A player can still cheat, because it is their fork.
 - A link with `?fork=name/chips-play` shows the progress of that fork.
 - One look costs four questions, and GitHub takes 60 in an hour from one address with no login.
-- `play/make.sh` fills the repository chips-play from this one. Run it after each new day.
+- The pipeline fills the repository chips-play from this one, after it publishes the website.
 
 ## The files
 

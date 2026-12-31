@@ -46,7 +46,7 @@ else
   # A rewritten history of chips can lose the last one, and then nothing says what changed.
   changes=
   if git merge-base --is-ancestor "$last" "$from" 2>/dev/null; then
-    changes=$(git log --reverse --format='%s' "$last..$from" -- days docs play .github Cargo.toml CONTRIBUTING.md crates/chips-plugin ':!docs/trials' ':!play/make.sh')
+    changes=$(git log --reverse --format='%s' "$last..$from" -- days docs play .github Cargo.toml CONTRIBUTING.md crates/chips-plugin ':!docs/trials' ':!play/*.sh')
   fi
   case $(grep -c . <<<"$changes" || true) in
     0) message="Bring the new state of chips" ;;
