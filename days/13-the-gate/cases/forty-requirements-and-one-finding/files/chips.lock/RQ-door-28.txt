@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-door-28
+requirement-sha256: 6e5b210b8af778cac00d5e9b1a17e093b4b96ccfd63dafa2d6586013284a3b4d
+build-sha256: 221dd9a75970db077b86f8a4b7a3ea9645dad8c532e27f8cae0fbd940674fa0f
+verdict: pass
+tool: door-test
+tool-version: 2.1.0

@@ -1,0 +1,4 @@
+gate
+work
+./work/nothing
+./work/../work/people
