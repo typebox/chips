@@ -181,7 +181,7 @@ fn refuse(lock: &mut Lock, rel: &str, reason: &str) {
 /// Writes `bytes` as the file `chips.lock/<id>.txt` of `folder`, and makes the folder `chips.lock`
 /// when there is none. The bytes go to a new file that starts with a dot, and then that file takes
 /// the place of the old one. So the file has the old bytes or the new ones, and never a half. When
-/// the write fails, the new file is removed.
+/// the write fails, the new file that this save made is removed. No other file is touched.
 pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
     let lock = folder.join("chips.lock");
     if let Err(e) = fs::create_dir(&lock)
@@ -191,19 +191,16 @@ pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
     }
     let target = lock.join(format!("{id}.txt"));
     let temp = lock.join(format!(".{id}.txt.{}.tmp", std::process::id()));
-    let result = write_new(&temp, bytes).and_then(|()| fs::rename(&temp, &target));
+    // A file that exists already is not ours to remove, so the new file is opened with `create_new`.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| fs::rename(&temp, &target));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
     result
-}
-
-/// Writes `bytes` to the new file `path`, and waits until the disk has them.
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }
