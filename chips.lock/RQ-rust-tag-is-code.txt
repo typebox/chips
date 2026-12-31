@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-rust-tag-is-code
+requirement-sha256: e7113692a29e3208424c8e5e36898ac6a436db9e1b73c5684d1f8894786d87fb
+build-sha256: ed4bc0caf673879eee608e5c154410c84214132ae3a6b0ad70c9d947eabd9ffd
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

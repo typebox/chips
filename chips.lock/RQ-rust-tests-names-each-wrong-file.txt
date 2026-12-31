@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-rust-tests-names-each-wrong-file
+requirement-sha256: 66ecd78b0790d36f2f27268fe0044e23452d0b0449933dad80db0924ede3947c
+build-sha256: ed4bc0caf673879eee608e5c154410c84214132ae3a6b0ad70c9d947eabd9ffd
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

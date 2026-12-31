@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-rust-tests-takes-one-folder
+requirement-sha256: 167ddbdf027de7c5371ae3a44ce7c55014c231c09e8a49abd26aab0cfe9e765e
+build-sha256: ed4bc0caf673879eee608e5c154410c84214132ae3a6b0ad70c9d947eabd9ffd
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

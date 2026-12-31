@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-rust-tests-are-in-three-places
+requirement-sha256: 132ac6305d2777483bcd6bb6765833781c027f5a668b44df77762132f428b318
+build-sha256: ed4bc0caf673879eee608e5c154410c84214132ae3a6b0ad70c9d947eabd9ffd
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
