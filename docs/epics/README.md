@@ -28,4 +28,5 @@ document can move to another epic and keep its id.
 | [Take the Verdicts](take-verdicts/README.md) | 12 | A test tool runs the tests and writes a report. chips reads the report, and gives each requirement a verdict: `pass` only when each of its tests ran and passed. |
 | [The Gate](gate/README.md) | 13 | Before a release, one question matters: does each requirement have a current receipt for this build? chips says yes, or names each requirement that stops the release. |
 | [The Words](words/README.md) | 14 | Two words for one thing make a reader ask if there are two things. chips names each word that the dictionary does not want. |
+| [Find the Rust Tests](find-rust-tests/README.md) | 15 | A test in Rust can show a requirement too. Its tag is a line of code, and chips takes it only where Rust reads code. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

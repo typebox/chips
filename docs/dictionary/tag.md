@@ -2,7 +2,8 @@
 term: tag
 day: 11
 ---
-A word with `@` before it in a file of Gherkin. A tag such as `@RQ-one-door` names the requirement
-that a test shows.
+A mark on a test that names the requirement that the test shows. In a file of Gherkin it is a word
+with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute
+`#[requirement("RQ-one-door")]`.
 
 **Do not use:** label, annotation

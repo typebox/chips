@@ -183,9 +183,12 @@ You learn to check words with no AI: the dictionary says which word to use, and 
 ## Part 3: more languages
 
 ### Day 15. Rust tests
+You learn to read the code of another person, and to know what in it is code.
 - **Requirement:** a tag in Rust code counts only where the code is code, and not text in a string
   or a comment.
-- **Cases:** a tag on a test; a tag in a string; a tag in a comment.
+- **Cases:** a tag on a test; a tag in a string; a tag in a comment; a tag with no test after it.
+- **Judge:** the parsers `proc-macro2` and `syn`, on random files and on the code of many public
+  crates.
 - **Needs:** day 11.
 
 ### Day 16. .NET tests

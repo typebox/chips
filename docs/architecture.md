@@ -7,6 +7,7 @@
 | `chips-core` | The part that you must trust: hash, verify, read a requirement, tie evidence to a build | No other crate of chips |
 | `chips-plugin` | The one hook: the trait `Plugin`, and the code that starts the right one | No other crate of chips |
 | a plugin, from day 9 on | One feature | `chips-core`, `chips-plugin`, and the plugins of earlier days |
+| `chips-tag` | The attribute `requirement` for tests in Rust. It is for the tests of other packages, and not a part of a build of chips. | No other crate |
 | `chips` | The default build: a list of plugins | All of them |
 
 The arrows go one way. The core never knows a plugin, so a plugin can be wrong without making the
@@ -19,6 +20,9 @@ to 8 are modules, and each plugin from day 9 on is a crate.
 
 A plugin crate cannot use the code of the crate `chips`. When a module and a plugin need the same
 code, move it to `chips-core`, and do not copy it. An example is the code that opens a regular file.
+
+When two plugins need the same code, make it public in the plugin of the earlier day, and let the
+later one use it. Then the core stays small.
 
 ## The rules
 
