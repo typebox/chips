@@ -1,0 +1,1467 @@
+From 2cc6ea6a6551d14491530263dde1e448eab7a7f8 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 00:38:06 +1100
+Subject: [PATCH 1/3] Day 13, try 1: passes
+
+Add the gate as the crate chips-gate, and the command chips gate
+<folder> <build> <signers>. The gate reads the documents with
+chips find, then the whole lock, the build and the list of signers.
+Any file that chips refuses gives lines for standard error and ends
+with 3. Otherwise each requirement is judged with the day 8 agreement
+and the signature check of chips-core, and the answer is yes or no.
+
+Shared code moved or made public, so that the old commands use it too:
+- chips-find returns each requirement with its fingerprint (Row).
+- chips-lock has read_lock: it keeps each good receipt, and names each
+  signature that has its receipt next to it, without opening it.
+  chips save uses the same function.
+- chips-core has read_limited, RECEIPT_PURPOSE and Reason::why, which
+  were in the crate chips.
+- chips-tests uses Row too.
+
+All cases of day 13 pass on Windows. The cases with linux.sh did not
+run here, so they are not yet checked by a run. cargo fmt --check,
+clippy with -D warnings and cargo test --offline pass.
+
+Next: check the linux.sh cases by reading them against the code, and
+look for a finding that a case does not show.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                         |  11 ++
+ crates/chips-core/src/file.rs      |  20 ++++
+ crates/chips-core/src/lib.rs       |  10 +-
+ crates/chips-core/src/receipt.rs   |   4 +
+ crates/chips-core/src/signature.rs |  11 ++
+ crates/chips-find/src/lib.rs       |   6 +-
+ crates/chips-find/src/walk.rs      |  35 ++++--
+ crates/chips-gate/Cargo.toml       |  16 +++
+ crates/chips-gate/src/lib.rs       | 184 +++++++++++++++++++++++++++++
+ crates/chips-lock/src/lib.rs       |  21 ++--
+ crates/chips-lock/src/lock.rs      |  73 +++++++-----
+ crates/chips-tests/src/lib.rs      |   5 +-
+ crates/chips/Cargo.toml            |   1 +
+ crates/chips/src/check.rs          |   3 +-
+ crates/chips/src/main.rs           |   3 +-
+ crates/chips/src/verify.rs         |  36 ++----
+ crates/chips/src/verify_receipt.rs |  21 ++--
+ 17 files changed, 366 insertions(+), 94 deletions(-)
+ create mode 100644 crates/chips-gate/Cargo.toml
+ create mode 100644 crates/chips-gate/src/lib.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index b070344a..47eacb45 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -23,6 +23,7 @@ version = "0.0.0"
+ dependencies = [
+  "chips-core",
+  "chips-find",
++ "chips-gate",
+  "chips-lock",
+  "chips-plugin",
+  "chips-tests",
+@@ -46,6 +47,16 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-gate"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-lock",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "chips-lock"
+ version = "0.0.0"
+diff --git a/crates/chips-core/src/file.rs b/crates/chips-core/src/file.rs
+index 7b335e8d..98f9a941 100644
+--- a/crates/chips-core/src/file.rs
++++ b/crates/chips-core/src/file.rs
+@@ -25,3 +25,23 @@ pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+         .read_to_end(&mut text)?;
+     Ok(text)
+ }
++
++/// The largest signature or list of signers that chips reads, in bytes: 1 MiB.
++const SIGNED_LIMIT: u64 = 1 << 20;
++
++/// The bytes of the regular file at `path`, when it has at most 1 MiB. A signature and a list of
++/// signers are read this way.
++///
++/// # Errors
++///
++/// The error of opening or reading the file, or `larger than 1 MiB`.
++pub fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
++    let mut bytes = Vec::new();
++    open_regular(path)?
++        .take(SIGNED_LIMIT + 1)
++        .read_to_end(&mut bytes)?;
++    if bytes.len() as u64 > SIGNED_LIMIT {
++        return Err(io::Error::other("larger than 1 MiB"));
++    }
++    Ok(bytes)
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 57a81e00..b7e6921a 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -13,7 +13,9 @@
+ //! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
+ //! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`. Day 11 moves
+ //! the walk of a folder, [`walk_tree`], and the lookup of one entry by its name, [`entry_named`],
+-//! here from the crate `chips-find`.
++//! here from the crate `chips-find`. Day 13 moves the reading of a signature, [`read_limited`], the
++//! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
++//! the crate `chips`.
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
+@@ -29,8 +31,10 @@ mod tree;
+ 
+ pub use agreement::{Agreement, Points, agreement};
+ pub use evidence::{evidence_line, evidence_value};
+-pub use file::{file_bytes, open_regular};
+-pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
++pub use file::{file_bytes, open_regular, read_limited};
++pub use receipt::{
++    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, read_item, read_receipt,
++};
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+     refusal_message, text_of,
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index 10019359..bcc1dadf 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -10,6 +10,10 @@ pub const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
+ /// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
+ pub const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
+ 
++/// The purpose of a signed receipt, in these exact letters. A signature for another purpose is no
++/// signature of a receipt.
++pub const RECEIPT_PURPOSE: &[u8] = b"chips-receipt";
++
+ /// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
+ /// has no line number in its message, so this comes before the lines.
+ pub fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
+diff --git a/crates/chips-core/src/signature.rs b/crates/chips-core/src/signature.rs
+index 50a7819c..439eb015 100644
+--- a/crates/chips-core/src/signature.rs
++++ b/crates/chips-core/src/signature.rs
+@@ -91,6 +91,17 @@ pub enum Reason {
+     BadSignature,
+ }
+ 
++impl Reason {
++    /// The reason in words that say no more than chips knows.
++    pub fn why(&self) -> &'static str {
++        match self {
++            Reason::UnknownKey => "the key that made the signature is not in the list of signers",
++            Reason::OtherPurpose => "the signature is for another purpose",
++            Reason::BadSignature => "the signature is not good for these bytes",
++        }
++    }
++}
++
+ /// Checks that a signer in `signers` signed the bytes of `file` for `purpose`. The file is read to
+ /// its end, in parts, so a large file needs little memory.
+ ///
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index 2e719c0d..c8979b21 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -3,7 +3,7 @@
+ 
+ mod walk;
+ 
+-pub use walk::find;
++pub use walk::{Row, find};
+ 
+ use chips_plugin::{Exit, Plugin, report};
+ use std::ffi::OsString;
+@@ -35,8 +35,8 @@ impl Plugin for Find {
+         };
+         match walk::find(Path::new(folder)) {
+             Ok(rows) => {
+-                for (id, path) in rows {
+-                    writeln!(out, "{id}  {path}")?;
++                for row in rows {
++                    writeln!(out, "{}  {}", row.id, row.path)?;
+                 }
+                 Ok(Exit::Pass)
+             }
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index 07de50b3..e5245b21 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -2,11 +2,23 @@
+ //! list has the requirements, and only when no file is wrong.
+ 
+ use chips_core::{
+-    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
++    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message,
++    sha256_hex, walk_tree,
+ };
+ use std::collections::{HashMap, HashSet};
+ use std::path::Path;
+ 
++/// A requirement of the list: its id, its path, and the SHA-256 of the bytes that `find` read.
++#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
++pub struct Row {
++    /// The id, such as `RQ-one-door`.
++    pub id: String,
++    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
++    pub path: String,
++    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
++    pub sha256: String,
++}
++
+ /// What a document is. The nearest folder above it with one of these names decides.
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Kind {
+@@ -21,8 +33,8 @@ struct Doc {
+     kind: Kind,
+ }
+ 
+-/// Finds the requirements below the folder `docs` of `folder`. It returns the id and the path of
+-/// each requirement, in the order of the bytes of the ids.
++/// Finds the requirements below the folder `docs` of `folder`. It returns each requirement, in the
++/// order of the bytes of the ids.
+ ///
+ /// When a file is wrong, or when there is no requirement, it returns the lines for standard error
+ /// instead, in the order of the bytes of the paths. Each wrong file has one line.
+@@ -30,7 +42,7 @@ struct Doc {
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips cannot give a list.
+-pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
++pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+     let shown = folder.display();
+     let docs = match entry_named(folder, "docs") {
+         Ok(Some(path)) if path.is_dir() => path,
+@@ -76,7 +88,7 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+             Ok(_) if shared => {
+                 wrong.push((rel.clone(), format!("{rel}: another document has this id")));
+             }
+-            Ok(Some(id)) => rows.push((id, rel.clone())),
++            Ok(Some(row)) => rows.push(row),
+             Ok(None) => {}
+         }
+     }
+@@ -107,9 +119,9 @@ fn folder_kind(name: &str) -> Option<Kind> {
+     }
+ }
+ 
+-/// Checks one document. It returns its id when it is a requirement, and the line for standard
++/// Checks one document. It returns its row when it is a requirement, and the line for standard
+ /// error when chips refuses it.
+-fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
++fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<Row>, String> {
+     let rel = &doc.file.rel;
+     let name = &doc.file.name;
+     match doc.kind {
+@@ -128,7 +140,14 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
+             if *name != format!("{id}.md") {
+                 return Err(format!("{rel}: the name is not its id and .md"));
+             }
+-            Ok(Some(id))
++            // The fingerprint comes from the bytes that were read, so that no file is read twice.
++            let sha256 =
++                sha256_hex(&text[..]).map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
++            Ok(Some(Row {
++                id,
++                path: rel.clone(),
++                sha256,
++            }))
+         }
+     }
+ }
+diff --git a/crates/chips-gate/Cargo.toml b/crates/chips-gate/Cargo.toml
+new file mode 100644
+index 00000000..b36a23bc
+--- /dev/null
++++ b/crates/chips-gate/Cargo.toml
+@@ -0,0 +1,16 @@
++[package]
++name = "chips-gate"
++description = "The command chips gate: says yes only when each requirement has a current receipt"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-lock = { path = "../chips-lock" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+new file mode 100644
+index 00000000..d1a34809
+--- /dev/null
++++ b/crates/chips-gate/src/lib.rs
+@@ -0,0 +1,184 @@
++//! The command `chips gate <folder> <build> <signers>`: says yes only when each requirement of the
++//! list of `chips find` has a current receipt in the lock of `<folder>`. It reads the files that
++//! chips needs, each one time, and gives the same answer for the same files.
++
++use chips_core::{
++    Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
++    parse_signature, parse_signers, read_limited, sha256_hex,
++};
++use chips_lock::Lock;
++use chips_plugin::{Exit, Plugin, report};
++use std::collections::{BTreeMap, HashSet};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips gate <folder> <build> <signers>";
++
++/// The plugin of `chips gate`.
++pub struct Gate;
++
++impl Plugin for Gate {
++    fn name(&self) -> &'static str {
++        "gate"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Say yes when each requirement has a current receipt for this build"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, build, signers] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        gate(
++            Path::new(folder),
++            Path::new(build),
++            Path::new(signers),
++            out,
++            err,
++        )
++    }
++}
++
++/// Gives the answer of the gate. The documents come first. Then each file of the lock, the build
++/// and the list of signers are read, and when one of them is wrong there is no answer. Otherwise
++/// each requirement is judged, and the answer is yes or no.
++fn gate(
++    folder: &Path,
++    build: &Path,
++    signers: &Path,
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    // The list of day 9 comes first. When it has no list, its messages are the only ones.
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let mut lock = chips_lock::read_lock(folder, &ids);
++    let signatures = read_signatures(&mut lock);
++    let build_hash = open_regular(build).and_then(sha256_hex);
++    let list = read_list(signers);
++    // Each wrong file has its line, the lock first, then the build, then the list of signers.
++    let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
++    let build_hash = match build_hash {
++        Ok(hash) => Some(hash),
++        Err(e) => {
++            wrong.push(format!("{}: {e}", build.display()));
++            None
++        }
++    };
++    let list = match list {
++        Ok(list) => Some(list),
++        Err(line) => {
++            wrong.push(line);
++            None
++        }
++    };
++    let (Some(build_hash), Some(list), true) = (build_hash, list, wrong.is_empty()) else {
++        return report(err, &wrong);
++    };
++    let mut findings = Vec::new();
++    let mut yes = Vec::new();
++    for row in &rows {
++        let id = row.id.as_str();
++        let Some(stored) = lock.receipts.get(id) else {
++            findings.push(format!("{id}: receipt: there is no receipt in the lock"));
++            continue;
++        };
++        // The signature is read only when it is next to the receipt, and each one is read at most
++        // once. The check uses the bytes of the receipt, as they were read.
++        let (signer, reason) = match signatures.get(id) {
++            None => (None, Some("there is no signature next to the receipt")),
++            Some(signature) => {
++                match check_signature(signature, &list, RECEIPT_PURPOSE, &stored.bytes[..])? {
++                    Check::Yes(name) => (Some(name), None),
++                    Check::No(reason) => (None, Some(reason.why())),
++                }
++            }
++        };
++        let receipt = Points {
++            id: id.as_bytes(),
++            requirement_sha256: stored.requirement_sha256.as_bytes(),
++            build_sha256: stored.build_sha256.as_bytes(),
++        };
++        let today = Points {
++            id: id.as_bytes(),
++            requirement_sha256: row.sha256.as_bytes(),
++            build_sha256: build_hash.as_bytes(),
++        };
++        let agreed = agreement(&receipt, &today, signer.is_some());
++        if !agreed.requirement {
++            findings.push(format!(
++                "{id}: requirement: this is not the requirement of the receipt"
++            ));
++        }
++        if !agreed.build {
++            findings.push(format!("{id}: build: this is not the build of the receipt"));
++        }
++        if let Some(reason) = reason {
++            findings.push(format!("{id}: signature: {reason}"));
++        }
++        if let (true, Some(name)) = (agreed.is_current(), signer) {
++            yes.push(format!("{id}  {name}"));
++        }
++    }
++    if !findings.is_empty() {
++        for line in &findings {
++            writeln!(err, "{line}")?;
++        }
++        return Ok(Exit::Fail);
++    }
++    for line in &yes {
++        writeln!(out, "{line}")?;
++    }
++    Ok(Exit::Pass)
++}
++
++/// Reads each signature that the lock names, and parses it. A signature that chips does not read
++/// becomes a problem of the lock, and the problems stay in the order of the paths. The result holds
++/// each good signature by the id of its receipt.
++fn read_signatures(lock: &mut Lock) -> BTreeMap<String, Signature> {
++    let mut signatures = BTreeMap::new();
++    for (id, path) in &lock.signatures {
++        let rel = format!("chips.lock/{id}.txt.sig");
++        match read_signature(path) {
++            Ok(signature) => {
++                signatures.insert(id.clone(), signature);
++            }
++            Err(reason) => lock
++                .problems
++                .push((rel.clone(), format!("{rel}: {reason}"))),
++        }
++    }
++    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
++    signatures
++}
++
++/// Reads the signature at `path` and parses it. The error is the reason for standard error.
++fn read_signature(path: &Path) -> Result<Signature, String> {
++    let text = read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
++    parse_signature(&text).ok_or_else(|| "not an SSH signature of the form chips reads".to_string())
++}
++
++/// Reads the list of signers. The error is the line for standard error, which starts with the name
++/// of the file as typed.
++fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
++    let text = read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))?;
++    parse_signers(&text).ok_or_else(|| {
++        format!(
++            "{}: not a list of signers of the form chips reads",
++            signers.display()
++        )
++    })
++}
+diff --git a/crates/chips-lock/src/lib.rs b/crates/chips-lock/src/lib.rs
+index 8c2f1961..ca97677f 100644
+--- a/crates/chips-lock/src/lib.rs
++++ b/crates/chips-lock/src/lib.rs
+@@ -4,6 +4,8 @@
+ 
+ mod lock;
+ 
++pub use lock::{Lock, Stored, read_lock};
++
+ use chips_core::{
+     RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
+     sha256_hex,
+@@ -46,10 +48,9 @@ impl Plugin for Save {
+             Ok(rows) => rows,
+             Err(lines) => return report(err, &lines),
+         };
+-        let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
++        let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+         let new = new_receipt(Path::new(receipt));
+-        let target = new.as_ref().map_or("", |new| new.id.as_str());
+-        let lock = lock::inspect(folder, &ids, target);
++        let lock = read_lock(folder, &ids);
+         let mut wrong: Vec<String> = lock.problems.into_iter().map(|(_, line)| line).collect();
+         let new = match new {
+             Ok(new) => new,
+@@ -62,16 +63,16 @@ impl Plugin for Save {
+             return report(err, &wrong);
+         }
+         // Only a receipt for the words of today is saved.
+-        let Some((_, rel)) = rows.iter().find(|(id, _)| *id == new.id) else {
++        let Some(row) = rows.iter().find(|row| row.id == new.id) else {
+             writeln!(
+                 err,
+                 "requirement: the receipt is for a requirement that is not in the list"
+             )?;
+             return Ok(Exit::Fail);
+         };
+-        let today = match open_regular(&folder.join(rel)).and_then(sha256_hex) {
++        let today = match open_regular(&folder.join(&row.path)).and_then(sha256_hex) {
+             Ok(today) => today,
+-            Err(e) => return report(err, &[format!("{rel}: {e}")]),
++            Err(e) => return report(err, &[format!("{}: {e}", row.path)]),
+         };
+         if today != new.sha256 {
+             writeln!(
+@@ -82,9 +83,11 @@ impl Plugin for Save {
+         }
+         let path = format!("chips.lock/{}.txt", new.id);
+         // A save with no change writes nothing, so the date of the file stays.
+-        if lock.held.as_deref() != Some(new.bytes.as_slice())
+-            && let Err(e) = lock::write(folder, &new.id, &new.bytes)
+-        {
++        let held = lock
++            .receipts
++            .get(&new.id)
++            .is_some_and(|old| old.bytes == new.bytes);
++        if !held && let Err(e) = lock::write(folder, &new.id, &new.bytes) {
+             return report(err, &[format!("{path}: {e}")]);
+         }
+         writeln!(out, "{path}")?;
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 0e381bbc..d2c8ab9d 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -1,30 +1,43 @@
+-//! Reads the lock of a folder before `chips save` writes, and writes one receipt into it.
++//! Reads the lock of a folder, for `chips save` and `chips gate`, and writes one receipt into it.
+ 
+ use chips_core::{
+     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
+ };
+-use std::collections::HashSet;
++use std::collections::{BTreeMap, HashSet};
+ use std::ffi::OsString;
+ use std::fs;
+ use std::io::{self, Write};
+ use std::path::{Path, PathBuf};
+ 
+-/// What `chips save` finds in the lock.
+-pub(crate) struct Lock {
++/// What the lock of a folder holds, as `chips save` and `chips gate` read it.
++pub struct Lock {
+     /// Each wrong file, with the path that it starts with, and its line for standard error. The
+     /// list is sorted by the bytes of the paths.
+-    pub(crate) problems: Vec<(String, String)>,
+-    /// The bytes of the receipt that the lock holds for the requirement of the new receipt, when
+-    /// that receipt is good.
+-    pub(crate) held: Option<Vec<u8>>,
++    pub problems: Vec<(String, String)>,
++    /// Each receipt that chips reads with no problem, by the id of its requirement.
++    pub receipts: BTreeMap<String, Stored>,
++    /// The path of each signature that is a regular file with its receipt next to it, by the id of
++    /// the receipt. `read_lock` does not open these: a caller that needs one opens it.
++    pub signatures: BTreeMap<String, PathBuf>,
+ }
+ 
+-/// Reads the whole lock of `folder`. `ids` holds the ids of the list, and `target` is the id of the
+-/// new receipt, or empty when there is none. A folder with no lock has no problem.
+-pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock {
++/// A receipt of the lock, with the values that a receipt holds.
++pub struct Stored {
++    /// The bytes of the file, as they are.
++    pub bytes: Vec<u8>,
++    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
++    pub requirement_sha256: String,
++    /// The SHA-256 of the build, as 64 lowercase hex digits.
++    pub build_sha256: String,
++}
++
++/// Reads the whole lock of `folder`. `ids` holds the ids of the list. A folder with no lock has no
++/// problem. The receipts are read, and the signatures are only named.
++pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
+     let mut lock = Lock {
+         problems: Vec::new(),
+-        held: None,
++        receipts: BTreeMap::new(),
++        signatures: BTreeMap::new(),
+     };
+     // When the folder cannot be read, chips does not know whether there is a lock.
+     let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
+@@ -113,14 +126,15 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock
+     let names: HashSet<&str> = items.iter().map(|(name, _)| name.as_str()).collect();
+     for (name, file) in &items {
+         let rel = format!("chips.lock/{name}");
+-        check_entry(&mut lock, &rel, name, file, &names, ids, target);
++        check_entry(&mut lock, &rel, name, file, &names, ids);
+     }
+     lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
+     lock
+ }
+ 
+ /// Checks one file of the lock. `rel` is its path, `name` its name, and `names` the names of all
+-/// files of the lock. A good receipt of `target` is kept in `lock.held`.
++/// files of the lock. A good receipt is kept in `lock.receipts`, and a signature is named in
++/// `lock.signatures`.
+ fn check_entry(
+     lock: &mut Lock,
+     rel: &str,
+@@ -128,7 +142,6 @@ fn check_entry(
+     file: &Path,
+     names: &HashSet<&str>,
+     ids: &HashSet<&str>,
+-    target: &str,
+ ) {
+     let (id, is_receipt) = if let Some(id) = name.strip_suffix(".txt.sig") {
+         (id, false)
+@@ -153,11 +166,12 @@ fn check_entry(
+     if !meta.is_file() {
+         return refuse(lock, rel, "is not a regular file");
+     }
+-    // A signature is not opened. It needs its receipt next to it, and nothing else.
++    // A signature is not opened here. It needs its receipt next to it, and nothing else.
+     if !is_receipt {
+         if !names.contains(format!("{id}.txt").as_str()) {
+             return refuse(lock, rel, &format!("its receipt {id}.txt is not there"));
+         }
++        lock.signatures.insert(id.to_string(), file.to_path_buf());
+         return;
+     }
+     let bytes = match file_bytes(file, RECEIPT_MAX) {
+@@ -165,18 +179,27 @@ fn check_entry(
+         Err(e) => return refuse(lock, rel, &format!("cannot read the file: {e}")),
+     };
+     let checked = check_document(&bytes, RECEIPT_MAX).and_then(|()| {
+-        if read_receipt(&bytes)?.id == id.as_bytes() {
+-            Ok(())
+-        } else {
+-            Err(Refusal::Document("the receipt is for another requirement"))
++        let item = read_receipt(&bytes)?;
++        if item.id != id.as_bytes() {
++            return Err(Refusal::Document("the receipt is for another requirement"));
+         }
++        Ok((
++            String::from_utf8_lossy(item.requirement_sha256).into_owned(),
++            String::from_utf8_lossy(item.build_sha256).into_owned(),
++        ))
+     });
+     match checked {
+         Err(refusal) => lock
+             .problems
+             .push((rel.to_string(), refusal_message(rel, &refusal))),
+-        Ok(()) if id == target => lock.held = Some(bytes),
+-        Ok(()) => {}
++        Ok((requirement_sha256, build_sha256)) => {
++            let stored = Stored {
++                bytes,
++                requirement_sha256,
++                build_sha256,
++            };
++            lock.receipts.insert(id.to_string(), stored);
++        }
+     }
+ }
+ 
+@@ -287,11 +310,7 @@ mod tests {
+ 
+     #[test]
+     fn a_folder_that_cannot_be_read_is_a_problem_of_the_lock() {
+-        let lock = inspect(
+-            Path::new("no-such-folder-for-the-test"),
+-            &HashSet::new(),
+-            "",
+-        );
++        let lock = read_lock(Path::new("no-such-folder-for-the-test"), &HashSet::new());
+         assert!(lock.problems[0].1.starts_with("chips.lock: "));
+     }
+ }
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index b560ede3..113df65a 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -95,11 +95,12 @@ impl Plugin for Tests {
+ pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
+     // The list of day 9 comes first. When it has no list, its messages are the only ones.
+     let rows = chips_find::find(folder)?;
+-    let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+     let (places, files) = tagged(folder, &ids)?;
+     let requirements = rows
+         .iter()
+-        .map(|(id, _)| {
++        .map(|row| {
++            let id = &row.id;
+             let tests = places
+                 .range((id.clone(), String::new(), 0)..)
+                 .take_while(|(tagged, _, _)| tagged == id)
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 78aa3635..4729f468 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -14,6 +14,7 @@ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
++chips-gate = { path = "../chips-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-verdicts = { path = "../chips-verdicts" }
+ 
+diff --git a/crates/chips/src/check.rs b/crates/chips/src/check.rs
+index 1b12d816..77798ea1 100644
+--- a/crates/chips/src/check.rs
++++ b/crates/chips/src/check.rs
+@@ -2,7 +2,6 @@
+ //! receipt is current. It is current when its requirement, its build and its signature agree with
+ //! the files of today. Yes prints the receipt, and no ends with 1.
+ 
+-use crate::verify::why;
+ use crate::verify_receipt::{SignedFiles, no_answer};
+ use chips_core::{
+     Check, MAX_LEN, Points, agreement, file_bytes, open_regular, read_requirement, refusal_message,
+@@ -93,7 +92,7 @@ impl Plugin for CheckCommand {
+             writeln!(err, "build: this is not the build of the receipt")?;
+         }
+         if let Check::No(reason) = &check {
+-            writeln!(err, "signature: {}", why(reason))?;
++            writeln!(err, "signature: {}", reason.why())?;
+         }
+         if let (true, Check::Yes(name)) = (agreed.is_current(), &check) {
+             return files.print(name, out);
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 3c964eea..162a2c62 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 12] = [
++    let plugins: [&dyn Plugin; 13] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -24,6 +24,7 @@ fn main() -> ExitCode {
+         &check::CheckCommand,
+         &chips_find::Find,
+         &chips_lock::Save,
++        &chips_gate::Gate,
+         &chips_tests::Tests,
+         &chips_verdicts::Verdicts,
+     ];
+diff --git a/crates/chips/src/verify.rs b/crates/chips/src/verify.rs
+index 17fd371e..f3bd3749 100644
+--- a/crates/chips/src/verify.rs
++++ b/crates/chips/src/verify.rs
+@@ -1,16 +1,15 @@
+ //! The command `chips verify <file> <signature> <signers> <purpose>`: prints the name of a listed
+ //! signer who signed the file for the purpose, and ends with 1 when nobody did.
+ 
+-use chips_core::{Check, Reason, check_signature, open_regular, parse_signature, parse_signers};
++use chips_core::{
++    Check, check_signature, open_regular, parse_signature, parse_signers, read_limited,
++};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+ use std::fmt::Display;
+-use std::io::{self, Read, Write};
++use std::io::{self, Write};
+ use std::path::Path;
+ 
+-/// A file of a signature or of a list of signers is read up to this many bytes.
+-const LIMIT: u64 = 1 << 20;
+-
+ /// The plugin of `chips verify`.
+ pub struct Verify;
+ 
+@@ -41,11 +40,11 @@ impl Plugin for Verify {
+             return usage(err);
+         }
+         // All three inputs are read before the answer, so an unreadable input has no answer.
+-        let signature_text = match read_limited(signature) {
++        let signature_text = match read_limited(Path::new(signature)) {
+             Ok(bytes) => bytes,
+             Err(e) => return cannot_read(err, signature, e),
+         };
+-        let signers_text = match read_limited(signers) {
++        let signers_text = match read_limited(Path::new(signers)) {
+             Ok(bytes) => bytes,
+             Err(e) => return cannot_read(err, signers, e),
+         };
+@@ -73,7 +72,7 @@ impl Plugin for Verify {
+                 Ok(Exit::Pass)
+             }
+             Ok(Check::No(reason)) => {
+-                writeln!(err, "chips: {}", why(&reason))?;
++                writeln!(err, "chips: {}", reason.why())?;
+                 Ok(Exit::Fail)
+             }
+             Err(e) => cannot_read(err, file, e),
+@@ -81,33 +80,12 @@ impl Plugin for Verify {
+     }
+ }
+ 
+-/// The bytes of the file at `path`, when it has at most 1 MiB.
+-pub(crate) fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
+-    let mut bytes = Vec::new();
+-    open_regular(Path::new(path))?
+-        .take(LIMIT + 1)
+-        .read_to_end(&mut bytes)?;
+-    if bytes.len() as u64 > LIMIT {
+-        return Err(io::Error::other("larger than 1 MiB"));
+-    }
+-    Ok(bytes)
+-}
+-
+ /// Writes why `path` gives no answer, and ends with [`Exit::Error`].
+ fn cannot_read(err: &mut dyn Write, path: &OsStr, reason: impl Display) -> io::Result<Exit> {
+     writeln!(err, "chips: cannot read {}: {reason}", path.display())?;
+     Ok(Exit::Error)
+ }
+ 
+-/// The reason of a no, in words that say no more than chips knows.
+-pub(crate) fn why(reason: &Reason) -> &'static str {
+-    match reason {
+-        Reason::UnknownKey => "the key that made the signature is not in the list of signers",
+-        Reason::OtherPurpose => "the signature is for another purpose",
+-        Reason::BadSignature => "the signature is not good for these bytes",
+-    }
+-}
+-
+ fn usage(err: &mut dyn Write) -> io::Result<Exit> {
+     writeln!(
+         err,
+diff --git a/crates/chips/src/verify_receipt.rs b/crates/chips/src/verify_receipt.rs
+index b7debf2e..c5ff2c8d 100644
+--- a/crates/chips/src/verify_receipt.rs
++++ b/crates/chips/src/verify_receipt.rs
+@@ -2,10 +2,9 @@
+ //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
+ //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
+ 
+-use crate::verify::{read_limited, why};
+ use chips_core::{
+-    Check, Item, RECEIPT_MAX, Signature, Signer, check_document, check_signature, file_bytes,
+-    parse_signature, parse_signers, read_receipt, refusal_message,
++    Check, Item, RECEIPT_MAX, RECEIPT_PURPOSE, Signature, Signer, check_document, check_signature,
++    file_bytes, parse_signature, parse_signers, read_limited, read_receipt, refusal_message,
+ };
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+@@ -16,9 +15,6 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
+ 
+-/// The purpose of a signed receipt, in these exact letters.
+-const PURPOSE: &[u8] = b"chips-receipt";
+-
+ /// The plugin of `chips verify-receipt`.
+ pub struct VerifyReceipt;
+ 
+@@ -51,7 +47,7 @@ impl Plugin for VerifyReceipt {
+         match signed.check()? {
+             Check::Yes(name) => files.print(name, out),
+             Check::No(reason) => {
+-                writeln!(err, "chips: {}", why(&reason))?;
++                writeln!(err, "chips: {}", reason.why())?;
+                 Ok(Exit::Fail)
+             }
+         }
+@@ -88,11 +84,11 @@ impl<'a> SignedFiles<'a> {
+             Ok(bytes) => bytes,
+             Err(e) => return no_answer(err, receipt, e).map(|_| None),
+         };
+-        let signature_text = match read_limited(signature.as_os_str()) {
++        let signature_text = match read_limited(signature) {
+             Ok(bytes) => bytes,
+             Err(e) => return no_answer(err, signature, e).map(|_| None),
+         };
+-        let signers_text = match read_limited(signers.as_os_str()) {
++        let signers_text = match read_limited(signers) {
+             Ok(bytes) => bytes,
+             Err(e) => return no_answer(err, signers, e).map(|_| None),
+         };
+@@ -143,7 +139,12 @@ impl<'a> SignedFiles<'a> {
+ impl Signed<'_> {
+     /// Whether a listed person signed exactly this receipt, for the purpose `chips-receipt`.
+     pub(crate) fn check(&self) -> io::Result<Check<'_>> {
+-        check_signature(&self.signature, &self.signers, PURPOSE, self.receipt)
++        check_signature(
++            &self.signature,
++            &self.signers,
++            RECEIPT_PURPOSE,
++            self.receipt,
++        )
+     }
+ }
+ 
+-- 
+2.45.1.windows.1
+
+
+From b4c832207af50b13836cac4cd3513fe262ecd460 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 01:03:09 +1100
+Subject: [PATCH 2/3] Day 13, try 2: passes
+
+Repair the five faults that reviewers found in try 1. Each one is
+fixed where it occurs, and the other places that sort or walk the
+same way are fixed too.
+
+- A name that ends with a dot or a space is not clear below docs and
+  below features. Windows drops that end, so a program that opens
+  `notes.` gets `notes`, and the gate could say yes for a requirement
+  that it never saw. The walk that chips find and chips tests share
+  refuses such a name. Its unit test runs on Windows, because Windows
+  cannot make these names. The lock also refuses a `chips.lock.` name,
+  because Windows opens that as the lock.
+- read_lock now runs one function, and then sorts the problems once.
+  Before, a lock with no chips.lock returned before the sort, so the
+  lines of CHIPS.lock, Chips.lock and cHIPS.lock came in the order of
+  the computer.
+- The problems are sorted by the path and then by the line, not by the
+  path alone. This is done in read_lock, in the gate's signature step,
+  in chips find and in chips tests. Two lines with one path, such as
+  two bad names in chips.lock, no longer come in either order.
+- chips save takes the fingerprint of the requirement from chips find,
+  so it does not read the requirement a second time.
+- read_limited calls file_bytes, and does not repeat its body.
+
+cargo fmt --check, cargo clippy with -D warnings and cargo test
+--offline pass on Windows. The cases with linux.sh do not run here. I
+read the new cases of days 9, 10 and 11 against the code, and their
+names and expected lines match.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/file.rs |  9 +++----
+ crates/chips-core/src/tree.rs | 42 ++++++++++++++++++++++++------
+ crates/chips-find/src/walk.rs |  2 +-
+ crates/chips-gate/src/lib.rs  |  6 ++---
+ crates/chips-lock/src/lib.rs  | 12 +++------
+ crates/chips-lock/src/lock.rs | 49 ++++++++++++++++++++++++-----------
+ crates/chips-tests/src/lib.rs |  2 +-
+ 7 files changed, 79 insertions(+), 43 deletions(-)
+
+diff --git a/crates/chips-core/src/file.rs b/crates/chips-core/src/file.rs
+index 98f9a941..206ad09a 100644
+--- a/crates/chips-core/src/file.rs
++++ b/crates/chips-core/src/file.rs
+@@ -27,7 +27,7 @@ pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+ }
+ 
+ /// The largest signature or list of signers that chips reads, in bytes: 1 MiB.
+-const SIGNED_LIMIT: u64 = 1 << 20;
++const SIGNED_LIMIT: usize = 1 << 20;
+ 
+ /// The bytes of the regular file at `path`, when it has at most 1 MiB. A signature and a list of
+ /// signers are read this way.
+@@ -36,11 +36,8 @@ const SIGNED_LIMIT: u64 = 1 << 20;
+ ///
+ /// The error of opening or reading the file, or `larger than 1 MiB`.
+ pub fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
+-    let mut bytes = Vec::new();
+-    open_regular(path)?
+-        .take(SIGNED_LIMIT + 1)
+-        .read_to_end(&mut bytes)?;
+-    if bytes.len() as u64 > SIGNED_LIMIT {
++    let bytes = file_bytes(path, SIGNED_LIMIT)?;
++    if bytes.len() > SIGNED_LIMIT {
+         return Err(io::Error::other("larger than 1 MiB"));
+     }
+     Ok(bytes)
+diff --git a/crates/chips-core/src/tree.rs b/crates/chips-core/src/tree.rs
+index b0c3b542..60360a30 100644
+--- a/crates/chips-core/src/tree.rs
++++ b/crates/chips-core/src/tree.rs
+@@ -29,8 +29,8 @@ pub struct Tree {
+ /// Walks the folder `dir`, whose path in the list is `rel`, and each folder below it.
+ ///
+ /// A name that starts with a dot is skipped, and so is what is below it. A link is refused. A
+-/// folder that has a name that is not UTF-8 or has a control character gets one line, and those
+-/// names are not used. The folder `dir` itself can be a link.
++/// folder that has a name that is not UTF-8, has a control character, or ends with a dot or a space
++/// gets one line, and those names are not used. The folder `dir` itself can be a link.
+ pub fn walk_tree(dir: &Path, rel: &str) -> Tree {
+     let mut tree = Tree::default();
+     // The folders that still wait, each with its path and its path in the list. A list instead of
+@@ -61,6 +61,18 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
+     fs::read_dir(dir).and_then(|entries| entries.collect())
+ }
+ 
++/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name. Windows
++/// drops a dot or a space at the end of a name, so a program that opens `notes.` gets `notes`.
++fn unclear_reason(name: &str) -> Option<&'static str> {
++    if name.chars().any(char::is_control) {
++        Some("a name in this folder has a control character")
++    } else if name.ends_with(['.', ' ']) {
++        Some("a name in this folder ends with a dot or a space")
++    } else {
++        None
++    }
++}
++
+ /// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
+ /// in `waiting`, to be looked at later.
+ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, String)>) {
+@@ -83,12 +95,12 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
+             continue;
+         }
+         match name.to_str() {
+-            Some(text) if !text.chars().any(char::is_control) => {
+-                children.push((text.to_string(), entry));
+-            }
+-            Some(_) => {
+-                unclear.get_or_insert("a name in this folder has a control character");
+-            }
++            Some(text) => match unclear_reason(text) {
++                None => children.push((text.to_string(), entry)),
++                Some(reason) => {
++                    unclear.get_or_insert(reason);
++                }
++            },
+             None => unclear = Some("a name in this folder is not UTF-8"),
+         }
+     }
+@@ -122,3 +134,17 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::unclear_reason;
++
++    #[test]
++    fn a_dot_or_a_space_at_the_end_is_unclear_and_one_inside_is_not() {
++        assert!(unclear_reason("notes.").is_some());
++        assert!(unclear_reason("a.txt ").is_some());
++        assert!(unclear_reason("deep. x").is_none());
++        assert!(unclear_reason("a .txt").is_none());
++        assert!(unclear_reason("a\u{7}b").is_some());
++    }
++}
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index e5245b21..a2a11170 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -93,7 +93,7 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+         }
+     }
+     if !wrong.is_empty() {
+-        wrong.sort_by(|a, b| a.0.cmp(&b.0));
++        wrong.sort();
+         return Err(wrong.into_iter().map(|(_, line)| line).collect());
+     }
+     if rows.is_empty() {
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+index d1a34809..285b0338 100644
+--- a/crates/chips-gate/src/lib.rs
++++ b/crates/chips-gate/src/lib.rs
+@@ -146,8 +146,8 @@ fn gate(
+ }
+ 
+ /// Reads each signature that the lock names, and parses it. A signature that chips does not read
+-/// becomes a problem of the lock, and the problems stay in the order of the paths. The result holds
+-/// each good signature by the id of its receipt.
++/// becomes a problem of the lock, and the problems stay in the order of the path and then of the
++/// line. The result holds each good signature by the id of its receipt.
+ fn read_signatures(lock: &mut Lock) -> BTreeMap<String, Signature> {
+     let mut signatures = BTreeMap::new();
+     for (id, path) in &lock.signatures {
+@@ -161,7 +161,7 @@ fn read_signatures(lock: &mut Lock) -> BTreeMap<String, Signature> {
+                 .push((rel.clone(), format!("{rel}: {reason}"))),
+         }
+     }
+-    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
++    lock.problems.sort();
+     signatures
+ }
+ 
+diff --git a/crates/chips-lock/src/lib.rs b/crates/chips-lock/src/lib.rs
+index ca97677f..43094d86 100644
+--- a/crates/chips-lock/src/lib.rs
++++ b/crates/chips-lock/src/lib.rs
+@@ -6,10 +6,7 @@ mod lock;
+ 
+ pub use lock::{Lock, Stored, read_lock};
+ 
+-use chips_core::{
+-    RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
+-    sha256_hex,
+-};
++use chips_core::{RECEIPT_MAX, check_document, file_bytes, read_receipt, refusal_message};
+ use chips_plugin::{Exit, Plugin, report};
+ use std::collections::HashSet;
+ use std::ffi::OsString;
+@@ -70,11 +67,8 @@ impl Plugin for Save {
+             )?;
+             return Ok(Exit::Fail);
+         };
+-        let today = match open_regular(&folder.join(&row.path)).and_then(sha256_hex) {
+-            Ok(today) => today,
+-            Err(e) => return report(err, &[format!("{}: {e}", row.path)]),
+-        };
+-        if today != new.sha256 {
++        // The fingerprint of the list is the one that `find` read, so the file is not read again.
++        if row.sha256 != new.sha256 {
+             writeln!(
+                 err,
+                 "requirement: the fingerprint is not that of the requirement as it is now"
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index d2c8ab9d..ed238c39 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
+ /// What the lock of a folder holds, as `chips save` and `chips gate` read it.
+ pub struct Lock {
+     /// Each wrong file, with the path that it starts with, and its line for standard error. The
+-    /// list is sorted by the bytes of the paths.
++    /// list is sorted by the bytes of the path, and then by the bytes of the line, so two lines with
++    /// one path come in one order.
+     pub problems: Vec<(String, String)>,
+     /// Each receipt that chips reads with no problem, by the id of its requirement.
+     pub receipts: BTreeMap<String, Stored>,
+@@ -39,6 +40,15 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
+         receipts: BTreeMap::new(),
+         signatures: BTreeMap::new(),
+     };
++    fill(folder, ids, &mut lock);
++    // Every way that `fill` ends comes here, so the problems are in one order for each one.
++    lock.problems.sort();
++    lock
++}
++
++/// Reads the lock of `folder` into `lock`. Each `return` of this function is one way for the read
++/// to end, and [`read_lock`] sorts the problems after each one.
++fn fill(folder: &Path, ids: &HashSet<&str>, lock: &mut Lock) {
+     // When the folder cannot be read, chips does not know whether there is a lock.
+     let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
+         listing
+@@ -52,40 +62,51 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
+                 folder.display()
+             );
+             lock.problems.push(("chips.lock".into(), line));
+-            return lock;
++            return;
+         }
+     };
+-    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
++    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`. A name
++    // with a dot or a space at its end is wrong too, because Windows drops that end.
+     for name in &entries {
+-        if let Some(text) = name.to_str()
+-            && text != "chips.lock"
+-            && text.eq_ignore_ascii_case("chips.lock")
+-        {
++        let Some(text) = name.to_str() else {
++            continue;
++        };
++        if text == "chips.lock" {
++            continue;
++        }
++        if text.eq_ignore_ascii_case("chips.lock") {
+             let line = format!("{text}: the name must be chips.lock, in small letters");
+             lock.problems.push((text.to_string(), line));
++        } else if text
++            .trim_end_matches(['.', ' '])
++            .eq_ignore_ascii_case("chips.lock")
++        {
++            let line =
++                format!("{text}: the name ends with a dot or a space, so it is not chips.lock");
++            lock.problems.push((text.to_string(), line));
+         }
+     }
+     // Only the name exactly as it is decides whether there is a lock.
+     if !entries.iter().any(|name| name == "chips.lock") {
+-        return lock;
++        return;
+     }
+     let path = folder.join("chips.lock");
+     match fs::symlink_metadata(&path) {
+         Ok(meta) if meta.is_symlink() => {
+             let line = "chips.lock: is a link, and chips does not follow a link";
+             lock.problems.push(("chips.lock".into(), line.into()));
+-            return lock;
++            return;
+         }
+         Ok(meta) if !meta.is_dir() => {
+             lock.problems
+                 .push(("chips.lock".into(), "chips.lock: is not a folder".into()));
+-            return lock;
++            return;
+         }
+         Ok(_) => {}
+         Err(e) => {
+             let line = format!("chips.lock: cannot read: {e}");
+             lock.problems.push(("chips.lock".into(), line));
+-            return lock;
++            return;
+         }
+     }
+     let listing = match fs::read_dir(&path) {
+@@ -93,7 +114,7 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
+         Err(e) => {
+             let line = format!("chips.lock: cannot read the folder: {e}");
+             lock.problems.push(("chips.lock".into(), line));
+-            return lock;
++            return;
+         }
+     };
+     let mut items = Vec::new();
+@@ -126,10 +147,8 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
+     let names: HashSet<&str> = items.iter().map(|(name, _)| name.as_str()).collect();
+     for (name, file) in &items {
+         let rel = format!("chips.lock/{name}");
+-        check_entry(&mut lock, &rel, name, file, &names, ids);
++        check_entry(lock, &rel, name, file, &names, ids);
+     }
+-    lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
+-    lock
+ }
+ 
+ /// Checks one file of the lock. `rel` is its path, `name` its name, and `names` the names of all
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index 113df65a..67900954 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -152,7 +152,7 @@ fn tagged(folder: &Path, ids: &HashSet<&str>) -> Result<(Places, Files), Vec<Str
+         }
+     }
+     if !wrong.is_empty() {
+-        wrong.sort_by(|a, b| a.0.cmp(&b.0));
++        wrong.sort();
+         return Err(wrong.into_iter().map(|(_, line)| line).collect());
+     }
+     Ok((places, files))
+-- 
+2.45.1.windows.1
+
+
+From 53ab87efd12fab7b530c219a458547a803da6c0d Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 01:08:02 +1100
+Subject: [PATCH 3/3] Day 13, try 3: passes
+
+Two changes for the review of try 2.
+
+- A folder can have more than one unclear name: not UTF-8, with a
+  control character, or ending with a dot or a space. Before, the
+  line depended on the order in which the computer lists the folder.
+  The reasons now have a fixed priority (not UTF-8, then control
+  character, then dot or space), and a folder gives the first one of
+  its names. Two unit tests run on Windows, with no files: one for
+  the rule of each name, and one that the reason of a folder is the
+  same in any order.
+- The extra rule for a name such as `chips.lock.` in read_lock is
+  removed. Chips opens only the exact name `chips.lock`, and no
+  requirement states the rule. The names that find and tests look up
+  are unchanged.
+
+cargo fmt --check, cargo clippy with -D warnings and cargo test
+--offline pass on Windows.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/tree.rs | 93 ++++++++++++++++++++++++++---------
+ crates/chips-lock/src/lock.rs | 21 ++------
+ 2 files changed, 76 insertions(+), 38 deletions(-)
+
+diff --git a/crates/chips-core/src/tree.rs b/crates/chips-core/src/tree.rs
+index 60360a30..a0fe91f2 100644
+--- a/crates/chips-core/src/tree.rs
++++ b/crates/chips-core/src/tree.rs
+@@ -2,6 +2,7 @@
+ //! folder with its path in the list. Each name, folder or link that chips refuses is a line for
+ //! standard error.
+ 
++use std::ffi::OsStr;
+ use std::fs::{self, DirEntry};
+ use std::io;
+ use std::path::{Path, PathBuf};
+@@ -61,18 +62,54 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
+     fs::read_dir(dir).and_then(|entries| entries.collect())
+ }
+ 
+-/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name. Windows
+-/// drops a dot or a space at the end of a name, so a program that opens `notes.` gets `notes`.
+-fn unclear_reason(name: &str) -> Option<&'static str> {
+-    if name.chars().any(char::is_control) {
+-        Some("a name in this folder has a control character")
+-    } else if name.ends_with(['.', ' ']) {
+-        Some("a name in this folder ends with a dot or a space")
++/// Why a name of a folder is not clear. When a folder has more than one such name, its line gives
++/// the reason that comes first here. So the line does not depend on the order of the computer.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++enum Unclear {
++    /// The name is not UTF-8.
++    NotUtf8,
++    /// The name has a control character.
++    Control,
++    /// The name ends with a dot or a space. Windows drops such an end, so a program that opens
++    /// `notes.` gets `notes`.
++    DotOrSpace,
++}
++
++impl Unclear {
++    /// The reason of a name, or `None` when the name is clear.
++    fn of(name: &OsStr) -> Option<Unclear> {
++        match name.to_str() {
++            None => Some(Unclear::NotUtf8),
++            Some(text) => text_unclear(text),
++        }
++    }
++
++    /// The words of the line for standard error, after the path of the folder.
++    fn words(self) -> &'static str {
++        match self {
++            Unclear::NotUtf8 => "a name in this folder is not UTF-8",
++            Unclear::Control => "a name in this folder has a control character",
++            Unclear::DotOrSpace => "a name in this folder ends with a dot or a space",
++        }
++    }
++}
++
++/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name.
++fn text_unclear(text: &str) -> Option<Unclear> {
++    if text.chars().any(char::is_control) {
++        Some(Unclear::Control)
++    } else if text.ends_with(['.', ' ']) {
++        Some(Unclear::DotOrSpace)
+     } else {
+         None
+     }
+ }
+ 
++/// The reason of a folder after one more unclear name: the reason that comes first in [`Unclear`].
++fn first_reason(current: Option<Unclear>, next: Unclear) -> Option<Unclear> {
++    Some(current.map_or(next, |c| c.min(next)))
++}
++
+ /// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
+ /// in `waiting`, to be looked at later.
+ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, String)>) {
+@@ -94,19 +131,15 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
+         if name.as_encoded_bytes().first() == Some(&b'.') {
+             continue;
+         }
+-        match name.to_str() {
+-            Some(text) => match unclear_reason(text) {
+-                None => children.push((text.to_string(), entry)),
+-                Some(reason) => {
+-                    unclear.get_or_insert(reason);
+-                }
+-            },
+-            None => unclear = Some("a name in this folder is not UTF-8"),
++        match Unclear::of(&name) {
++            // A name that is clear is UTF-8, so the lossy text is the name.
++            None => children.push((name.to_string_lossy().into_owned(), entry)),
++            Some(reason) => unclear = first_reason(unclear, reason),
+         }
+     }
+     if let Some(reason) = unclear {
+         tree.wrong
+-            .push((rel.to_string(), format!("{rel}: {reason}")));
++            .push((rel.to_string(), format!("{rel}: {}", reason.words())));
+     }
+     for (name, entry) in children {
+         let child = format!("{rel}/{name}");
+@@ -137,14 +170,30 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::unclear_reason;
++    use super::{Unclear, first_reason, text_unclear};
+ 
+     #[test]
+     fn a_dot_or_a_space_at_the_end_is_unclear_and_one_inside_is_not() {
+-        assert!(unclear_reason("notes.").is_some());
+-        assert!(unclear_reason("a.txt ").is_some());
+-        assert!(unclear_reason("deep. x").is_none());
+-        assert!(unclear_reason("a .txt").is_none());
+-        assert!(unclear_reason("a\u{7}b").is_some());
++        assert_eq!(text_unclear("notes."), Some(Unclear::DotOrSpace));
++        assert_eq!(text_unclear("a.txt "), Some(Unclear::DotOrSpace));
++        assert_eq!(text_unclear("a\u{7}b"), Some(Unclear::Control));
++        assert_eq!(text_unclear("deep. x"), None);
++        assert_eq!(text_unclear("a .txt"), None);
++    }
++
++    #[test]
++    fn the_reason_of_a_folder_is_the_same_in_any_order() {
++        let reason = |order: &[Unclear]| order.iter().fold(None, |r, k| first_reason(r, *k));
++        let all = [Unclear::DotOrSpace, Unclear::Control, Unclear::NotUtf8];
++        let mut reversed = all;
++        reversed.reverse();
++        assert_eq!(reason(&all), Some(Unclear::NotUtf8));
++        assert_eq!(reason(&reversed), Some(Unclear::NotUtf8));
++        let pair = [Unclear::DotOrSpace, Unclear::Control];
++        assert_eq!(reason(&pair), Some(Unclear::Control));
++        assert_eq!(
++            reason(&[Unclear::Control, Unclear::DotOrSpace]),
++            Some(Unclear::Control)
++        );
+     }
+ }
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index ed238c39..290202d7 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -65,24 +65,13 @@ fn fill(folder: &Path, ids: &HashSet<&str>, lock: &mut Lock) {
+             return;
+         }
+     };
+-    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`. A name
+-    // with a dot or a space at its end is wrong too, because Windows drops that end.
++    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
+     for name in &entries {
+-        let Some(text) = name.to_str() else {
+-            continue;
+-        };
+-        if text == "chips.lock" {
+-            continue;
+-        }
+-        if text.eq_ignore_ascii_case("chips.lock") {
+-            let line = format!("{text}: the name must be chips.lock, in small letters");
+-            lock.problems.push((text.to_string(), line));
+-        } else if text
+-            .trim_end_matches(['.', ' '])
+-            .eq_ignore_ascii_case("chips.lock")
++        if let Some(text) = name.to_str()
++            && text != "chips.lock"
++            && text.eq_ignore_ascii_case("chips.lock")
+         {
+-            let line =
+-                format!("{text}: the name ends with a dot or a space, so it is not chips.lock");
++            let line = format!("{text}: the name must be chips.lock, in small letters");
+             lock.problems.push((text.to_string(), line));
+         }
+     }
+-- 
+2.45.1.windows.1
+
