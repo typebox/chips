@@ -19,7 +19,9 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
 | [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
+| [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
+| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |

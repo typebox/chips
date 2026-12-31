@@ -160,14 +160,14 @@ You learn to take a verdict from a test tool, and not to run the tests yourself.
 - **Needs:** days 5 and 11.
 
 ### Day 13. The gate
-You learn to turn all of this into one yes or no for a pipeline. The hook grows here: a plugin can
-now add findings.
+You learn to turn all of this into one yes or no before a release.
 - **Requirement:** each requirement has a current receipt, or the gate says no. The gate uses no AI
   and no network.
-- **Cases:** all good; no evidence; an old receipt; an empty repository; the same findings in the
-  same order each time.
-- **New words:** gate, finding.
-- **Needs:** days 8, 10 and 12.
+- **Cases:** all good; no receipt; an old receipt; no signature; an empty repository; the same
+  findings in the same order each time.
+- **Judge:** `sha256sum` and `ssh-keygen`, on random repositories.
+- **New words:** finding, gate.
+- **Needs:** days 8 and 10.
 
 ### Day 14. The dictionary
 You learn to check words with no AI: the dictionary says which word to use, and which not.
@@ -213,7 +213,8 @@ You learn to say "we know, and we accept it until this date".
 ### Day 19. The debt
 You learn the difference between "we did not check" and "we shipped less than we promised".
 - **Requirement:** a debt names what is owed and when it is due. A debt past its date stops the
-  gate.
+  gate. The hook grows here: a plugin can now add findings to [the
+  gate](epics/gate/decisions/DD-gate-has-its-own-rule.md).
 - **Cases:** before the date; after it; a debt for a requirement that is gone.
 - **New words:** debt.
 - **Needs:** day 18.
