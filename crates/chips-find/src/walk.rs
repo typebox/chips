@@ -143,7 +143,7 @@ fn visit(dir: &Path, rel: &str, kind: Option<Kind>, walk: &mut Walk) {
                 continue;
             }
         };
-        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
+        if meta.file_type().is_symlink() {
             walk.wrong.push((
                 child.clone(),
                 format!("{child}: is a link, and chips does not follow a link"),
@@ -208,18 +208,4 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
 /// The name of a file without `.md`. It is the id of a document.
 fn stem(name: &str) -> &str {
     name.strip_suffix(".md").unwrap_or(name)
-}
-
-/// Whether `meta` is a reparse point, such as a junction. Windows makes these, and a junction is a
-/// link too. Other computers have none.
-#[cfg(windows)]
-fn is_reparse_point(meta: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    // FILE_ATTRIBUTE_REPARSE_POINT
-    meta.file_attributes() & 0x400 != 0
-}
-
-#[cfg(not(windows))]
-fn is_reparse_point(_: &fs::Metadata) -> bool {
-    false
 }
