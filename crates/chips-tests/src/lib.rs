@@ -2,8 +2,8 @@
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
 //! test. The command `chips verdicts` uses the same list through [`list`]. The command
 //! `chips rust-tests` uses the same walk, messages and list through [`list_with`] and [`command`].
-//! The command `chips dotnet-tests` uses [`list_all`], because it reads every file before it judges
-//! a tag.
+//! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
+//! a constant of another file.
 
 mod gherkin;
 
@@ -26,7 +26,7 @@ type Places = BTreeSet<(String, String, usize)>;
 type Files = BTreeMap<String, Vec<u8>>;
 
 /// The lines of the tests of a file, each with the ids that its tags name. A test is a scenario
-/// of Gherkin or a function in Rust, and its line is the line that a person looks for.
+/// of Gherkin, a function in Rust or a method in C#, and its line is the line that a person looks for.
 pub type TaggedTests = BTreeSet<(usize, String)>;
 
 /// Reads one file of a list. It gives the line of each test with each id that its tags name, or
@@ -34,11 +34,12 @@ pub type TaggedTests = BTreeSet<(usize, String)>;
 /// text it gets has no U+FEFF at its start, for any reader.
 pub type Scan = fn(&str, &HashSet<&str>) -> Result<TaggedTests, Refusal>;
 
-/// Reads all files of a list at once: it gets the texts of the files that chips can read, and it
-/// gives one result for each of them, in the same order. Each text is judged as [`Scan`] judges one.
+/// Reads all texts of a list at once. It gives one result for each text, in the same order. The
+/// result for one text can depend on the others, because a tag can need a constant of another text.
 pub type ScanAll<'f> = dyn Fn(&[&str], &HashSet<&str>) -> Vec<Result<TaggedTests, Refusal>> + 'f;
 
-/// One test of a requirement, whose tag names it: a scenario of Gherkin or a function in Rust.
+/// One test of a requirement, whose tag names it: a scenario of Gherkin, a function in Rust or a
+/// method in C#.
 pub struct Test {
     /// The path of its file in the list, such as `features/house.feature`.
     pub path: String,
@@ -141,20 +142,18 @@ pub fn list_with(
     ext: &str,
     scan: Scan,
 ) -> Result<Listing, Vec<String>> {
-    list_all(folder, dirs, ext, &|texts, ids| {
+    list_read_together(folder, dirs, ext, &|texts, ids| {
         texts.iter().map(|text| scan(text, ids)).collect()
     })
 }
 
-/// Lists each requirement of `chips find` with the tests that name it. `scan` judges all files at
-/// once: it gets the texts of the files that chips can read, and it gives one result for each of
-/// them, in the same order, as [`Scan`] does for one. chips reads every file first, so a tag can
-/// need a constant of another file.
+/// Lists each requirement of `chips find` with the tests that name it. All files are read together
+/// first, and `scan` gets all their texts at once, so a tag can need a constant of another file.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
-pub fn list_all(
+pub fn list_read_together(
     folder: &Path,
     dirs: &[&str],
     ext: &str,
@@ -200,8 +199,9 @@ fn tagged(
     ids: &HashSet<&str>,
 ) -> Result<(Places, Files), Vec<String>> {
     let mut wrong = Vec::new();
-    // Every file is read before any tag is judged, because a tag can need a constant of another file.
-    let mut read: Vec<(String, Vec<u8>)> = Vec::new();
+    // Every file is read and checked as text before any tag is judged, because a tag can need a
+    // constant of another file. Each kept file keeps its path, its bytes and its text.
+    let mut kept: Vec<(String, Vec<u8>, String)> = Vec::new();
     for dir in dirs {
         let path = match entry_named(folder, dir) {
             Ok(Some(path)) if path.is_dir() => path,
@@ -221,37 +221,33 @@ fn tagged(
         let tree = walk_tree(&path, dir);
         wrong.extend(tree.wrong);
         for file in tree.files.iter().filter(|f| f.name.ends_with(ext)) {
-            match read_bytes(file) {
-                Ok(bytes) => read.push((file.rel.clone(), bytes)),
+            match read_text(file) {
+                Ok((bytes, text)) => kept.push((file.rel.clone(), bytes, text)),
                 Err(line) => wrong.push((file.rel.clone(), line)),
             }
         }
     }
-    // A file that is not text is refused, and the other files are judged without it.
-    let mut kept = Vec::new();
-    let mut texts = Vec::new();
-    for (k, (rel, bytes)) in read.iter().enumerate() {
-        match text_of(bytes) {
-            // A U+FEFF at the start is not a part of the text, for any reader.
-            Ok(text) => {
-                kept.push(k);
-                texts.push(text.strip_prefix('\u{feff}').unwrap_or(text));
-            }
-            Err(refusal) => wrong.push((rel.clone(), refusal_message(rel, &refusal))),
-        }
+    let texts: Vec<&str> = kept.iter().map(|(_, _, text)| text.as_str()).collect();
+    let results = scan(&texts, ids);
+    if results.len() != kept.len() {
+        let line = format!(
+            "chips: the reader gave {} answers for {} files",
+            results.len(),
+            kept.len()
+        );
+        return Err(vec![line]);
     }
     let mut places = BTreeSet::new();
     let mut files = BTreeMap::new();
-    for (k, result) in kept.into_iter().zip(scan(&texts, ids)) {
-        let (rel, bytes) = &read[k];
+    for ((rel, bytes, _), result) in kept.into_iter().zip(results) {
         match result {
             Ok(tests) => {
                 if !tests.is_empty() {
-                    files.insert(rel.clone(), bytes.clone());
+                    files.insert(rel.clone(), bytes);
                 }
                 places.extend(tests.into_iter().map(|(line, id)| (id, rel.clone(), line)));
             }
-            Err(refusal) => wrong.push((rel.clone(), refusal_message(rel, &refusal))),
+            Err(refusal) => wrong.push((rel.clone(), refusal_message(&rel, &refusal))),
         }
     }
     if !wrong.is_empty() {
@@ -261,8 +257,17 @@ fn tagged(
     Ok((places, files))
 }
 
-/// Reads the bytes of one file of a list. A file that chips cannot read gives its line for
-/// standard error.
-fn read_bytes(file: &TreeFile) -> Result<Vec<u8>, String> {
-    file_bytes(&file.disk, MAX_LEN).map_err(|e| format!("{}: cannot read the file: {e}", file.rel))
+/// Reads one file of a list and checks that it is text. It gives its bytes and its text, without a
+/// U+FEFF at its start, or the line for standard error when chips cannot read or refuses the file.
+fn read_text(file: &TreeFile) -> Result<(Vec<u8>, String), String> {
+    let bytes = file_bytes(&file.disk, MAX_LEN)
+        .map_err(|e| format!("{}: cannot read the file: {e}", file.rel))?;
+    match text_of(&bytes) {
+        // A U+FEFF at the start is not a part of the text, for any reader.
+        Ok(text) => {
+            let text = text.strip_prefix('\u{feff}').unwrap_or(text).to_string();
+            Ok((bytes, text))
+        }
+        Err(refusal) => Err(refusal_message(&file.rel, &refusal)),
+    }
 }

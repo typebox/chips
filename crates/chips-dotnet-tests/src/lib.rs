@@ -1,7 +1,7 @@
 //! The command `chips dotnet-tests <folder>`: each requirement of `chips find`, with each test in C#
 //! below the folders `src`, `test` and `tests` of `<folder>` whose tag names it. chips reads the tags
-//! only, and it runs no test. The walk, the messages and the list are those of `chips tests`. The
-//! constants of all files are read before the first tag is judged, so `reader` reads all files.
+//! only, and it runs no test. The walk, the messages and the list are those of `chips tests`. All
+//! files are read together, because a tag can need a constant of another file.
 
 mod reader;
 
@@ -34,12 +34,11 @@ impl Plugin for DotnetTests {
 }
 
 /// Lists each requirement of `chips find` with the tests in C# that name it. Each file with a name
-/// that ends with `.cs` below `src`, `test` or `tests` is read once, and the constants of all of
-/// them are known before a tag is judged.
+/// that ends with `.cs` below `src`, `test` or `tests` is read once, and all of them are read together.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
 fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
-    chips_tests::list_all(folder, &FOLDERS, ".cs", &reader::tagged_tests)
+    chips_tests::list_read_together(folder, &FOLDERS, ".cs", &reader::tagged_tests)
 }

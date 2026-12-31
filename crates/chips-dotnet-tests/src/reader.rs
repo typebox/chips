@@ -1,8 +1,9 @@
 //! Reads the files of C# as far as chips needs them: the line of each test, and the ids of the
 //! requirements that its tags name. Every file is read in three steps. First its code is cut into
-//! tokens, with the comments, the characters and the strings left out. Then the constants of all
-//! files are known. Last, the tags are judged. Each step goes once through the tokens, and nothing
-//! calls itself, so a text of any shape takes a time that grows with its size.
+//! tokens: a comment gives none, a character gives an `Other` token, and a string gives a `Str`
+//! token when it is at the top of the code. Then the constants of all files are settled. Last, the
+//! tags are read against the ids and the constants. Each step goes once through the tokens, and
+//! nothing calls itself, so a text of any shape takes a time that grows with its size.
 
 use chips_core::Refusal;
 use chips_tests::TaggedTests;
@@ -17,10 +18,14 @@ const STRING: &str = "a string does not end";
 const SECTION: &str = "a section does not end, so no ] closes it";
 const TAG_FORM: &str = "a tag must be Requirement(\"id\") with one plain string and no backslash, or Requirement(Name)";
 const NOT_AN_ID: &str = "a tag names no requirement of the list";
+const CONSTANT_NOT_AN_ID: &str =
+    "the string of this constant names no requirement of the list: change it to the id";
 const NO_TEST: &str = "a tag must be on a test: a method after its section, with a test attribute";
-const NO_CONSTANT: &str = "a tag names a constant that chips does not find as const string";
-const UNCLEAR: &str = "a tag names a constant whose string chips cannot read as one plain string";
-const TWO_STRINGS: &str = "a tag names a constant with two different strings";
+const NO_CONSTANT: &str =
+    "no constant of this name is in the files: write const string Name = \"RQ-id\";";
+const UNCLEAR: &str = "this constant has no clear string: its value must be one plain string, as in const string Name = \"RQ-id\";";
+const TWO_STRINGS: &str =
+    "two constants of this name have different strings: keep one string for it";
 
 /// The words that end the name of a test attribute, as in `[Fact]` or `[TestCase(1)]`.
 const TEST_ENDINGS: [&str; 6] = [
@@ -32,14 +37,14 @@ const TEST_ENDINGS: [&str; 6] = [
     "TestMethod",
 ];
 
-/// The kind of a token of code. A word keeps its `@`, and a string has its text when it is a plain
-/// string with no `$`, and an empty text otherwise.
+/// The kind of a token of code. A word keeps its `@`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tok<'a> {
     /// A word, such as a name or a keyword.
     Word(&'a str),
-    /// A string of code.
-    Str { text: &'a str, plain: bool },
+    /// A string of code. Its text is given only for a plain string with no `$` and no backslash,
+    /// the only string that a tag or a constant can use.
+    Str(Option<&'a str>),
     /// `[`
     Open,
     /// `]`
@@ -85,28 +90,28 @@ enum Form {
 
 /// A string that is open: its form, its number of `$`, the byte where its text starts, and its line.
 #[derive(Clone, Copy, Debug)]
-struct Open {
+struct OpenString {
     form: Form,
     dollars: usize,
     from: usize,
     line: usize,
 }
 
-/// A part of a string that the lexer is in. A string at the top of the code is the bottom frame,
-/// and each hole or format of it lies above it.
+/// A part that the lexer is in while a string is open. The string at the top of the code is the
+/// bottom frame, and each hole and format of it lies above it.
 #[derive(Clone, Copy, Debug)]
 enum Frame {
     /// The code of a hole, with the brackets open in it, and the string that holds the hole.
-    Hole { depth: usize, string: Open },
+    Hole { depth: usize, string: OpenString },
     /// The text of a string.
-    Text(Open),
+    Text(OpenString),
     /// The format of a hole: its text up to the `}`.
-    Format(Open),
+    Format(OpenString),
 }
 
 impl Frame {
     /// The string that this frame belongs to.
-    fn string(self) -> Open {
+    fn string(self) -> OpenString {
         match self {
             Frame::Hole { string, .. } | Frame::Text(string) | Frame::Format(string) => string,
         }
@@ -124,32 +129,92 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || (!c.is_ascii() && !c.is_whitespace())
 }
 
+/// The character after `c`, which starts `rest`.
+fn next_char(rest: &str, c: char) -> Option<char> {
+    rest[c.len_utf8()..].chars().next()
+}
+
 /// The number of bytes at the start of `rest` that are `mark`.
 fn run(rest: &str, mark: u8) -> usize {
     rest.bytes().take_while(|&b| b == mark).count()
 }
 
-/// The start of a string at the start of `rest`: its length in bytes, its form, and its number of
-/// `$`. A string has `$` and `@` before its `"`, and a raw string has three quotes or more.
-fn string_start(rest: &str) -> Option<(usize, Form, usize)> {
+/// Where a string starts. The `marks` bytes before it are no string, and the `len` bytes from there
+/// are its opening, up to and with its first quote, or with all its quotes for a raw string.
+#[derive(Debug, PartialEq, Eq)]
+struct Start {
+    marks: usize,
+    len: usize,
+    form: Form,
+    dollars: usize,
+}
+
+/// The string that starts in the run of `$` and `@` at the start of `rest`, when a `"` follows the
+/// run. The forms are `"`, `@"`, `$"`, `$@"` and `@$"`, and a raw string is `$` before three quotes
+/// or more. The first `$` of a raw string is its start, and the marks before it are no string. Else
+/// the last `$` or `@` of the run starts the string, and the marks before it are no string.
+fn string_start(rest: &str) -> Option<Start> {
     let bytes = rest.as_bytes();
-    let prefix = bytes
+    let run = bytes
         .iter()
         .take_while(|&&b| b == b'$' || b == b'@')
         .count();
-    if bytes.get(prefix) != Some(&b'"') {
+    if bytes.get(run) != Some(&b'"') {
         return None;
     }
-    let dollars = bytes[..prefix].iter().filter(|&&b| b == b'$').count();
-    let verbatim = bytes[..prefix].contains(&b'@');
-    let quotes = run(rest.get(prefix..).unwrap_or(""), b'"');
-    if verbatim {
-        Some((prefix + 1, Form::Verbatim, dollars))
-    } else if quotes >= 3 {
-        Some((prefix + quotes, Form::Raw(quotes), dollars))
-    } else {
-        Some((prefix + 1, Form::Plain, dollars))
+    let quotes = bytes[run..].iter().take_while(|&&b| b == b'"').count();
+    let tail = bytes[..run]
+        .iter()
+        .rev()
+        .take_while(|&&b| b == b'$')
+        .count();
+    if quotes >= 3 && tail > 0 {
+        return Some(Start {
+            marks: run - tail,
+            len: tail + quotes,
+            form: Form::Raw(quotes),
+            dollars: tail,
+        });
     }
+    if run == 0 {
+        // Three quotes or more, with no `$`, is a raw string too.
+        let form = if quotes >= 3 {
+            Form::Raw(quotes)
+        } else {
+            Form::Plain
+        };
+        let len = if quotes >= 3 { quotes } else { 1 };
+        return Some(Start {
+            marks: 0,
+            len,
+            form,
+            dollars: 0,
+        });
+    }
+    let last = bytes[run - 1];
+    let pair = run >= 2 && matches!((bytes[run - 2], last), (b'$', b'@') | (b'@', b'$'));
+    Some(if pair {
+        Start {
+            marks: run - 2,
+            len: 3,
+            form: Form::Verbatim,
+            dollars: 1,
+        }
+    } else if last == b'$' {
+        Start {
+            marks: run - 1,
+            len: 2,
+            form: Form::Plain,
+            dollars: 1,
+        }
+    } else {
+        Start {
+            marks: run - 1,
+            len: 2,
+            form: Form::Verbatim,
+            dollars: 0,
+        }
+    })
 }
 
 /// The length in bytes of the character that starts at `rest`, which begins with `'`. It ends at the
@@ -174,9 +239,9 @@ fn char_len(rest: &str) -> Option<usize> {
     None
 }
 
-/// Cuts the code of a file into tokens. A comment, a character and a string give no token of their
-/// own, except that a string at the top of the code gives one. A part that does not end is the
-/// wrong line.
+/// Cuts the code of a file into tokens. A comment gives none. A character gives an `Other` token,
+/// and a string gives a `Str` token when it is at the top of the code. A part that does not end is
+/// the wrong line.
 fn lex(src: &str) -> Result<Vec<Token<'_>>, Fault> {
     let mut lx = Lexer {
         src,
@@ -215,16 +280,17 @@ impl<'a> Lexer<'a> {
     /// The text from `pos` to the end.
     fn rest(&self) -> &'a str {
         let src: &'a str = self.src;
-        src.get(self.pos..).unwrap_or("")
+        &src[self.pos..]
     }
 
     /// Moves `pos` on by `n` bytes, and counts the `\n` that it passes.
-    fn go(&mut self, n: usize) -> Result<(), Fault> {
+    fn go(&mut self, n: usize) {
         let to = self.pos + n;
-        let passed = self.src.as_bytes().get(self.pos..to).unwrap_or(&[]);
-        self.line += passed.iter().filter(|&&b| b == b'\n').count();
+        self.line += self.src.as_bytes()[self.pos..to]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count();
         self.pos = to;
-        Ok(())
     }
 
     /// Adds a token on the current line. Only the code of the file has tokens.
@@ -242,7 +308,7 @@ impl<'a> Lexer<'a> {
 
     /// Whether `pos` is the first character that is not whitespace on its line.
     fn starts_line(&self) -> bool {
-        let before = self.src.get(..self.pos).unwrap_or("");
+        let before = &self.src[..self.pos];
         match before
             .chars()
             .rev()
@@ -256,7 +322,7 @@ impl<'a> Lexer<'a> {
     /// Reads a character of code, outside a string or in the code of a hole.
     fn code(&mut self, c: char) -> Result<(), Fault> {
         let rest = self.rest();
-        let next = rest.get(c.len_utf8()..).and_then(|r| r.chars().next());
+        let next = next_char(rest, c);
         if let Some(&Frame::Hole { depth, string }) = self.stack.last() {
             let top = self.stack.len() - 1;
             let frame = match c {
@@ -264,7 +330,8 @@ impl<'a> Lexer<'a> {
                 ':' if depth == 0 => Frame::Format(string),
                 '}' if depth == 0 => {
                     self.stack.pop();
-                    return self.go(1);
+                    self.go(1);
+                    return Ok(());
                 }
                 '(' | '[' | '{' => Frame::Hole {
                     depth: depth + 1,
@@ -274,12 +341,11 @@ impl<'a> Lexer<'a> {
                     depth: depth.saturating_sub(1),
                     string,
                 },
-                _ => {
-                    return self.code_other(c, rest, next);
-                }
+                _ => return self.code_other(c, rest, next),
             };
             self.stack[top] = frame;
-            return self.go(1);
+            self.go(1);
+            return Ok(());
         }
         self.code_other(c, rest, next)
     }
@@ -288,29 +354,33 @@ impl<'a> Lexer<'a> {
     fn code_other(&mut self, c: char, rest: &'a str, next: Option<char>) -> Result<(), Fault> {
         let hole = matches!(self.stack.last(), Some(Frame::Hole { .. }));
         if c.is_whitespace() {
-            self.go(c.len_utf8())
+            self.go(c.len_utf8());
         } else if (c == '#' && !hole && self.starts_line()) || (c == '/' && next == Some('/')) {
             let end = rest.find(is_line_end).unwrap_or(rest.len());
-            self.go(end)
+            self.go(end);
         } else if c == '/' && next == Some('*') {
             let end = rest[2..]
                 .find("*/")
                 .ok_or_else(|| self.fail(self.line, COMMENT))?;
-            self.go(end + 4)
-        } else if let Some((len, form, dollars)) = string_start(rest) {
-            let from = self.pos + len;
+            self.go(end + 4);
+        } else if let Some(start) = string_start(rest) {
+            if start.marks > 0 {
+                self.emit(Tok::Other);
+                self.go(start.marks);
+            }
+            let from = self.pos + start.len;
             let line = self.line;
-            self.stack.push(Frame::Text(Open {
-                form,
-                dollars,
+            self.stack.push(Frame::Text(OpenString {
+                form: start.form,
+                dollars: start.dollars,
                 from,
                 line,
             }));
-            self.go(len)
+            self.go(start.len);
         } else if c == '\'' {
             let len = char_len(rest).ok_or_else(|| self.fail(self.line, CHARACTER))?;
             self.emit(Tok::Other);
-            self.go(len)
+            self.go(len);
         } else if is_word(c) || (c == '@' && next.is_some_and(is_word)) {
             let start = usize::from(c == '@');
             let len = start
@@ -318,15 +388,15 @@ impl<'a> Lexer<'a> {
                     .find(|ch| !is_word(ch))
                     .unwrap_or(rest.len() - start);
             self.emit(Tok::Word(&rest[..len]));
-            self.go(len)
+            self.go(len);
         } else if c == '$' || c == '@' {
-            // No string starts in this run of `$` and `@`, so the whole run is one mark.
+            // No string starts in this run of `$` and `@`, so the whole run is marks.
             let len = rest.find(|ch| ch != '$' && ch != '@').unwrap_or(rest.len());
             self.emit(Tok::Other);
-            self.go(len)
+            self.go(len);
         } else if c == ':' && next == Some(':') {
             self.emit(Tok::Colons);
-            self.go(2)
+            self.go(2);
         } else {
             let tok = match c {
                 '[' => Tok::Open,
@@ -343,145 +413,161 @@ impl<'a> Lexer<'a> {
                 _ => Tok::Other,
             };
             self.emit(tok);
-            self.go(c.len_utf8())
+            self.go(c.len_utf8());
         }
+        Ok(())
     }
 
-    /// Reads a character of the text of a string `s`. A hole starts at a `{` after the `$`.
-    fn text(&mut self, s: Open, c: char) -> Result<(), Fault> {
+    /// Reads a character of the text of a string `s`. A `{` starts a hole when the string has a `$`.
+    fn text(&mut self, s: OpenString, c: char) -> Result<(), Fault> {
         let rest = self.rest();
-        let next = rest.get(c.len_utf8()..).and_then(|r| r.chars().next());
+        let next = next_char(rest, c);
         match (s.form, c) {
             (Form::Raw(quotes), '"') => {
                 let n = run(rest, b'"');
                 if n >= quotes {
-                    self.close(s, n)
+                    self.close(s, n);
                 } else {
-                    self.go(n)
+                    self.go(n);
                 }
             }
             (Form::Raw(_), '{') if s.dollars > 0 => {
                 let n = run(rest, b'{');
                 if n >= s.dollars {
-                    self.hole(s, n)
+                    self.hole(s, n);
                 } else {
-                    self.go(n)
+                    self.go(n);
                 }
             }
             (Form::Verbatim, '"') if next == Some('"') => self.go(2),
             (Form::Plain | Form::Verbatim, '"') => self.close(s, 1),
             (Form::Plain, '\\') => match next {
                 Some(escaped) if !is_line_end(escaped) => self.go(1 + escaped.len_utf8()),
-                _ => Err(self.fail(self.line, STRING)),
+                _ => return Err(self.fail(self.line, STRING)),
             },
-            (Form::Plain, _) if is_line_end(c) => Err(self.fail(self.line, STRING)),
+            (Form::Plain, _) if is_line_end(c) => return Err(self.fail(self.line, STRING)),
             (_, '{') if s.dollars > 0 => {
                 if next == Some('{') {
-                    self.go(2)
+                    self.go(2);
                 } else {
-                    self.hole(s, 1)
+                    self.hole(s, 1);
                 }
             }
             _ => self.go(c.len_utf8()),
         }
+        Ok(())
     }
 
     /// Closes the string `s` at `pos`, and goes on past its `n` bytes of quotes. A string at the top
-    /// of the code gives its token, with its text when it is a plain string with no `$`.
-    fn close(&mut self, s: Open, n: usize) -> Result<(), Fault> {
-        let src = self.src;
+    /// of the code gives its token: its text when it is a plain string with no `$` and no backslash.
+    fn close(&mut self, s: OpenString, n: usize) {
         let plain = s.form == Form::Plain && s.dollars == 0;
         let text = if plain {
-            src.get(s.from..self.pos).unwrap_or("")
+            let text = &self.src[s.from..self.pos];
+            (!text.contains('\\')).then_some(text)
         } else {
-            ""
+            None
         };
         self.stack.pop();
         if self.stack.is_empty() {
-            self.out.push((Tok::Str { text, plain }, s.line));
+            self.out.push((Tok::Str(text), s.line));
         }
-        self.go(n)
+        self.go(n);
     }
 
     /// Starts a hole of the string `s`, and goes on past its `n` bytes of `{`.
-    fn hole(&mut self, s: Open, n: usize) -> Result<(), Fault> {
+    fn hole(&mut self, s: OpenString, n: usize) {
         self.stack.push(Frame::Hole {
             depth: 0,
             string: s,
         });
-        self.go(n)
+        self.go(n);
     }
 
     /// Reads a character of the format of a hole: the text up to its `}`.
-    fn format(&mut self, s: Open, c: char) -> Result<(), Fault> {
+    fn format(&mut self, s: OpenString, c: char) -> Result<(), Fault> {
         let plain = s.form == Form::Plain;
-        let next = self
-            .rest()
-            .get(c.len_utf8()..)
-            .and_then(|r| r.chars().next());
+        let next = next_char(self.rest(), c);
         match c {
             '}' => {
                 self.stack.pop();
-                self.go(1)
+                self.go(1);
             }
             '\\' if plain => match next {
                 Some(escaped) if !is_line_end(escaped) => self.go(1 + escaped.len_utf8()),
-                _ => Err(self.fail(self.line, STRING)),
+                _ => return Err(self.fail(self.line, STRING)),
             },
-            _ if plain && is_line_end(c) => Err(self.fail(self.line, STRING)),
+            _ if plain && is_line_end(c) => return Err(self.fail(self.line, STRING)),
             _ => self.go(c.len_utf8()),
         }
+        Ok(())
     }
 }
 
-/// The constants of all files: for each name, the string of each constant with that name, or
-/// `None` where that constant has no clear string.
-type Constants<'a> = HashMap<&'a str, Vec<Option<&'a str>>>;
+/// What is settled about the constants of one name, over all files. A name with two strings and a
+/// name with a constant that has no clear string are wrong for every tag, and the second one wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Settled<'a> {
+    /// Every constant of this name has this one plain string.
+    Text(&'a str),
+    /// Two constants of this name have different strings.
+    Two,
+    /// A constant of this name has no clear string.
+    Unclear,
+}
 
-/// Takes the constants of the declaration at `start`, which is `const string Name = "text"` with
-/// more names after each `,`. It gives the index to go on from, or `None` when there is no such
-/// declaration. A value that is no plain string ends the names at the next `;`.
-fn declaration<'a>(tokens: &[Token<'a>], start: usize, found: &mut Constants<'a>) -> Option<usize> {
-    let head = tokens.get(start..)?;
-    let [
-        (Tok::Word("const"), _),
-        (Tok::Word("string"), _),
-        (Tok::Word(name), _),
-        (Tok::Equals, _),
-        ..,
-    ] = head
-    else {
-        return None;
-    };
-    let mut name: &'a str = name;
-    let mut eq = start + 3;
+/// Merges what one constant says into what is settled about its name. The merge does not depend on
+/// the order of the constants.
+fn settle<'a>(kept: Settled<'a>, new: Settled<'a>) -> Settled<'a> {
+    match (kept, new) {
+        (Settled::Unclear, _) | (_, Settled::Unclear) => Settled::Unclear,
+        (Settled::Two, _) | (_, Settled::Two) => Settled::Two,
+        (Settled::Text(a), Settled::Text(b)) if a == b => Settled::Text(a),
+        _ => Settled::Two,
+    }
+}
+
+/// The settled state of the constants of all files, by name.
+type Constants<'a> = HashMap<&'a str, Settled<'a>>;
+
+/// Adds one constant named `name`, with what it says, to the constants.
+fn add_constant<'a>(found: &mut Constants<'a>, name: &'a str, says: Settled<'a>) {
+    found
+        .entry(name)
+        .and_modify(|kept| *kept = settle(*kept, says))
+        .or_insert(says);
+}
+
+/// Reads the declaration of constants whose names begin at `at`, which is the token after
+/// `const string`. It takes `Name = "text"`, and each further `, Name = "text"`, up to the `;`. A
+/// value that is no plain string makes its name unclear, and skips to the `;`. It gives the index to
+/// go on from.
+fn declaration<'a>(tokens: &[Token<'a>], mut at: usize, found: &mut Constants<'a>) -> usize {
     loop {
-        let value = match (tokens.get(eq + 1), tokens.get(eq + 2)) {
-            (Some((Tok::Str { text, plain: true }, _)), Some((Tok::Comma | Tok::Semi, _)))
-                if !text.contains('\\') =>
-            {
-                Some(*text)
-            }
-            _ => None,
+        let (Some(&(Tok::Word(name), _)), Some(&(Tok::Equals, _))) =
+            (tokens.get(at), tokens.get(at + 1))
+        else {
+            return at;
         };
-        let Some(value) = value else {
-            found.entry(name).or_default().push(None);
-            let rest = tokens.get(eq + 1..).unwrap_or(&[]);
-            return Some(match rest.iter().position(|(tok, _)| *tok == Tok::Semi) {
-                Some(p) => eq + p + 2,
-                None => tokens.len(),
-            });
-        };
-        found.entry(name).or_default().push(Some(value));
-        if let Some((Tok::Semi, _)) = tokens.get(eq + 2) {
-            return Some(eq + 3);
-        }
-        match (tokens.get(eq + 3), tokens.get(eq + 4)) {
-            (Some((Tok::Word(next), _)), Some((Tok::Equals, _))) => {
-                name = *next;
-                eq += 4;
+        let value = tokens.get(at + 2).map(|t| t.0);
+        let after = tokens.get(at + 3).map(|t| t.0);
+        match (value, after) {
+            (Some(Tok::Str(Some(text))), Some(Tok::Comma)) => {
+                add_constant(found, name, Settled::Text(text));
+                at += 4;
             }
-            _ => return Some(eq + 3),
+            (Some(Tok::Str(Some(text))), Some(Tok::Semi)) => {
+                add_constant(found, name, Settled::Text(text));
+                return at + 4;
+            }
+            _ => {
+                add_constant(found, name, Settled::Unclear);
+                let rest = &tokens[(at + 2).min(tokens.len())..];
+                return match rest.iter().position(|t| t.0 == Tok::Semi) {
+                    Some(p) => at + 2 + p + 1,
+                    None => tokens.len(),
+                };
+            }
         }
     }
 }
@@ -489,27 +575,31 @@ fn declaration<'a>(tokens: &[Token<'a>], start: usize, found: &mut Constants<'a>
 /// Adds the constants of the tokens of one file to `found`.
 fn constants<'a>(tokens: &[Token<'a>], found: &mut Constants<'a>) {
     let mut i = 0;
-    while i < tokens.len() {
-        i = declaration(tokens, i, found).unwrap_or(i + 1);
+    while i + 1 < tokens.len() {
+        if tokens[i].0 == Tok::Word("const") && tokens[i + 1].0 == Tok::Word("string") {
+            i = declaration(tokens, i + 2, found);
+        } else {
+            i += 1;
+        }
     }
 }
 
-/// What a tag names: a plain string, or the last word of a constant.
+/// What a tag names: a plain string, or the last word of a dotted name of a constant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Arg<'a> {
-    /// A string with no backslash, such as `"RQ-one-door"`.
+    /// A plain string with no backslash, such as `"RQ-one-door"`.
     Text(&'a str),
     /// The last word of a dotted name, such as `OneDoor` in `Rq.OneDoor`.
     Name(&'a str),
 }
 
-/// The argument of a tag, when the tokens after its name are `(`, the argument and `)`.
+/// The argument of a tag: the tokens after its name, when they are `(`, the argument and `)`.
 fn tag_arg<'a>(form: &[Token<'a>]) -> Option<Arg<'a>> {
     let [(Tok::LParen, _), inner @ .., (Tok::RParen, _)] = form else {
         return None;
     };
     match inner {
-        [(Tok::Str { text, plain: true }, _)] if !text.contains('\\') => Some(Arg::Text(text)),
+        [(Tok::Str(Some(text)), _)] => Some(Arg::Text(text)),
         [(Tok::Word(first), _), tail @ ..] if tail.len() % 2 == 0 => {
             let mut last: &'a str = first;
             for pair in tail.chunks(2) {
@@ -550,8 +640,9 @@ fn starts_section(tokens: &[Token<'_>], i: usize, last_close: Option<usize>) -> 
         || last_close == Some(i - 1)
 }
 
-/// The state of the check of one file: the tags that wait for their method, and the tests found.
-struct Checker<'a, 'c> {
+/// The state of the reading of the tags of one file: the tags that wait for their method, and the
+/// tests found.
+struct Tagger<'a, 'c> {
     ids: &'c HashSet<&'c str>,
     consts: &'c Constants<'a>,
     /// The tags of the group of sections that is open: the line of each, and its id.
@@ -566,7 +657,7 @@ struct Checker<'a, 'c> {
     fault: Option<Fault>,
 }
 
-impl<'a> Checker<'a, '_> {
+impl<'a> Tagger<'a, '_> {
     /// Keeps the wrong line with the lowest number.
     fn fault(&mut self, line: usize, reason: &'static str) {
         if self.fault.is_none_or(|(kept, _)| line < kept) {
@@ -588,29 +679,28 @@ impl<'a> Checker<'a, '_> {
                 Tok::LParen | Tok::Open | Tok::LBrace => depth += 1,
                 Tok::RParen | Tok::Close | Tok::RBrace => depth = depth.saturating_sub(1),
                 Tok::Comma if depth == 0 => {
-                    self.attribute(body.get(from..j).unwrap_or(&[]), method);
+                    self.attribute(&body[from..j], method);
                     from = j + 1;
                 }
                 _ => {}
             }
         }
-        self.attribute(body.get(from..).unwrap_or(&[]), method);
+        self.attribute(&body[from..], method);
         self.group_open = true;
     }
 
     /// Reads one attribute. Its name can make the method a test, and a tag in it joins the group.
-    /// An attribute with no name is no tag and no mistake.
+    /// An attribute with no name, such as one that starts with `::`, is no tag and no mistake.
     fn attribute(&mut self, attr: &[Token<'a>], method: bool) {
-        let mut k = usize::from(matches!(attr.first(), Some((Tok::Colons, _))));
-        let Some(&(Tok::Word(first), line)) = attr.get(k) else {
+        let Some(&(Tok::Word(first), line)) = attr.first() else {
             return;
         };
         let mut last: &'a str = first;
-        k += 1;
-        while let (Some((Tok::Dot | Tok::Colons, _)), Some((Tok::Word(word), _))) =
+        let mut k = 1;
+        while let (Some(&(Tok::Dot | Tok::Colons, _)), Some(&(Tok::Word(word), _))) =
             (attr.get(k), attr.get(k + 1))
         {
-            last = *word;
+            last = word;
             k += 2;
         }
         let stem = last.strip_suffix("Attribute").unwrap_or(last);
@@ -620,20 +710,21 @@ impl<'a> Checker<'a, '_> {
         if !matches!(last, "Requirement" | "RequirementAttribute") {
             return;
         }
-        match tag_arg(attr.get(k..).unwrap_or(&[])) {
+        match tag_arg(&attr[k..]) {
             None => self.fault(line, TAG_FORM),
-            Some(Arg::Text(id)) => self.tag(line, id, method),
+            Some(Arg::Text(id)) => self.tag(line, id, method, NOT_AN_ID),
             Some(Arg::Name(name)) => match self.constant(name) {
-                Ok(id) => self.tag(line, id, method),
+                Ok(id) => self.tag(line, id, method, CONSTANT_NOT_AN_ID),
                 Err(reason) => self.fault(line, reason),
             },
         }
     }
 
-    /// Judges a tag with the id `id` on `line`. It waits for its method, unless it is wrong.
-    fn tag(&mut self, line: usize, id: &'a str, method: bool) {
+    /// Reads a tag with the id `id` on `line`. It waits for its method, unless it is wrong: then
+    /// `not_id` says why, when the id is no requirement of the list.
+    fn tag(&mut self, line: usize, id: &'a str, method: bool, not_id: &'static str) {
         if !self.ids.contains(id) {
-            self.fault(line, NOT_AN_ID);
+            self.fault(line, not_id);
         } else if !method {
             self.fault(line, NO_TEST);
         } else {
@@ -641,28 +732,20 @@ impl<'a> Checker<'a, '_> {
         }
     }
 
-    /// The string of the constant `name`. Each constant with this name must have one plain string,
-    /// and they must all have the same one.
+    /// The string of the constant `name`, when it is settled as one clear string.
     fn constant(&self, name: &str) -> Result<&'a str, &'static str> {
-        let values: &[Option<&'a str>] = self.consts.get(name).map_or(&[], |v| v.as_slice());
-        if values.is_empty() {
-            return Err(NO_CONSTANT);
+        match self.consts.get(name) {
+            None => Err(NO_CONSTANT),
+            Some(Settled::Text(id)) => Ok(*id),
+            Some(Settled::Unclear) => Err(UNCLEAR),
+            Some(Settled::Two) => Err(TWO_STRINGS),
         }
-        let mut id: Option<&'a str> = None;
-        for value in values {
-            match (*value, id) {
-                (None, _) => return Err(UNCLEAR),
-                (Some(v), Some(kept)) if kept != v => return Err(TWO_STRINGS),
-                (Some(v), _) => id = Some(v),
-            }
-        }
-        id.ok_or(NO_CONSTANT)
     }
 
     /// Ends the open group at the token `start`. The code from there is the method of its tags,
     /// when it has a `(` after at least one word, and no word that makes a class. It gives the index
     /// to go on from.
-    fn head(&mut self, tokens: &[Token<'a>], start: usize) -> usize {
+    fn method(&mut self, tokens: &[Token<'a>], start: usize) -> usize {
         let pending = std::mem::take(&mut self.pending);
         let test = self.group_test;
         self.group_open = false;
@@ -701,14 +784,14 @@ impl<'a> Checker<'a, '_> {
     }
 }
 
-/// Checks the tokens of one file against the ids and the constants: the tags, and the methods that
+/// Reads the tags of one file against the ids and the constants: the tags, and the methods that
 /// they belong to. It gives the tests with their ids, or the first wrong line.
-fn check<'a>(
+fn read_tags<'a>(
     tokens: &[Token<'a>],
     ids: &HashSet<&str>,
     consts: &Constants<'a>,
 ) -> Result<TaggedTests, Fault> {
-    let mut c = Checker {
+    let mut t = Tagger {
         ids,
         consts,
         pending: Vec::new(),
@@ -723,29 +806,29 @@ fn check<'a>(
         if tok == Tok::Open && starts_section(tokens, i, last_close) {
             let Some(end) = section_end(tokens, i) else {
                 // The rest of the file belongs to this section, so no tag after it has a method.
-                c.fault(line, SECTION);
+                t.fault(line, SECTION);
                 break;
             };
-            c.section(tokens.get(i + 1..end).unwrap_or(&[]));
+            t.section(&tokens[i + 1..end]);
             last_close = Some(end);
             i = end + 1;
-        } else if c.group_open {
-            i = c.head(tokens, i);
+        } else if t.group_open {
+            i = t.method(tokens, i);
         } else {
             i += 1;
         }
     }
-    c.head(tokens, tokens.len());
-    match c.fault {
+    t.method(tokens, tokens.len());
+    match t.fault {
         Some(fault) => Err(fault),
-        None => Ok(c.found),
+        None => Ok(t.found),
     }
 }
 
-/// Reads the tests of all files of a list, which are given as their texts. For each file, it gives
-/// the line of each test with each id that its tags name, or the first wrong line. Its result has
-/// one answer for each text, in the same order. The constants of every file that can be lexed are
-/// known to the tags of all files.
+/// Reads the tests of all files of a list, given as their texts. For each text it gives the line
+/// of each test with each id that its tags name, or the first wrong line. The result has one answer
+/// for each text, in the same order. The constants of all files that can be lexed are known to the
+/// tags of all files.
 pub fn tagged_tests(texts: &[&str], ids: &HashSet<&str>) -> Vec<Result<TaggedTests, Refusal>> {
     let lexed: Vec<Result<Vec<Token<'_>>, Fault>> = texts.iter().map(|&text| lex(text)).collect();
     let mut consts = Constants::new();
@@ -755,7 +838,7 @@ pub fn tagged_tests(texts: &[&str], ids: &HashSet<&str>) -> Vec<Result<TaggedTes
     lexed
         .iter()
         .map(|r| match r {
-            Ok(tokens) => check(tokens, ids, &consts),
+            Ok(tokens) => read_tags(tokens, ids, &consts),
             Err(fault) => Err(*fault),
         })
         .map(|r| r.map_err(|(line, reason)| Refusal::Line { line, reason }))
@@ -773,7 +856,7 @@ mod tests {
         read_all(&[text])
     }
 
-    /// The tests of the first file, with the constants of all of them.
+    /// The tests of the first of the files, with the constants of all of them.
     fn read_all(texts: &[&str]) -> Result<Vec<(usize, String)>, Fault> {
         let ids: HashSet<&str> = [ONE, "RQ-back-door"].into_iter().collect();
         match tagged_tests(texts, &ids).into_iter().next() {
@@ -846,9 +929,17 @@ mod tests {
     }
 
     #[test]
-    fn the_first_wrong_line_is_the_lowest_one_but_a_lexing_error_wins() {
-        let text = format!("[Requirement(\"RQ-no-door\")]\n{}", test_with("Fact"));
-        assert_eq!(read(&text), Err((1, NOT_AN_ID)));
+    fn the_first_wrong_line_is_the_lowest_one_not_the_first_one_found() {
+        // The tag on line 1 has no method, and that is found only when line 3 is read. The tag on
+        // line 2 is found at once, so the lowest number must win over the order of the reading.
+        let text = "[Requirement(\"RQ-one-door\")]\n[Requirement(\"RQ-no-door\")]\nvoid A() { }\n";
+        assert_eq!(read(text), Err((1, NO_TEST)));
+        let two = "[Requirement(\"RQ-no-door\")]\n[Fact, Requirement]\nvoid A() { }\n";
+        assert_eq!(read(two), Err((1, NOT_AN_ID)));
+    }
+
+    #[test]
+    fn a_lexing_error_wins_over_a_wrong_tag_before_it() {
         assert_eq!(read("[Requirement]\n\"open\n"), Err((2, STRING)));
     }
 
@@ -896,6 +987,12 @@ mod tests {
     }
 
     #[test]
+    fn a_name_with_a_colon_prefix_has_no_name_and_no_tag() {
+        let text = "[Fact, ::Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(text), Ok(vec![]));
+    }
+
+    #[test]
     fn a_constant_in_another_file_gives_its_id() {
         let rq = "public static class Rq { public const string OneDoor = \"RQ-one-door\"; }";
         let test = "[Fact, Requirement(Rq.OneDoor)]\nvoid A() { }\n";
@@ -910,6 +1007,26 @@ mod tests {
         let two = "const string OneDoor = \"RQ-one-door\";\n#if A\nconst string OneDoor = \"RQ-back-door\";\n#endif\n";
         assert_eq!(read_all(&[test, two]), Err((1, TWO_STRINGS)));
         assert_eq!(read_all(&[test]), Err((1, NO_CONSTANT)));
+    }
+
+    #[test]
+    fn a_constant_string_that_is_no_id_names_the_constant() {
+        let rq = "const string OneDoor = \"RQ-other\";\n";
+        let test = "[Fact, Requirement(OneDoor)]\nvoid A() { }\n";
+        assert_eq!(read_all(&[test, rq]), Err((1, CONSTANT_NOT_AN_ID)));
+    }
+
+    #[test]
+    fn the_settled_constant_does_not_depend_on_the_order_of_the_files() {
+        let test = "[Fact, Requirement(OneDoor)]\nvoid A() { }\n";
+        let clear = "const string OneDoor = \"RQ-one-door\";\n";
+        let unclear = "const string OneDoor = \"RQ-one-door\" + \"\";\n";
+        let other = "const string OneDoor = \"RQ-back-door\";\n";
+        assert_eq!(read_all(&[test, clear, unclear]), Err((1, UNCLEAR)));
+        assert_eq!(read_all(&[test, unclear, clear]), Err((1, UNCLEAR)));
+        assert_eq!(read_all(&[test, clear, other]), Err((1, TWO_STRINGS)));
+        assert_eq!(read_all(&[test, other, clear]), Err((1, TWO_STRINGS)));
+        assert_eq!(read_all(&[test, other, unclear]), Err((1, UNCLEAR)));
     }
 
     #[test]
@@ -928,9 +1045,70 @@ mod tests {
 
     #[test]
     fn a_name_with_an_at_sign_is_another_name() {
-        assert_eq!(read("public void @class() { }\n"), Ok(vec![]));
+        let other = "[Fact, @Requirement(\"RQ-one-door\")]\npublic void A() { }\n";
+        assert_eq!(read(other), Ok(vec![]));
         let at = "[Fact]\n[Requirement(\"RQ-one-door\")]\npublic void @class() { }\n";
         assert_eq!(read(at), Ok(vec![(3, ONE.to_string())]));
+    }
+
+    #[test]
+    fn names_of_test_attributes_are_read_by_their_last_word() {
+        for name in [
+            "Xunit.Fact",
+            "WindowsFact",
+            "FactAttribute",
+            "Fact",
+            "global::Xunit.Fact",
+            "Test",
+            "TestCase(1)",
+        ] {
+            let text = format!("[{name}, Requirement(\"RQ-one-door\")]\nvoid A() {{ }}\n");
+            assert_eq!(read(&text), Ok(vec![(2, ONE.to_string())]), "{name}");
+        }
+        for name in ["Property", "FactAttributeAttribute", "Factory", "Testing"] {
+            let text = format!("[{name}, Requirement(\"RQ-one-door\")]\nvoid A() {{ }}\n");
+            assert_eq!(read(&text), Err((1, NO_TEST)), "{name}");
+        }
+        let short = "[Fact, RequirementAttribute(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(short), Ok(vec![(2, ONE.to_string())]));
+        let dotted = "[Fact, Xunit.Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(dotted), Ok(vec![(2, ONE.to_string())]));
+    }
+
+    #[test]
+    fn strings_with_braces_quotes_and_backslashes_end_where_they_should() {
+        // A `{{` is a pair in an interpolated string, so the quote after it ends the string.
+        let braces = "string S = $\"{{\";\n[Fact, Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(braces), Ok(vec![(3, ONE.to_string())]));
+        // A `""` is a pair in a verbatim string.
+        let pair = "string S = @\"a\"\"b\";\n[Fact, Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(pair), Ok(vec![(3, ONE.to_string())]));
+        // A `\` at the end of a verbatim string is no escape, so the quote after it ends the string.
+        let backslash =
+            "string S = @\"a\\\";\n[Fact, Requirement(\"RQ-one-door\")]\nvoid A() { }\n";
+        assert_eq!(read(backslash), Ok(vec![(3, ONE.to_string())]));
+    }
+
+    #[test]
+    fn a_hash_is_a_line_only_when_it_is_first_on_its_line() {
+        assert_eq!(read("# it's\n"), Ok(vec![]));
+        assert_eq!(read("x = 1; # it's\n"), Err((1, CHARACTER)));
+    }
+
+    #[test]
+    fn a_record_a_struct_a_delegate_and_a_property_are_no_test() {
+        let record = "[Fact, Requirement(\"RQ-one-door\")]\nrecord R() { }\n";
+        assert_eq!(read(record), Err((1, NO_TEST)));
+        let st = "[Fact, Requirement(\"RQ-one-door\")]\nstruct S() { }\n";
+        assert_eq!(read(st), Err((1, NO_TEST)));
+        let delegate = "[Fact, Requirement(\"RQ-one-door\")]\ndelegate void D();\n";
+        assert_eq!(read(delegate), Err((1, NO_TEST)));
+        let property = "[Fact, Requirement(\"RQ-one-door\")]\npublic int P = Compute();\n";
+        assert_eq!(read(property), Err((1, NO_TEST)));
+        let arrow = "[Fact, Requirement(\"RQ-one-door\")]\npublic int P => Compute();\n";
+        assert_eq!(read(arrow), Err((1, NO_TEST)));
+        let method = "[Fact, Requirement(\"RQ-one-door\")]\npublic int M() => 1;\n";
+        assert_eq!(read(method), Ok(vec![(2, ONE.to_string())]));
     }
 
     #[test]
@@ -946,6 +1124,7 @@ mod tests {
     #[test]
     fn long_texts_of_one_mark_are_read_in_one_pass() {
         assert_eq!(read(&"$".repeat(300_000)), Ok(vec![]));
+        assert_eq!(read(&"$@".repeat(300_000)), Ok(vec![]));
         assert_eq!(read(&"[".repeat(300_000)), Err((1, SECTION)));
         assert_eq!(read(&"\"".repeat(300_001)), Err((1, STRING)));
         assert_eq!(read(&"$\"{".repeat(100_000)), Err((1, STRING)));
@@ -953,9 +1132,15 @@ mod tests {
         // Each `$"{` opens a string and a hole, and each `}"` closes them again.
         let holes = "$\"{".repeat(100_000) + &"}\"".repeat(100_000);
         assert_eq!(read(&holes), Ok(vec![]));
-        let many =
-            "const string A = \"x\";\n".repeat(50_000) + &test_with("Requirement(\"RQ-one-door\")");
-        assert_eq!(read(&many), Ok(vec![(50_002, ONE.to_string())]));
+    }
+
+    #[test]
+    fn many_constants_and_many_tags_in_two_files_are_read_in_time() {
+        // Each tag asks for the same name, so the settled state of that name is read each time.
+        let consts = "const string A = \"RQ-one-door\";\n".repeat(43_000);
+        let tags = "[Fact, Requirement(A)]\nvoid A() { }\n".repeat(29_000);
+        let found = read_all(&[tags.as_str(), consts.as_str()]);
+        assert_eq!(found.map(|v| v.len()), Ok(29_000));
     }
 
     #[test]
