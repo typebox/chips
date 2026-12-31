@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gherkin-reads-the-same-tags
+requirement-sha256: 1c778bae07a6fd91624fa01c38a994a643bc531f650ca83ea43ac8f55ba86305
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

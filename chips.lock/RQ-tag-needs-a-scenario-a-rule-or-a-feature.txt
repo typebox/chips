@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-tag-needs-a-scenario-a-rule-or-a-feature
+requirement-sha256: 4ef8bac957a36e06cd12d35cc592bd6225a2da4db4877f4851d4925309cbc52a
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-tests-names-each-wrong-file
+requirement-sha256: fffd216cc4d5409b76f0ae74318b7a6620c17075b75c780b36db48f1df428888
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

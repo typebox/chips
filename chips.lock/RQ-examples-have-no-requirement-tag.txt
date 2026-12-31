@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-examples-have-no-requirement-tag
+requirement-sha256: 2082d550e8718969fa8d79efe57bad7c6ddb34fb76deb933664b7e62d1f1d97a
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-tests-are-below-features
+requirement-sha256: 3d19d26e0cd0cfdb9f73471d20ccb5baafee75d7da087b700eb2eec358ab6e11
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

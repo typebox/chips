@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-tag-is-for-each-scenario-below-it
+requirement-sha256: 4386db742b72649e42f5c201e2fae1fc948d9fcbfe9069458835e03361955e7c
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

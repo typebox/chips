@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-tests-refuses-unclear-gherkin
+requirement-sha256: af921a13e51ba094e5776da7ddf973fc403bef05366c1a33d9938c3d1db2ac9c
+build-sha256: 06c63df94d4d75eab21cdef3aba48e4443b7298ee1e60f30ae2bc17e25809347
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
