@@ -638,4 +638,51 @@ mod tests {
             "#[a]\n".repeat(50_000) + "#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
         assert_eq!(read(&many), Ok(vec![(50_003, ONE.to_string())]));
     }
+
+    #[test]
+    fn random_mixes_of_the_tricky_parts_never_panic() {
+        const PARTS: &[&str] = &[
+            "#",
+            "!",
+            "[",
+            "]",
+            "(",
+            ")",
+            "::",
+            "\"",
+            "'",
+            "\\",
+            "/*",
+            "*/",
+            "//",
+            "\n",
+            "r#",
+            "r\"",
+            "br\"",
+            "é",
+            "fn",
+            "pub",
+            "test",
+            "requirement",
+            "\"RQ-one-door\"",
+            " ",
+            "'x'",
+            "'a",
+            "extern",
+            "#[test]",
+            "#[requirement(\"RQ-one-door\")]",
+            "r##\"",
+        ];
+        let mut seed: u64 = 7;
+        for _ in 0..20_000 {
+            let mut text = String::new();
+            for _ in 0..60 {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                text.push_str(PARTS[(seed >> 33) as usize % PARTS.len()]);
+            }
+            let _ = read(&text);
+        }
+    }
 }
