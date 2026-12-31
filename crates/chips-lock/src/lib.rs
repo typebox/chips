@@ -4,6 +4,8 @@
 
 mod lock;
 
+pub use lock::{Lock, Stored, read_lock};
+
 use chips_core::{
     RECEIPT_MAX, check_document, file_bytes, open_regular, read_receipt, refusal_message,
     sha256_hex,
@@ -46,10 +48,9 @@ impl Plugin for Save {
             Ok(rows) => rows,
             Err(lines) => return report(err, &lines),
         };
-        let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
         let new = new_receipt(Path::new(receipt));
-        let target = new.as_ref().map_or("", |new| new.id.as_str());
-        let lock = lock::inspect(folder, &ids, target);
+        let lock = read_lock(folder, &ids);
         let mut wrong: Vec<String> = lock.problems.into_iter().map(|(_, line)| line).collect();
         let new = match new {
             Ok(new) => new,
@@ -62,16 +63,16 @@ impl Plugin for Save {
             return report(err, &wrong);
         }
         // Only a receipt for the words of today is saved.
-        let Some((_, rel)) = rows.iter().find(|(id, _)| *id == new.id) else {
+        let Some(row) = rows.iter().find(|row| row.id == new.id) else {
             writeln!(
                 err,
                 "requirement: the receipt is for a requirement that is not in the list"
             )?;
             return Ok(Exit::Fail);
         };
-        let today = match open_regular(&folder.join(rel)).and_then(sha256_hex) {
+        let today = match open_regular(&folder.join(&row.path)).and_then(sha256_hex) {
             Ok(today) => today,
-            Err(e) => return report(err, &[format!("{rel}: {e}")]),
+            Err(e) => return report(err, &[format!("{}: {e}", row.path)]),
         };
         if today != new.sha256 {
             writeln!(
@@ -82,9 +83,11 @@ impl Plugin for Save {
         }
         let path = format!("chips.lock/{}.txt", new.id);
         // A save with no change writes nothing, so the date of the file stays.
-        if lock.held.as_deref() != Some(new.bytes.as_slice())
-            && let Err(e) = lock::write(folder, &new.id, &new.bytes)
-        {
+        let held = lock
+            .receipts
+            .get(&new.id)
+            .is_some_and(|old| old.bytes == new.bytes);
+        if !held && let Err(e) = lock::write(folder, &new.id, &new.bytes) {
             return report(err, &[format!("{path}: {e}")]);
         }
         writeln!(out, "{path}")?;

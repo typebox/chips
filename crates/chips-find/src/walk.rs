@@ -2,10 +2,22 @@
 //! list has the requirements, and only when no file is wrong.
 
 use chips_core::{
-    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
+    MAX_LEN, Tree, TreeFile, entry_named, file_bytes, read_requirement, refusal_message,
+    sha256_hex, walk_tree,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+/// A requirement of the list: its id, its path, and the SHA-256 of the bytes that `find` read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Row {
+    /// The id, such as `RQ-one-door`.
+    pub id: String,
+    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
+    pub path: String,
+    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
+    pub sha256: String,
+}
 
 /// What a document is. The nearest folder above it with one of these names decides.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,8 +33,8 @@ struct Doc {
     kind: Kind,
 }
 
-/// Finds the requirements below the folder `docs` of `folder`. It returns the id and the path of
-/// each requirement, in the order of the bytes of the ids.
+/// Finds the requirements below the folder `docs` of `folder`. It returns each requirement, in the
+/// order of the bytes of the ids.
 ///
 /// When a file is wrong, or when there is no requirement, it returns the lines for standard error
 /// instead, in the order of the bytes of the paths. Each wrong file has one line.
@@ -30,7 +42,7 @@ struct Doc {
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give a list.
-pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
+pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
     let shown = folder.display();
     let docs = match entry_named(folder, "docs") {
         Ok(Some(path)) if path.is_dir() => path,
@@ -76,7 +88,7 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
             Ok(_) if shared => {
                 wrong.push((rel.clone(), format!("{rel}: another document has this id")));
             }
-            Ok(Some(id)) => rows.push((id, rel.clone())),
+            Ok(Some(row)) => rows.push(row),
             Ok(None) => {}
         }
     }
@@ -107,9 +119,9 @@ fn folder_kind(name: &str) -> Option<Kind> {
     }
 }
 
-/// Checks one document. It returns its id when it is a requirement, and the line for standard
+/// Checks one document. It returns its row when it is a requirement, and the line for standard
 /// error when chips refuses it.
-fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
+fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<Row>, String> {
     let rel = &doc.file.rel;
     let name = &doc.file.name;
     match doc.kind {
@@ -128,7 +140,14 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
             if *name != format!("{id}.md") {
                 return Err(format!("{rel}: the name is not its id and .md"));
             }
-            Ok(Some(id))
+            // The fingerprint comes from the bytes that were read, so that no file is read twice.
+            let sha256 =
+                sha256_hex(&text[..]).map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
+            Ok(Some(Row {
+                id,
+                path: rel.clone(),
+                sha256,
+            }))
         }
     }
 }

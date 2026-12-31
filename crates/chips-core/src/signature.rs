@@ -91,6 +91,17 @@ pub enum Reason {
     BadSignature,
 }
 
+impl Reason {
+    /// The reason in words that say no more than chips knows.
+    pub fn why(&self) -> &'static str {
+        match self {
+            Reason::UnknownKey => "the key that made the signature is not in the list of signers",
+            Reason::OtherPurpose => "the signature is for another purpose",
+            Reason::BadSignature => "the signature is not good for these bytes",
+        }
+    }
+}
+
 /// Checks that a signer in `signers` signed the bytes of `file` for `purpose`. The file is read to
 /// its end, in parts, so a large file needs little memory.
 ///

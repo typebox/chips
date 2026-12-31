@@ -1,15 +1,14 @@
 //! The command `chips verify <file> <signature> <signers> <purpose>`: prints the name of a listed
 //! signer who signed the file for the purpose, and ends with 1 when nobody did.
 
-use chips_core::{Check, Reason, check_signature, open_regular, parse_signature, parse_signers};
+use chips_core::{
+    Check, check_signature, open_regular, parse_signature, parse_signers, read_limited,
+};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
 use std::fmt::Display;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
-
-/// A file of a signature or of a list of signers is read up to this many bytes.
-const LIMIT: u64 = 1 << 20;
 
 /// The plugin of `chips verify`.
 pub struct Verify;
@@ -41,11 +40,11 @@ impl Plugin for Verify {
             return usage(err);
         }
         // All three inputs are read before the answer, so an unreadable input has no answer.
-        let signature_text = match read_limited(signature) {
+        let signature_text = match read_limited(Path::new(signature)) {
             Ok(bytes) => bytes,
             Err(e) => return cannot_read(err, signature, e),
         };
-        let signers_text = match read_limited(signers) {
+        let signers_text = match read_limited(Path::new(signers)) {
             Ok(bytes) => bytes,
             Err(e) => return cannot_read(err, signers, e),
         };
@@ -73,7 +72,7 @@ impl Plugin for Verify {
                 Ok(Exit::Pass)
             }
             Ok(Check::No(reason)) => {
-                writeln!(err, "chips: {}", why(&reason))?;
+                writeln!(err, "chips: {}", reason.why())?;
                 Ok(Exit::Fail)
             }
             Err(e) => cannot_read(err, file, e),
@@ -81,31 +80,10 @@ impl Plugin for Verify {
     }
 }
 
-/// The bytes of the file at `path`, when it has at most 1 MiB.
-pub(crate) fn read_limited(path: &OsStr) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    open_regular(Path::new(path))?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(io::Error::other("larger than 1 MiB"));
-    }
-    Ok(bytes)
-}
-
 /// Writes why `path` gives no answer, and ends with [`Exit::Error`].
 fn cannot_read(err: &mut dyn Write, path: &OsStr, reason: impl Display) -> io::Result<Exit> {
     writeln!(err, "chips: cannot read {}: {reason}", path.display())?;
     Ok(Exit::Error)
-}
-
-/// The reason of a no, in words that say no more than chips knows.
-pub(crate) fn why(reason: &Reason) -> &'static str {
-    match reason {
-        Reason::UnknownKey => "the key that made the signature is not in the list of signers",
-        Reason::OtherPurpose => "the signature is for another purpose",
-        Reason::BadSignature => "the signature is not good for these bytes",
-    }
 }
 
 fn usage(err: &mut dyn Write) -> io::Result<Exit> {

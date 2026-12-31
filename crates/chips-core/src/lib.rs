@@ -13,7 +13,9 @@
 //! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
 //! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`. Day 11 moves
 //! the walk of a folder, [`walk_tree`], and the lookup of one entry by its name, [`entry_named`],
-//! here from the crate `chips-find`.
+//! here from the crate `chips-find`. Day 13 moves the reading of a signature, [`read_limited`], the
+//! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
+//! the crate `chips`.
 //! `docs/plan.md` has the order.
 
 mod agreement;
@@ -29,8 +31,10 @@ mod tree;
 
 pub use agreement::{Agreement, Points, agreement};
 pub use evidence::{evidence_line, evidence_value};
-pub use file::{file_bytes, open_regular};
-pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
+pub use file::{file_bytes, open_regular, read_limited};
+pub use receipt::{
+    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, read_item, read_receipt,
+};
 pub use requirement::{
     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
     refusal_message, text_of,

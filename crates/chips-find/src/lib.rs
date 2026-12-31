@@ -3,7 +3,7 @@
 
 mod walk;
 
-pub use walk::find;
+pub use walk::{Row, find};
 
 use chips_plugin::{Exit, Plugin, report};
 use std::ffi::OsString;
@@ -35,8 +35,8 @@ impl Plugin for Find {
         };
         match walk::find(Path::new(folder)) {
             Ok(rows) => {
-                for (id, path) in rows {
-                    writeln!(out, "{id}  {path}")?;
+                for row in rows {
+                    writeln!(out, "{}  {}", row.id, row.path)?;
                 }
                 Ok(Exit::Pass)
             }

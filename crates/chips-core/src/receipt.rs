@@ -10,6 +10,10 @@ pub const RECEIPT_LINE: &[u8] = b"receipt: 1\n";
 /// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
 pub const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
 
+/// The purpose of a signed receipt, in these exact letters. A signature for another purpose is no
+/// signature of a receipt.
+pub const RECEIPT_PURPOSE: &[u8] = b"chips-receipt";
+
 /// Checks the file as a whole: it has at most `max` bytes, and it is UTF-8. A file that fails this
 /// has no line number in its message, so this comes before the lines.
 pub fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {

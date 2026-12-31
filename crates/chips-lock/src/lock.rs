@@ -1,30 +1,43 @@
-//! Reads the lock of a folder before `chips save` writes, and writes one receipt into it.
+//! Reads the lock of a folder, for `chips save` and `chips gate`, and writes one receipt into it.
 
 use chips_core::{
     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// What `chips save` finds in the lock.
-pub(crate) struct Lock {
+/// What the lock of a folder holds, as `chips save` and `chips gate` read it.
+pub struct Lock {
     /// Each wrong file, with the path that it starts with, and its line for standard error. The
     /// list is sorted by the bytes of the paths.
-    pub(crate) problems: Vec<(String, String)>,
-    /// The bytes of the receipt that the lock holds for the requirement of the new receipt, when
-    /// that receipt is good.
-    pub(crate) held: Option<Vec<u8>>,
+    pub problems: Vec<(String, String)>,
+    /// Each receipt that chips reads with no problem, by the id of its requirement.
+    pub receipts: BTreeMap<String, Stored>,
+    /// The path of each signature that is a regular file with its receipt next to it, by the id of
+    /// the receipt. `read_lock` does not open these: a caller that needs one opens it.
+    pub signatures: BTreeMap<String, PathBuf>,
 }
 
-/// Reads the whole lock of `folder`. `ids` holds the ids of the list, and `target` is the id of the
-/// new receipt, or empty when there is none. A folder with no lock has no problem.
-pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock {
+/// A receipt of the lock, with the values that a receipt holds.
+pub struct Stored {
+    /// The bytes of the file, as they are.
+    pub bytes: Vec<u8>,
+    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
+    pub requirement_sha256: String,
+    /// The SHA-256 of the build, as 64 lowercase hex digits.
+    pub build_sha256: String,
+}
+
+/// Reads the whole lock of `folder`. `ids` holds the ids of the list. A folder with no lock has no
+/// problem. The receipts are read, and the signatures are only named.
+pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock {
     let mut lock = Lock {
         problems: Vec::new(),
-        held: None,
+        receipts: BTreeMap::new(),
+        signatures: BTreeMap::new(),
     };
     // When the folder cannot be read, chips does not know whether there is a lock.
     let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
@@ -113,14 +126,15 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock 
     let names: HashSet<&str> = items.iter().map(|(name, _)| name.as_str()).collect();
     for (name, file) in &items {
         let rel = format!("chips.lock/{name}");
-        check_entry(&mut lock, &rel, name, file, &names, ids, target);
+        check_entry(&mut lock, &rel, name, file, &names, ids);
     }
     lock.problems.sort_by(|a, b| a.0.cmp(&b.0));
     lock
 }
 
 /// Checks one file of the lock. `rel` is its path, `name` its name, and `names` the names of all
-/// files of the lock. A good receipt of `target` is kept in `lock.held`.
+/// files of the lock. A good receipt is kept in `lock.receipts`, and a signature is named in
+/// `lock.signatures`.
 fn check_entry(
     lock: &mut Lock,
     rel: &str,
@@ -128,7 +142,6 @@ fn check_entry(
     file: &Path,
     names: &HashSet<&str>,
     ids: &HashSet<&str>,
-    target: &str,
 ) {
     let (id, is_receipt) = if let Some(id) = name.strip_suffix(".txt.sig") {
         (id, false)
@@ -153,11 +166,12 @@ fn check_entry(
     if !meta.is_file() {
         return refuse(lock, rel, "is not a regular file");
     }
-    // A signature is not opened. It needs its receipt next to it, and nothing else.
+    // A signature is not opened here. It needs its receipt next to it, and nothing else.
     if !is_receipt {
         if !names.contains(format!("{id}.txt").as_str()) {
             return refuse(lock, rel, &format!("its receipt {id}.txt is not there"));
         }
+        lock.signatures.insert(id.to_string(), file.to_path_buf());
         return;
     }
     let bytes = match file_bytes(file, RECEIPT_MAX) {
@@ -165,18 +179,27 @@ fn check_entry(
         Err(e) => return refuse(lock, rel, &format!("cannot read the file: {e}")),
     };
     let checked = check_document(&bytes, RECEIPT_MAX).and_then(|()| {
-        if read_receipt(&bytes)?.id == id.as_bytes() {
-            Ok(())
-        } else {
-            Err(Refusal::Document("the receipt is for another requirement"))
+        let item = read_receipt(&bytes)?;
+        if item.id != id.as_bytes() {
+            return Err(Refusal::Document("the receipt is for another requirement"));
         }
+        Ok((
+            String::from_utf8_lossy(item.requirement_sha256).into_owned(),
+            String::from_utf8_lossy(item.build_sha256).into_owned(),
+        ))
     });
     match checked {
         Err(refusal) => lock
             .problems
             .push((rel.to_string(), refusal_message(rel, &refusal))),
-        Ok(()) if id == target => lock.held = Some(bytes),
-        Ok(()) => {}
+        Ok((requirement_sha256, build_sha256)) => {
+            let stored = Stored {
+                bytes,
+                requirement_sha256,
+                build_sha256,
+            };
+            lock.receipts.insert(id.to_string(), stored);
+        }
     }
 }
 
@@ -287,11 +310,7 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_read_is_a_problem_of_the_lock() {
-        let lock = inspect(
-            Path::new("no-such-folder-for-the-test"),
-            &HashSet::new(),
-            "",
-        );
+        let lock = read_lock(Path::new("no-such-folder-for-the-test"), &HashSet::new());
         assert!(lock.problems[0].1.starts_with("chips.lock: "));
     }
 }

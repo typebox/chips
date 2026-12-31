@@ -2,7 +2,6 @@
 //! receipt is current. It is current when its requirement, its build and its signature agree with
 //! the files of today. Yes prints the receipt, and no ends with 1.
 
-use crate::verify::why;
 use crate::verify_receipt::{SignedFiles, no_answer};
 use chips_core::{
     Check, MAX_LEN, Points, agreement, file_bytes, open_regular, read_requirement, refusal_message,
@@ -93,7 +92,7 @@ impl Plugin for CheckCommand {
             writeln!(err, "build: this is not the build of the receipt")?;
         }
         if let Check::No(reason) = &check {
-            writeln!(err, "signature: {}", why(reason))?;
+            writeln!(err, "signature: {}", reason.why())?;
         }
         if let (true, Check::Yes(name)) = (agreed.is_current(), &check) {
             return files.print(name, out);

@@ -95,11 +95,12 @@ impl Plugin for Tests {
 pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
     // The list of day 9 comes first. When it has no list, its messages are the only ones.
     let rows = chips_find::find(folder)?;
-    let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
     let (places, files) = tagged(folder, &ids)?;
     let requirements = rows
         .iter()
-        .map(|(id, _)| {
+        .map(|row| {
+            let id = &row.id;
             let tests = places
                 .range((id.clone(), String::new(), 0)..)
                 .take_while(|(tagged, _, _)| tagged == id)

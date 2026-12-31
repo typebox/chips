@@ -2,10 +2,9 @@
 //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
 //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
 
-use crate::verify::{read_limited, why};
 use chips_core::{
-    Check, Item, RECEIPT_MAX, Signature, Signer, check_document, check_signature, file_bytes,
-    parse_signature, parse_signers, read_receipt, refusal_message,
+    Check, Item, RECEIPT_MAX, RECEIPT_PURPOSE, Signature, Signer, check_document, check_signature,
+    file_bytes, parse_signature, parse_signers, read_limited, read_receipt, refusal_message,
 };
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
@@ -15,9 +14,6 @@ use std::path::Path;
 
 /// The words of the command line, as the help and the usage show them.
 const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
-
-/// The purpose of a signed receipt, in these exact letters.
-const PURPOSE: &[u8] = b"chips-receipt";
 
 /// The plugin of `chips verify-receipt`.
 pub struct VerifyReceipt;
@@ -51,7 +47,7 @@ impl Plugin for VerifyReceipt {
         match signed.check()? {
             Check::Yes(name) => files.print(name, out),
             Check::No(reason) => {
-                writeln!(err, "chips: {}", why(&reason))?;
+                writeln!(err, "chips: {}", reason.why())?;
                 Ok(Exit::Fail)
             }
         }
@@ -88,11 +84,11 @@ impl<'a> SignedFiles<'a> {
             Ok(bytes) => bytes,
             Err(e) => return no_answer(err, receipt, e).map(|_| None),
         };
-        let signature_text = match read_limited(signature.as_os_str()) {
+        let signature_text = match read_limited(signature) {
             Ok(bytes) => bytes,
             Err(e) => return no_answer(err, signature, e).map(|_| None),
         };
-        let signers_text = match read_limited(signers.as_os_str()) {
+        let signers_text = match read_limited(signers) {
             Ok(bytes) => bytes,
             Err(e) => return no_answer(err, signers, e).map(|_| None),
         };
@@ -143,7 +139,12 @@ impl<'a> SignedFiles<'a> {
 impl Signed<'_> {
     /// Whether a listed person signed exactly this receipt, for the purpose `chips-receipt`.
     pub(crate) fn check(&self) -> io::Result<Check<'_>> {
-        check_signature(&self.signature, &self.signers, PURPOSE, self.receipt)
+        check_signature(
+            &self.signature,
+            &self.signers,
+            RECEIPT_PURPOSE,
+            self.receipt,
+        )
     }
 }
 

@@ -1,0 +1,16 @@
+[package]
+name = "chips-gate"
+description = "The command chips gate: says yes only when each requirement has a current receipt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-find = { path = "../chips-find" }
+chips-lock = { path = "../chips-lock" }
+chips-plugin = { path = "../chips-plugin" }
