@@ -1,0 +1,792 @@
+From 5bd5b682bcc46c2004d1d2e225bd8c2c883d83e5 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 15:32:28 +1100
+Subject: [PATCH 1/2] Day 9, try 1: passes
+
+Add the crate chips-find with the command `chips find <folder>`. It walks
+docs below the folder, sorts each document by its place, and prints each
+requirement as id, two spaces and path. When a file is wrong, it prints
+nothing and names each wrong file with exit 3.
+
+Move open_regular and file_bytes from the crate chips to chips-core, and
+add refusal_message there, because both crates need them. Remove the old
+copies. Register the plugin in the default build.
+
+All nine day 9 cases pass, and cargo fmt, clippy and the full test run
+pass. Next: check the requirements that no case shows, by reading the code.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |   9 ++
+ crates/chips-core/src/file.rs        |  27 ++++
+ crates/chips-core/src/lib.rs         |   6 +-
+ crates/chips-core/src/requirement.rs |  11 ++
+ crates/chips-find/Cargo.toml         |  14 ++
+ crates/chips-find/src/lib.rs         |  49 ++++++
+ crates/chips-find/src/walk.rs        | 225 +++++++++++++++++++++++++++
+ crates/chips/Cargo.toml              |   1 +
+ crates/chips/src/check.rs            |  13 +-
+ crates/chips/src/evidence.rs         |  12 +-
+ crates/chips/src/hash.rs             |  15 +-
+ crates/chips/src/main.rs             |   3 +-
+ crates/chips/src/read.rs             |  25 +--
+ crates/chips/src/receipt.rs          |  19 ++-
+ crates/chips/src/verify.rs           |   3 +-
+ crates/chips/src/verify_receipt.rs   |   6 +-
+ 16 files changed, 382 insertions(+), 56 deletions(-)
+ create mode 100644 crates/chips-core/src/file.rs
+ create mode 100644 crates/chips-find/Cargo.toml
+ create mode 100644 crates/chips-find/src/lib.rs
+ create mode 100644 crates/chips-find/src/walk.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 2f6160c..6ca0d90 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -22,6 +22,7 @@ name = "chips"
+ version = "0.0.0"
+ dependencies = [
+  "chips-core",
++ "chips-find",
+  "chips-plugin",
+  "sha2",
+ ]
+@@ -34,6 +35,14 @@ dependencies = [
+  "sha2",
+ ]
+ 
++[[package]]
++name = "chips-find"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "chips-plugin"
+ version = "0.0.0"
+diff --git a/crates/chips-core/src/file.rs b/crates/chips-core/src/file.rs
+new file mode 100644
+index 0000000..7b335e8
+--- /dev/null
++++ b/crates/chips-core/src/file.rs
+@@ -0,0 +1,27 @@
++//! Opens a file for the commands that read a document or a build.
++
++use std::fs::{self, File};
++use std::io::{self, Read};
++use std::path::Path;
++
++/// Opens the file at `path`, when it is a regular file or a link to one. Any other file is refused
++/// before it is opened.
++pub fn open_regular(path: &Path) -> io::Result<File> {
++    // The check comes before the open, because opening a pipe or a device can wait for data that
++    // never comes.
++    match fs::metadata(path) {
++        Ok(meta) if meta.is_file() => File::open(path),
++        Ok(_) => Err(io::Error::other("not a regular file")),
++        Err(e) => Err(e),
++    }
++}
++
++/// The bytes of the regular file at `path`. One byte more than `max` is read, so that a larger file
++/// is seen as larger.
++pub fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
++    let mut text = Vec::new();
++    open_regular(path)?
++        .take(max as u64 + 1)
++        .read_to_end(&mut text)?;
++    Ok(text)
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index e98e1de..2d9aa7b 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -9,12 +9,14 @@
+ //! adds the reading of a requirement, [`read_requirement`], with its two steps, [`next_line`] and
+ //! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
+ //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
+-//! [`agreement`].
++//! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
++//! the crate `chips`, and adds the message for a refused document, [`refusal_message`].
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
+ mod base64;
+ mod evidence;
++mod file;
+ mod requirement;
+ mod signature;
+ mod signers;
+@@ -22,8 +24,10 @@ mod ssh;
+ 
+ pub use agreement::{Agreement, Points, agreement};
+ pub use evidence::{evidence_line, evidence_value};
++pub use file::{file_bytes, open_regular};
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
++    refusal_message,
+ };
+ pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
+ pub use signers::{Signer, parse_signers};
+diff --git a/crates/chips-core/src/requirement.rs b/crates/chips-core/src/requirement.rs
+index 17eb155..c66432a 100644
+--- a/crates/chips-core/src/requirement.rs
++++ b/crates/chips-core/src/requirement.rs
+@@ -1,6 +1,8 @@
+ //! Reads the header of a requirement: its id and its title. The header is a small part of YAML, as
+ //! `DD-header-is-a-small-part-of-yaml` says, so chips reads each of its lines by hand.
+ 
++use std::fmt::Display;
++
+ /// The largest requirement that chips reads, in bytes. A larger file is refused.
+ pub const MAX_LEN: usize = 1 << 20;
+ 
+@@ -140,6 +142,15 @@ fn line_refusal(line: usize, reason: &'static str) -> Refusal {
+     Refusal::Line { line, reason }
+ }
+ 
++/// The message on standard error for a document at `path` that chips refuses: `<path>:<line>:
++/// <reason>` when a line is to blame, and `<path>: <reason>` when none is.
++pub fn refusal_message(path: impl Display, refusal: &Refusal) -> String {
++    match refusal {
++        Refusal::Line { line, reason } => format!("{path}:{line}: {reason}"),
++        Refusal::Document(reason) => format!("{path}: {reason}"),
++    }
++}
++
+ /// The bytes of `line` after `prefix`, when `line` starts with `prefix`.
+ fn after_prefix<'a>(line: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
+     let mut i = 0;
+diff --git a/crates/chips-find/Cargo.toml b/crates/chips-find/Cargo.toml
+new file mode 100644
+index 0000000..0eade50
+--- /dev/null
++++ b/crates/chips-find/Cargo.toml
+@@ -0,0 +1,14 @@
++[package]
++name = "chips-find"
++description = "The command chips find: lists each requirement below a folder, or names each wrong file"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+new file mode 100644
+index 0000000..11e0814
+--- /dev/null
++++ b/crates/chips-find/src/lib.rs
+@@ -0,0 +1,49 @@
++//! The command `chips find <folder>`: prints the id and the path of each requirement below the
++//! folder `docs` of `<folder>`. When a file is wrong, it prints nothing and names each wrong file.
++
++mod walk;
++
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The plugin of `chips find`.
++pub struct Find;
++
++impl Plugin for Find {
++    fn name(&self) -> &'static str {
++        "find"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the id and the path of each requirement below a folder"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: chips find <folder>\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder] = args else {
++            writeln!(err, "chips: usage: chips find <folder>")?;
++            return Ok(Exit::Usage);
++        };
++        match walk::find(Path::new(folder)) {
++            Ok(rows) => {
++                for (id, path) in rows {
++                    writeln!(out, "{id}  {path}")?;
++                }
++                Ok(Exit::Pass)
++            }
++            Err(lines) => {
++                for line in lines {
++                    writeln!(err, "{line}")?;
++                }
++                Ok(Exit::Error)
++            }
++        }
++    }
++}
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+new file mode 100644
+index 0000000..bf49114
+--- /dev/null
++++ b/crates/chips-find/src/walk.rs
+@@ -0,0 +1,225 @@
++//! Walks the folder `docs` of one folder. Each document has a place that says what it is. The
++//! list has the requirements, and only when no file is wrong.
++
++use chips_core::{MAX_LEN, file_bytes, read_requirement, refusal_message};
++use std::collections::{HashMap, HashSet};
++use std::fs::{self, DirEntry};
++use std::io;
++use std::path::{Path, PathBuf};
++
++/// What a document is. The nearest folder above it with one of these names decides.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Kind {
++    Requirement,
++    Decision,
++    Lens,
++}
++
++/// A file with a name that ends with `.md`, below `docs`.
++struct Doc {
++    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
++    rel: String,
++    /// The path on disk.
++    disk: PathBuf,
++    /// The name of the file, such as `RQ-one-door.md`.
++    name: String,
++    kind: Kind,
++}
++
++/// What the walk has found: the documents, and each wrong file or folder with its line.
++#[derive(Default)]
++struct Walk {
++    docs: Vec<Doc>,
++    /// Each line for standard error, with the path of its file or folder first.
++    wrong: Vec<(String, String)>,
++}
++
++/// Finds the requirements below the folder `docs` of `folder`. It returns the id and the path of
++/// each requirement, in the order of the bytes of the ids.
++///
++/// When a file is wrong, or when there is no requirement, it returns the lines for standard error
++/// instead, in the order of the bytes of the paths. Each wrong file has one line.
++///
++/// # Errors
++///
++/// The lines for standard error, when chips cannot give a list.
++pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
++    let shown = folder.display();
++    let entries =
++        read_entries(folder).map_err(|e| vec![format!("{shown}: cannot read the folder: {e}")])?;
++    let docs = entries
++        .iter()
++        .find(|e| e.file_name().as_os_str() == "docs")
++        .map(DirEntry::path)
++        .filter(|p| p.is_dir())
++        .ok_or_else(|| vec![format!("{shown}: there is no folder docs")])?;
++    let mut walk = Walk::default();
++    visit(&docs, "docs", None, &mut walk);
++    let Walk { docs, mut wrong } = walk;
++
++    // A lens needs a requirement or a decision with the same file name, wrong or not.
++    let names: HashSet<&str> = docs
++        .iter()
++        .filter(|d| d.kind != Kind::Lens)
++        .map(|d| d.name.as_str())
++        .collect();
++    let mut ids: HashMap<&str, usize> = HashMap::new();
++    for doc in docs.iter().filter(|d| d.kind != Kind::Lens) {
++        *ids.entry(stem(&doc.name)).or_default() += 1;
++    }
++    let mut rows = Vec::new();
++    for doc in &docs {
++        let shared = doc.kind != Kind::Lens && ids.get(stem(&doc.name)).is_some_and(|n| *n > 1);
++        match check(doc, &names) {
++            Err(line) => wrong.push((doc.rel.clone(), line)),
++            Ok(_) if shared => {
++                wrong.push((
++                    doc.rel.clone(),
++                    format!("{}: another document has this id", doc.rel),
++                ));
++            }
++            Ok(Some(id)) => rows.push((id, doc.rel.clone())),
++            Ok(None) => {}
++        }
++    }
++    if !wrong.is_empty() {
++        wrong.sort_by(|a, b| a.0.cmp(&b.0));
++        return Err(wrong.into_iter().map(|(_, line)| line).collect());
++    }
++    if rows.is_empty() {
++        return Err(vec![format!("{shown}: there is no requirement below docs")]);
++    }
++    rows.sort();
++    Ok(rows)
++}
++
++/// The entries of `dir`. One entry that cannot be read is an error for the whole folder.
++fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
++    fs::read_dir(dir).and_then(|entries| entries.collect())
++}
++
++/// Looks at each entry of `dir`, which has the path `rel` in the list. `kind` is the kind that the
++/// nearest folder above `dir` with a kind name gives. A name that starts with a dot is skipped.
++fn visit(dir: &Path, rel: &str, kind: Option<Kind>, walk: &mut Walk) {
++    let entries = match read_entries(dir) {
++        Ok(entries) => entries,
++        Err(e) => {
++            walk.wrong.push((
++                rel.to_string(),
++                format!("{rel}: cannot read the folder: {e}"),
++            ));
++            return;
++        }
++    };
++    let mut children = Vec::new();
++    // A folder with a name that is not clear gets one line, and its names are not used.
++    let mut unclear = None;
++    for entry in entries {
++        let name = entry.file_name();
++        if name.as_encoded_bytes().first() == Some(&b'.') {
++            continue;
++        }
++        match name.to_str() {
++            Some(text) if !text.chars().any(char::is_control) => {
++                children.push((text.to_string(), entry));
++            }
++            Some(_) => {
++                unclear.get_or_insert("a name in this folder has a control character");
++            }
++            None => unclear = Some("a name in this folder is not UTF-8"),
++        }
++    }
++    if let Some(reason) = unclear {
++        walk.wrong
++            .push((rel.to_string(), format!("{rel}: {reason}")));
++    }
++    for (name, entry) in children {
++        let child = format!("{rel}/{name}");
++        let meta = match entry.metadata() {
++            Ok(meta) => meta,
++            Err(e) => {
++                walk.wrong
++                    .push((child.clone(), format!("{child}: cannot read: {e}")));
++                continue;
++            }
++        };
++        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
++            walk.wrong.push((
++                child.clone(),
++                format!("{child}: is a link, and chips does not follow a link"),
++            ));
++        } else if meta.is_dir() {
++            visit(&entry.path(), &child, folder_kind(&name).or(kind), walk);
++        } else if name.ends_with(".md") {
++            match kind {
++                Some(kind) => walk.docs.push(Doc {
++                    rel: child,
++                    disk: entry.path(),
++                    name,
++                    kind,
++                }),
++                None if name.starts_with("RQ-") || name.starts_with("DD-") => {
++                    walk.wrong.push((
++                        child.clone(),
++                        format!("{child}: no folder requirements, decisions or lenses above it"),
++                    ));
++                }
++                None => {}
++            }
++        }
++    }
++}
++
++/// The kind that a folder with this name gives to the files below it.
++fn folder_kind(name: &str) -> Option<Kind> {
++    match name {
++        "requirements" => Some(Kind::Requirement),
++        "decisions" => Some(Kind::Decision),
++        "lenses" => Some(Kind::Lens),
++        _ => None,
++    }
++}
++
++/// Checks one document. It returns its id when it is a requirement, and the line for standard
++/// error when chips refuses it.
++fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
++    let rel = &doc.rel;
++    match doc.kind {
++        Kind::Lens if names.contains(doc.name.as_str()) => Ok(None),
++        Kind::Lens => Err(format!(
++            "{rel}: no requirement or decision has this file name"
++        )),
++        Kind::Decision if doc.name.starts_with("DD-") => Ok(None),
++        Kind::Decision => Err(format!("{rel}: the name of a decision starts with DD-")),
++        Kind::Requirement => {
++            let text = file_bytes(&doc.disk, MAX_LEN)
++                .map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
++            let req = read_requirement(&text).map_err(|refusal| refusal_message(rel, &refusal))?;
++            // The id is ASCII, because the reader checks it.
++            let id = String::from_utf8_lossy(req.id).into_owned();
++            if doc.name != format!("{id}.md") {
++                return Err(format!("{rel}: the name is not its id and .md"));
++            }
++            Ok(Some(id))
++        }
++    }
++}
++
++/// The name of a file without `.md`. It is the id of a document.
++fn stem(name: &str) -> &str {
++    name.strip_suffix(".md").unwrap_or(name)
++}
++
++/// Whether `meta` is a reparse point, such as a junction. Windows makes these, and a junction is a
++/// link too. Other computers have none.
++#[cfg(windows)]
++fn is_reparse_point(meta: &fs::Metadata) -> bool {
++    use std::os::windows::fs::MetadataExt;
++    // FILE_ATTRIBUTE_REPARSE_POINT
++    meta.file_attributes() & 0x400 != 0
++}
++
++#[cfg(not(windows))]
++fn is_reparse_point(_: &fs::Metadata) -> bool {
++    false
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index db29904..0bd9a73 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -12,6 +12,7 @@ workspace = true
+ [dependencies]
+ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
++chips-find = { path = "../chips-find" }
+ 
+ [dev-dependencies]
+ sha2 = { version = "0.11.3", default-features = false }
+diff --git a/crates/chips/src/check.rs b/crates/chips/src/check.rs
+index ab0526c..1b12d81 100644
+--- a/crates/chips/src/check.rs
++++ b/crates/chips/src/check.rs
+@@ -2,11 +2,12 @@
+ //! receipt is current. It is current when its requirement, its build and its signature agree with
+ //! the files of today. Yes prints the receipt, and no ends with 1.
+ 
+-use crate::hash::open_regular;
+-use crate::read::{file_bytes, refusal_message};
+ use crate::verify::why;
+ use crate::verify_receipt::{SignedFiles, no_answer};
+-use chips_core::{Check, MAX_LEN, Points, agreement, read_requirement, sha256_hex};
++use chips_core::{
++    Check, MAX_LEN, Points, agreement, file_bytes, open_regular, read_requirement, refusal_message,
++    sha256_hex,
++};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -57,7 +58,11 @@ impl Plugin for CheckCommand {
+         // no is not given.
+         let req = read_requirement(&requirement_text);
+         if let Err(refusal) = &req {
+-            writeln!(err, "{}", refusal_message(requirement_path, refusal))?;
++            writeln!(
++                err,
++                "{}",
++                refusal_message(requirement_path.display(), refusal)
++            )?;
+         }
+         let (Some(signed), Ok(req)) = (files.parse(err)?, req) else {
+             return Ok(Exit::Error);
+diff --git a/crates/chips/src/evidence.rs b/crates/chips/src/evidence.rs
+index afd46fd..9b22487 100644
+--- a/crates/chips/src/evidence.rs
++++ b/crates/chips/src/evidence.rs
+@@ -1,9 +1,9 @@
+ //! The command `chips evidence <requirement> <build> <verdict> <tool> <tool-version>`: prints an
+ //! item of evidence, six plain lines that say which requirement and which build a verdict is for.
+ 
+-use crate::hash::open_regular;
+-use crate::read::{file_bytes, refusal_message};
+-use chips_core::{MAX_LEN, evidence_line, read_requirement, sha256_hex};
++use chips_core::{
++    MAX_LEN, evidence_line, file_bytes, open_regular, read_requirement, refusal_message, sha256_hex,
++};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+ use std::io::{self, Write};
+@@ -59,7 +59,11 @@ impl Plugin for Evidence {
+         let req = match read_requirement(&requirement_text) {
+             Ok(req) => req,
+             Err(refusal) => {
+-                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
++                writeln!(
++                    err,
++                    "{}",
++                    refusal_message(requirement_path.display(), &refusal)
++                )?;
+                 return Ok(Exit::Error);
+             }
+         };
+diff --git a/crates/chips/src/hash.rs b/crates/chips/src/hash.rs
+index 3a7d39b..520193c 100644
+--- a/crates/chips/src/hash.rs
++++ b/crates/chips/src/hash.rs
+@@ -1,8 +1,7 @@
+ //! The command `chips hash <file>`: prints the SHA-256 of the exact bytes of a file.
+ 
+-use chips_core::sha256_hex;
++use chips_core::{open_regular, sha256_hex};
+ use chips_plugin::{Exit, Plugin};
+-use std::fs::{self, File};
+ use std::io::{self, Write};
+ use std::{ffi::OsString, path::Path};
+ 
+@@ -49,18 +48,6 @@ pub fn fingerprint_of(path: &Path) -> io::Result<String> {
+     open_regular(path).and_then(sha256_hex)
+ }
+ 
+-/// Opens the file at `path`, when it is a regular file or a link to one. Any other file is refused
+-/// before it is opened.
+-pub fn open_regular(path: &Path) -> io::Result<File> {
+-    // The check comes before the open, because opening a pipe or a device can wait for data that
+-    // never comes.
+-    match fs::metadata(path) {
+-        Ok(meta) if meta.is_file() => File::open(path),
+-        Ok(_) => Err(io::Error::other("not a regular file")),
+-        Err(e) => Err(e),
+-    }
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 01b08f3..f2c41d9 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 8] = [
++    let plugins: [&dyn Plugin; 9] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -22,6 +22,7 @@ fn main() -> ExitCode {
+         &receipt::Receipt,
+         &verify_receipt::VerifyReceipt,
+         &check::CheckCommand,
++        &chips_find::Find,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+diff --git a/crates/chips/src/read.rs b/crates/chips/src/read.rs
+index 370c15e..554edbd 100644
+--- a/crates/chips/src/read.rs
++++ b/crates/chips/src/read.rs
+@@ -1,10 +1,9 @@
+ //! The command `chips read <file>`: prints the id and the title of a requirement.
+ 
+-use crate::hash::open_regular;
+-use chips_core::{MAX_LEN, Refusal, read_requirement};
++use chips_core::{MAX_LEN, file_bytes, read_requirement, refusal_message};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::OsString;
+-use std::io::{self, Read, Write};
++use std::io::{self, Write};
+ use std::path::Path;
+ 
+ /// The plugin of `chips read`.
+@@ -47,27 +46,9 @@ impl Plugin for ReadRequirement {
+                 Ok(Exit::Pass)
+             }
+             Err(refusal) => {
+-                writeln!(err, "{}", refusal_message(path, &refusal))?;
++                writeln!(err, "{}", refusal_message(path.display(), &refusal))?;
+                 Ok(Exit::Error)
+             }
+         }
+     }
+ }
+-
+-/// The bytes of the regular file at `path`. One byte more than `max` is read, so that a larger file
+-/// is seen as larger.
+-pub(crate) fn file_bytes(path: &Path, max: usize) -> io::Result<Vec<u8>> {
+-    let mut text = Vec::new();
+-    open_regular(path)?
+-        .take(max as u64 + 1)
+-        .read_to_end(&mut text)?;
+-    Ok(text)
+-}
+-
+-/// The message on standard error for a requirement at `path` that chips refuses.
+-pub(crate) fn refusal_message(path: &Path, refusal: &Refusal) -> String {
+-    match refusal {
+-        Refusal::Line { line, reason } => format!("{}:{line}: {reason}", path.display()),
+-        Refusal::Document(reason) => format!("{}: {reason}", path.display()),
+-    }
+-}
+diff --git a/crates/chips/src/receipt.rs b/crates/chips/src/receipt.rs
+index c966d61..be2e980 100644
+--- a/crates/chips/src/receipt.rs
++++ b/crates/chips/src/receipt.rs
+@@ -1,9 +1,10 @@
+ //! The command `chips receipt <requirement> <build> <evidence>`: when the requirement, the build and
+ //! the evidence agree, prints a receipt. The receipt is the evidence with one line before it.
+ 
+-use crate::hash::open_regular;
+-use crate::read::{file_bytes, refusal_message};
+-use chips_core::{MAX_LEN, Refusal, evidence_value, is_id, read_requirement, sha256_hex};
++use chips_core::{
++    MAX_LEN, Refusal, evidence_value, file_bytes, is_id, open_regular, read_requirement,
++    refusal_message, sha256_hex,
++};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -51,7 +52,11 @@ impl Plugin for Receipt {
+         let req = match read_requirement(&requirement_text) {
+             Ok(req) => req,
+             Err(refusal) => {
+-                writeln!(err, "{}", refusal_message(requirement_path, &refusal))?;
++                writeln!(
++                    err,
++                    "{}",
++                    refusal_message(requirement_path.display(), &refusal)
++                )?;
+                 return Ok(Exit::Error);
+             }
+         };
+@@ -68,7 +73,11 @@ impl Plugin for Receipt {
+         {
+             Ok(item) => item,
+             Err(refusal) => {
+-                writeln!(err, "{}", refusal_message(evidence_path, &refusal))?;
++                writeln!(
++                    err,
++                    "{}",
++                    refusal_message(evidence_path.display(), &refusal)
++                )?;
+                 return Ok(Exit::Error);
+             }
+         };
+diff --git a/crates/chips/src/verify.rs b/crates/chips/src/verify.rs
+index a4fa2d8..17fd371 100644
+--- a/crates/chips/src/verify.rs
++++ b/crates/chips/src/verify.rs
+@@ -1,8 +1,7 @@
+ //! The command `chips verify <file> <signature> <signers> <purpose>`: prints the name of a listed
+ //! signer who signed the file for the purpose, and ends with 1 when nobody did.
+ 
+-use crate::hash::open_regular;
+-use chips_core::{Check, Reason, check_signature, parse_signature, parse_signers};
++use chips_core::{Check, Reason, check_signature, open_regular, parse_signature, parse_signers};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+ use std::fmt::Display;
+diff --git a/crates/chips/src/verify_receipt.rs b/crates/chips/src/verify_receipt.rs
+index 6e3895a..da31335 100644
+--- a/crates/chips/src/verify_receipt.rs
++++ b/crates/chips/src/verify_receipt.rs
+@@ -2,11 +2,11 @@
+ //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
+ //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
+ 
+-use crate::read::{file_bytes, refusal_message};
+ use crate::receipt::{Item, RECEIPT_LINE, check_document, read_item};
+ use crate::verify::{read_limited, why};
+ use chips_core::{
+-    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, parse_signature, parse_signers,
++    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, file_bytes, parse_signature,
++    parse_signers, refusal_message,
+ };
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::{OsStr, OsString};
+@@ -115,7 +115,7 @@ impl<'a> SignedFiles<'a> {
+         let signature = parse_signature(&self.signature.1);
+         let signers = parse_signers(&self.signers.1);
+         if let Err(refusal) = &item {
+-            writeln!(err, "{}", refusal_message(receipt_path, refusal))?;
++            writeln!(err, "{}", refusal_message(receipt_path.display(), refusal))?;
+         }
+         if signature.is_none() {
+             let reason = "not an SSH signature of the form chips reads";
+-- 
+2.45.1.windows.1
+
+
+From e3289e666dda56f1cafe33332a79deadfd9072f8 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 15:37:48 +1100
+Subject: [PATCH 2/2] Day 9, try 2: passes
+
+The judge found that chips refused a file that is not a link on Windows.
+The check refused each reparse point, and Windows also uses reparse points
+for files in a cloud folder. Then chips named an ordinary requirement as a
+link, which breaks RQ-find-follows-no-link and
+RQ-find-lists-each-requirement-one-time.
+
+The standard library already answers the question. For an entry of a
+folder, FileType::is_symlink is true for a symbolic link and for a junction,
+because both have the name-surrogate bit of the reparse tag. A cloud
+placeholder has another tag and is not a symlink. So I removed the extra
+attribute check and kept file_type().is_symlink() alone.
+
+Tested on Windows: a junction below docs is refused with its path, and a
+plain folder with a requirement is listed. Symbolic links need elevation
+here, so that path is not tested on Windows. Cases, fmt, clippy and the
+full test run all pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-find/src/walk.rs | 16 +---------------
+ 1 file changed, 1 insertion(+), 15 deletions(-)
+
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index bf49114..b601b71 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -143,7 +143,7 @@ fn visit(dir: &Path, rel: &str, kind: Option<Kind>, walk: &mut Walk) {
+                 continue;
+             }
+         };
+-        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
++        if meta.file_type().is_symlink() {
+             walk.wrong.push((
+                 child.clone(),
+                 format!("{child}: is a link, and chips does not follow a link"),
+@@ -209,17 +209,3 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<String>, String> {
+ fn stem(name: &str) -> &str {
+     name.strip_suffix(".md").unwrap_or(name)
+ }
+-
+-/// Whether `meta` is a reparse point, such as a junction. Windows makes these, and a junction is a
+-/// link too. Other computers have none.
+-#[cfg(windows)]
+-fn is_reparse_point(meta: &fs::Metadata) -> bool {
+-    use std::os::windows::fs::MetadataExt;
+-    // FILE_ATTRIBUTE_REPARSE_POINT
+-    meta.file_attributes() & 0x400 != 0
+-}
+-
+-#[cfg(not(windows))]
+-fn is_reparse_point(_: &fs::Metadata) -> bool {
+-    false
+-}
+-- 
+2.45.1.windows.1
+
