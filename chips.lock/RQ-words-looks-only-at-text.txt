@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-words-looks-only-at-text
+requirement-sha256: 6775443b5b8c0519cda5bd028f411991ae627bce364c7c5d5706328c7dcacad7
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

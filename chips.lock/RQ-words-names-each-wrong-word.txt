@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-words-names-each-wrong-word
+requirement-sha256: 10b5d8cf2bcf85e3612e0b5f6b387f6543755e3c5ef368c3f4b66dc8e209063c
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

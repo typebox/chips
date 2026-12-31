@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-words-takes-one-folder
+requirement-sha256: 1c05ddaf8c1930428a7f3fa2c57aaf1f3496ac7f051ff001f056133f7656ceb7
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

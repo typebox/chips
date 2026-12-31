@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-wrong-word-is-a-whole-word
+requirement-sha256: 2987784fb3d3ec892358833c961373a4b9ede105738f61d768485bf88b3c225a
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-words-has-no-answer-for-unclear-files
+requirement-sha256: 0ac2497ca32cfc882f17e7c95828c6d51f9027a3cb6c93ad847e13acafc26111
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

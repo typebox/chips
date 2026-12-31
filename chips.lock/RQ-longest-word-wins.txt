@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-longest-word-wins
+requirement-sha256: ab5aea50fff8f1cb81f388a74a5faaa73ddc71e612b888d3a36c7fbd3e022706
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

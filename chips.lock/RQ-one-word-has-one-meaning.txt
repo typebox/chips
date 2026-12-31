@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-one-word-has-one-meaning
+requirement-sha256: 2236009daaaeb134293e9d0bd9a142a1667d3d82369947d377267e8615e02f29
+build-sha256: cd442a43f614c5df7650e209ed8108cd8e72b6365e80619914344652f75f637a
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
