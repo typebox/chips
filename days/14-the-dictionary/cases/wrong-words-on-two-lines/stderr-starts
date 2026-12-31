@@ -1,0 +1,3 @@
+docs/epics/house/requirements/RQ-one-door.md:5: siren: write sensor
+docs/epics/house/requirements/RQ-one-door.md:5: motion eye: write sensor
+docs/epics/house/requirements/RQ-one-door.md:5: bell: write sensor

@@ -1,0 +1,4 @@
+---
+term: sensor
+---
+**Do not use:** bell

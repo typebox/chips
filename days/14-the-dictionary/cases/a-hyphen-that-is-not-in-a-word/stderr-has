@@ -1,0 +1,3 @@
+docs/epics/house/requirements/RQ-one-door.md:5: bell: write alarm bell
+docs/epics/house/requirements/RQ-one-door.md:5: detector: write sensor
+docs/epics/house/requirements/RQ-one-door.md:5: siren: write alarm bell

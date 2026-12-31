@@ -1,0 +1,3 @@
+docs/epics/house/requirements/RQ-one-door.md:5: w0x0: write t0
+docs/epics/house/requirements/RQ-one-door.md:5: w59x4: write t59
+docs/epics/house/requirements/RQ-one-door.md:5: w30x2: write t30
