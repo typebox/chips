@@ -36,6 +36,9 @@ server of ours.
 | `static/site.js` | The terminal and the list of solved missions. Each page works without it. |
 
 - A page of a requirement or a decision has its three lenses below it.
+- A document can show another one. Write `<!-- show path.md -->` on a line of its own, with a link
+  to the same file near it. The site puts the real text there each time it is made. GitHub shows
+  only the link. The site stops when the file is not there.
 - The site leaves `docs/trials` out, because it holds answers.
 - A player can choose to play without a fork, and mark a mission after its cases pass. The site then
   says "marked" and not "solved", because it believes the player. The browser keeps the marks.

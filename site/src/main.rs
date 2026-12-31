@@ -280,12 +280,8 @@ fn up(path: &str) -> String {
     "../".repeat(path.matches('/').count())
 }
 
-/// Where a link in the document `from` goes, or nothing when it goes nowhere.
-fn target(from: &str, link: &str, docs: &Docs) -> Option<String> {
-    if link.contains("://") || link.starts_with('#') {
-        return Some(link.into());
-    }
-    let (file, part) = link.split_once('#').unwrap_or((link, ""));
+/// The path in the repository of the file that the document `from` names with `file`.
+fn path_of(from: &str, file: &str) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     let folder = Path::new(from).parent().unwrap_or(Path::new(""));
     for part in folder.join(file).components() {
@@ -297,7 +293,16 @@ fn target(from: &str, link: &str, docs: &Docs) -> Option<String> {
             _ => {}
         }
     }
-    let path = parts.join("/");
+    Some(parts.join("/"))
+}
+
+/// Where a link in the document `from` goes, or nothing when it goes nowhere.
+fn target(from: &str, link: &str, docs: &Docs) -> Option<String> {
+    if link.contains("://") || link.starts_with('#') {
+        return Some(link.into());
+    }
+    let (file, part) = link.split_once('#').unwrap_or((link, ""));
+    let path = path_of(from, file)?;
     docs.get(&path)?;
     if path.contains("/lenses/") {
         let owner = ["requirements", "decisions"]
@@ -312,6 +317,40 @@ fn target(from: &str, link: &str, docs: &Docs) -> Option<String> {
         format!("#{part}")
     };
     Some(format!("{}{}{part}", up(from), page_of(&path)))
+}
+
+/// The document of `link` as it is in its file. Lenses look as on the page of their document.
+fn show(from: &str, link: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+    let found = path_of(from, link).and_then(|path| docs.get_key_value(&path));
+    let Some((path, text)) = found else {
+        lost.push(format!("{from}: {link}"));
+        return String::new();
+    };
+    if path.contains("/lenses/") {
+        return format!(
+            "<div class=\"lenses\">{}</div>\n",
+            lenses(path, text, docs, lost)
+        );
+    }
+    format!("<pre><code>{}</code></pre>\n", escape(text))
+}
+
+/// The lenses of one document, next to each other.
+fn lenses(path: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+    let mut out = String::from("<div>\n");
+    for lens in split(text).1.split("## Lens: ").skip(1) {
+        let (reader, words) = lens.split_once('\n').unwrap_or((lens, ""));
+        out += &format!(
+            "<article><h3>{}</h3>\n{}</article>\n",
+            if reader == "why" {
+                "Everyone: why".into()
+            } else {
+                escape(&capital(reader))
+            },
+            markdown(path, words, docs, lost)
+        );
+    }
+    out + "</div>\n"
 }
 
 /// Turns Markdown into HTML, with links to the pages of the site.
@@ -371,6 +410,17 @@ fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
                 let mut html_text = String::new();
                 html::push_html(&mut html_text, inside.into_iter());
                 Event::Html(format!("<{level} id=\"{name}\">{html_text}</{level}>\n").into())
+            }
+            // `<!-- show path.md -->` puts the document itself there, so no page has an old copy.
+            Event::Html(line) => {
+                match line
+                    .trim()
+                    .strip_prefix("<!-- show ")
+                    .and_then(|l| l.strip_suffix(" -->"))
+                {
+                    Some(link) => Event::Html(show(from, link, docs, lost).into()),
+                    None => Event::Html(line),
+                }
             }
             // A wide table scrolls in its own box, and not the page.
             Event::Start(Tag::Table(a)) => {
@@ -458,20 +508,9 @@ fn document(path: &str, text: &str, days: &[Day], docs: &Docs, lost: &mut Vec<St
     if lenses != path
         && let Some(text) = docs.get(&lenses)
     {
-        main += "<section class=\"lenses\" id=\"lenses\">\n<h2>Three readers, three lenses</h2>\n<p>A lens explains the document above. It never changes it.</p>\n<div>\n";
-        for lens in split(text).1.split("## Lens: ").skip(1) {
-            let (reader, words) = lens.split_once('\n').unwrap_or((lens, ""));
-            main += &format!(
-                "<article><h3>{}</h3>\n{}</article>\n",
-                if reader == "why" {
-                    "Everyone: why".into()
-                } else {
-                    escape(&capital(reader))
-                },
-                markdown(&lenses, words, docs, lost)
-            );
-        }
-        main += "</div>\n</section>\n";
+        main += "<section class=\"lenses\" id=\"lenses\">\n<h2>Three readers, three lenses</h2>\n<p>A lens explains the document above. It never changes it.</p>\n";
+        main += &self::lenses(&lenses, text, docs, lost);
+        main += "</section>\n";
     }
     shell(&up(path), &escape(&title), "text", &main)
 }
