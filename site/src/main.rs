@@ -629,6 +629,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
+<p class="note where">You solve this in <a href="{up}index.html#play">your own fork of chips-play</a>.</p>
 {guide}{puzzle}
 </div>
 </div>
@@ -694,6 +695,7 @@ fn front(days: &[Day], later: &[(usize, String)]) -> String {
 <{level}>One byte changed. Would you know?</{level}>
 <p>chips is a small tool. It ties a promise, its test and a program together, and tells you when one of them changes.</p>
 <p>You write chips yourself, one mission at a time, in any language.</p>
+<p class="where">You solve the missions in <a href="index.html#play">your own fork of chips-play</a>, a repository with only the code of day 0.</p>
 <p><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a href="docs/introduction.html">What is chips?</a></p>
 </div>
 <div class="screen" id="terminal">

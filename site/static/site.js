@@ -30,6 +30,8 @@
     solved = load(); painted();
   };
   solved = load();
+  // A player who has a fork, or who plays without one, knows where to work.
+  const where = () => document.querySelectorAll('.where').forEach(e => { e.hidden = alone() || !!state && !guest; });
   // Another tab can change the list, and a step back can show a page from before a change.
   const watch = paint => {
     const again = () => { const now = kept(); if (!guest && now !== undefined) state = now; solved = load(); paint(); };
@@ -45,6 +47,7 @@
   const rows = [...document.querySelectorAll('.missions li')];
   const days = rows.map(r => +r.dataset.day);
   const paintList = () => {
+    where();
     rows.forEach(r => {
       const s = stateOf(+r.dataset.day, days), e = r.querySelector('.state');
       e.textContent = s; e.className = 'state ' + s; r.classList.toggle('locked-row', s === 'locked');
@@ -62,6 +65,7 @@
     const day = +briefing.dataset.day, button = document.querySelector('.solve'), find = q => document.querySelector('.after-puzzle ' + q), lock = briefing.querySelector('.lock');
     let broken = false;
     const paint = () => {
+      where();
       const done = solved.has(day), before = Array.from({ length: day }, (_, i) => i);
       const locked = !done && before.some(d => !solved.has(d)), e = briefing.querySelector('.state');
       const s = done ? word() : locked ? 'locked' : 'open';
