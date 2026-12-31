@@ -4,14 +4,14 @@ Read this page first. It says what chips is for, and how its documents work toge
 knowledge of the code.
 
 chips is a tool, and this repository is a course in which you write it yourself. There is a finished
-example of days 0 to 11. It cannot check a whole repository yet, so do not use it for real work.
+example of days 0 to 12. It cannot check a whole repository yet, so do not use it for real work.
 
 **Today, the example build of chips can take fingerprints, check signatures, read a requirement,
 write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
-still true. It finds each requirement of a repository and its tests, and it keeps the receipts in a
-lock. The rest of this page is the goal**, and [the plan](plan.md) says on which day each part
-comes. The example build is in the repository chips. In the repository chips-play, you write that
-code yourself.
+still true. It finds each requirement of a repository and its tests, and it takes their verdicts
+from the report of a test tool. It keeps the receipts in a lock. The rest of this page is the
+goal**, and [the plan](plan.md) says on which day each part comes. The example build is in the
+repository chips. In the repository chips-play, you write that code yourself.
 
 ## The question
 
@@ -130,8 +130,8 @@ This is what each day adds.
 Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one requirement, day 5
 writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed
 the receipt, and day 8 says if it is still true today. Day 9 finds each requirement of a repository,
-and day 10 keeps the receipts in one place. Day 11 finds the tests of each requirement. The gate for
-a whole repository comes later.
+and day 10 keeps the receipts in one place. Day 11 finds the tests of each requirement, and day 12
+takes their verdicts from a report. The gate for a whole repository comes later.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
