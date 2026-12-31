@@ -1,0 +1,6 @@
+{"testRunStarted":{"id":"run"}}
+{"source":{"uri":"features/house.feature","data":"Feature: x\n  @RQ-one-door\n  Scenario: a\n","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"uri":"features/house.feature","feature":{"name":"x","children":[{"scenario":{"id":"s1","location":{"line":3,"column":3},"keyword":"Scenario","name":"s1","examples":[]}}]}}}
+{"pickle":{"id":"p-s1","uri":"features/house.feature","name":"x","steps":[],"astNodeIds":["s1"]}}
+{"testCase":{"id":"c-s1","pickleId":"p-s1","testSteps":[]}}
+{"testRunFinished":{"success":true}}

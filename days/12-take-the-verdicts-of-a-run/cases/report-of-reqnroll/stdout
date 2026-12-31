@@ -1,0 +1,8 @@
+RQ-back-door
+RQ-door-bell  fail  features/house.feature:35  pending
+RQ-door-bell  fail  features/house.feature:38  undefined
+RQ-fire-exit  fail  features/house.feature:11  missing
+RQ-garden-gate  fail  features/garden.feature:4  unknown
+RQ-old-door  fail  features/house.feature:24  failed
+RQ-one-door  pass
+RQ-red-door  pass

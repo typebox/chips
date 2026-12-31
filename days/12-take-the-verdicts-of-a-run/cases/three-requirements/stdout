@@ -1,0 +1,3 @@
+RQ-back-door
+RQ-fire-exit  fail  features/house.feature:6  skipped
+RQ-one-door  pass
