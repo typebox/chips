@@ -17,13 +17,18 @@ A case tests a build from outside, so a build in any language can pass it.
 | `stdout-has`, `stderr-has` | Optional. Each line must be somewhere in that output. |
 | `stderr-starts` | Optional. For each line, standard error has a line that starts with it, in this order. |
 | `stderr-lacks` | Optional. No line of it can be in standard error. |
+| `stderr-lines` | Optional. The exact number of lines on standard error. |
+| `linux.sh` | Optional. A script that makes what Git cannot hold on each computer, such as a pipe or a link. It runs in the new folder before chips. A case with this file runs only on Linux. |
+| `not-utf8` | Optional, with `linux.sh`. A mark, such as `<FF>`. chips gets the byte FF in each place where `args` has this mark. |
+| `stdout-to` | Optional, with `linux.sh`. The file that standard output goes to, such as `/dev/full`, which acts as a full disk. |
 | `proves` | The requirements that the case shows, one id on each line. |
 | `files/` | Optional. chips runs in a new folder that holds a copy of these files. |
 | `after/` | Optional. The files that chips must write, with their exact bytes. |
 
-After each case, the folder has the files of `files/` and `after/` and no other file. The same is true for the folders. A file that is
-only in `files/` must have the same bytes and the same date as before. A file in `after/` with the
-bytes that it already had must also keep its date. So most cases show that chips writes nothing.
+After each case, the folder has the files of `files/` and `after/` and no other file. The same is
+true for the folders. A file that is only in `files/` must have the same bytes and the same date as
+before. A file in `after/` with the bytes that it already had must also keep its date. So most cases
+show that chips writes nothing.
 
 Some days have a proof too. `PROOF.md` in the folder of the day says what it proves, and `proof/`
 holds it. It is for the build in this repository. Another build needs only the cases, and you can
@@ -38,6 +43,12 @@ cargo test -p chips --test days
 To run the cases of one day only, set `CHIPS_DAY` to its number. To test your own build, set
 `CHIPS_BIN` to its full path. Then run the same command. The program that runs the cases is
 `run.rs`. It takes no code from the build that it tests.
+
+On Windows and macOS, the cases with `linux.sh` do not run, so a day can be green there and red in
+the pipeline. The pipeline decides.
+
+A case with `linux.sh` stops a build that runs for more than 20 seconds. So a build that waits for a
+pipe fails, and it does not stop the other cases. A case with `stdout-to` has no such limit.
 
 Some things have no case, such as a very large file. The puzzle says which ones, so check them
 yourself.
