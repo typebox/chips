@@ -133,7 +133,7 @@ the receipt, and day 8 says if it is still true today. Day 9 finds each requirem
 and day 10 keeps the receipts in one place. Day 11 finds the tests of each requirement, and day 12
 takes their verdicts from a report. Day 13 is the gate: one yes or no for a whole repository. Day 14
 looks for words that the dictionary does not want. Day 15 finds the tests of a requirement in Rust
-code.
+code, and day 16 finds them in C#.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
