@@ -1,6 +1,7 @@
-# Runs the cases of each day in a job of its own. The website reads the names and the results of these
-# jobs, so "Day 3" is green when all the cases of day 3 pass. A day that a player did not solve yet has
-# no job, so it does not make the pipeline red.
+# Runs the cases of each day one time, in the first job. Then each day has a job of its own that shows
+# its result. The website reads the names and the results of these jobs, so "Day 3" is green when all
+# the cases of day 3 pass. A day that a player did not solve yet has no job, so it does not make the
+# pipeline red. A day that had a job before keeps it.
 name: days
 on:
   push:
@@ -12,17 +13,26 @@ jobs:
   list:
     name: Find the days
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # To see which days had a job before.
+      actions: read
     outputs:
       days: ${{ steps.find.outputs.days }}
+      wrong: ${{ steps.find.outputs.wrong }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          # The earlier commits say which pipelines belong to this history.
+          fetch-depth: 0
       # A build in another language: `build.sh` makes it, and puts it at `./chips`.
       - if: hashFiles('build.sh') != ''
         run: sh build.sh && echo "CHIPS_BIN=$PWD/chips" >> "$GITHUB_ENV"
       - id: find
-        run: bash .github/find-days.sh
+        run: python3 .github/find_days.py
+        env:
+          GH_TOKEN: ${{ github.token }}
   day:
     name: Day ${{ matrix.day }}
     needs: list
@@ -31,16 +41,13 @@ jobs:
       fail-fast: false
       matrix:
         day: ${{ fromJSON(needs.list.outputs.days) }}
-    env:
-      CHIPS_DAY: ${{ matrix.day }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-      # A build in another language: `build.sh` makes it, and puts it at `./chips`.
-      - if: hashFiles('build.sh') != ''
-        run: sh build.sh && echo "CHIPS_BIN=$PWD/chips" >> "$GITHUB_ENV"
-      - run: cargo test -p chips --test days
+      # The first job ran the cases. This one shows what it found.
+      - run: |
+          if [ -n "$WRONG" ]; then printf '%s\n' "$WRONG"; exit 1; fi
+          echo "All cases of this day pass."
+        env:
+          WRONG: ${{ fromJSON(needs.list.outputs.wrong)[format('{0}', matrix.day)] }}
   # Only the repository chips has the two jobs below. In chips-play and in each fork, GitHub leaves them
   # out.
   website:
