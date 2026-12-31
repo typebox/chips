@@ -13,6 +13,7 @@ workspace = true
 chips-core = { version = "0.0.0", path = "../chips-core" }
 chips-plugin = { path = "../chips-plugin" }
 chips-find = { path = "../chips-find" }
+chips-lock = { path = "../chips-lock" }
 
 [dev-dependencies]
 sha2 = { version = "0.11.3", default-features = false }

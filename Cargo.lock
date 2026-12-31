@@ -23,6 +23,7 @@ version = "0.0.0"
 dependencies = [
  "chips-core",
  "chips-find",
+ "chips-lock",
  "chips-plugin",
  "sha2",
 ]
@@ -40,6 +41,15 @@ name = "chips-find"
 version = "0.0.0"
 dependencies = [
  "chips-core",
+ "chips-plugin",
+]
+
+[[package]]
+name = "chips-lock"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
  "chips-plugin",
 ]
 

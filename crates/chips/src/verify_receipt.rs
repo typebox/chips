@@ -2,11 +2,10 @@
 //! signer who signed the receipt for the purpose `chips-receipt`, and then the receipt. It ends with
 //! 1 when nobody did, and with 3 when the receipt is not a receipt that `chips receipt` can print.
 
-use crate::receipt::{Item, RECEIPT_LINE, check_document, read_item};
 use crate::verify::{read_limited, why};
 use chips_core::{
-    Check, MAX_LEN, Refusal, Signature, Signer, check_signature, file_bytes, parse_signature,
-    parse_signers, refusal_message,
+    Check, Item, RECEIPT_MAX, Signature, Signer, check_document, check_signature, file_bytes,
+    parse_signature, parse_signers, read_receipt, refusal_message,
 };
 use chips_plugin::{Exit, Plugin};
 use std::ffi::{OsStr, OsString};
@@ -19,9 +18,6 @@ const USAGE: &str = "chips verify-receipt <receipt> <signature> <signers>";
 
 /// The purpose of a signed receipt, in these exact letters.
 const PURPOSE: &[u8] = b"chips-receipt";
-
-/// The largest receipt: the largest evidence, with the line `receipt: 1` before it.
-const RECEIPT_MAX: usize = MAX_LEN + RECEIPT_LINE.len();
 
 /// The plugin of `chips verify-receipt`.
 pub struct VerifyReceipt;
@@ -111,7 +107,7 @@ impl<'a> SignedFiles<'a> {
     /// file with a wrong form, the receipt first.
     pub(crate) fn parse(&self, err: &mut dyn Write) -> io::Result<Option<Signed<'_>>> {
         let (receipt_path, receipt) = &self.receipt;
-        let item = check_document(receipt, RECEIPT_MAX).and_then(|()| check_lines(receipt));
+        let item = check_document(receipt, RECEIPT_MAX).and_then(|()| read_receipt(receipt));
         let signature = parse_signature(&self.signature.1);
         let signers = parse_signers(&self.signers.1);
         if let Err(refusal) = &item {
@@ -149,19 +145,6 @@ impl Signed<'_> {
     pub(crate) fn check(&self) -> io::Result<Check<'_>> {
         check_signature(&self.signature, &self.signers, PURPOSE, self.receipt)
     }
-}
-
-/// Reads the lines of a receipt: `receipt: 1`, then the six lines of evidence with the verdict
-/// `pass`, and nothing after the sixth line. The line numbers start at 1. It returns the values of
-/// the six lines.
-fn check_lines(text: &[u8]) -> Result<Item<'_>, Refusal> {
-    let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
-        return Err(Refusal::Line {
-            line: 1,
-            reason: "the first line is not receipt: 1",
-        });
-    };
-    read_item(evidence, 2, true)
 }
 
 /// Writes why `path` gives no answer, and ends with [`Exit::Error`].

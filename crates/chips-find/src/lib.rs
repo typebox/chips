@@ -3,6 +3,8 @@
 
 mod walk;
 
+pub use walk::find;
+
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
 use std::io::{self, Write};

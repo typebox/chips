@@ -10,13 +10,16 @@
 //! [`header_line`]. Day 5 adds one line of an item of evidence, [`evidence_line`], and day 6 reads
 //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
 //! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
-//! the crate `chips`, and adds the message for a refused document, [`refusal_message`].
+//! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
+//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`, and adds the
+//! check that a regular file is not a link, [`is_link`].
 //! `docs/plan.md` has the order.
 
 mod agreement;
 mod base64;
 mod evidence;
 mod file;
+mod receipt;
 mod requirement;
 mod signature;
 mod signers;
@@ -24,7 +27,8 @@ mod ssh;
 
 pub use agreement::{Agreement, Points, agreement};
 pub use evidence::{evidence_line, evidence_value};
-pub use file::{file_bytes, open_regular};
+pub use file::{file_bytes, is_link, open_regular};
+pub use receipt::{Item, RECEIPT_LINE, RECEIPT_MAX, check_document, read_item, read_receipt};
 pub use requirement::{
     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
     refusal_message,
