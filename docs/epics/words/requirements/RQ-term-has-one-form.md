@@ -8,7 +8,7 @@ but it does not look at a name that starts with a dot.
 
 A term starts with a header, from a first line `---` to the next line `---`. Exactly one line of it
 starts with `term:`. After it come one or more spaces and the term. Spaces at the end do not count.
-chips does not look at the other lines of the header.
+A tab before or after the term is a mistake. chips does not look at the other lines of the header.
 
 The wrong words are in a paragraph that starts with `**Do not use:**` at the start of a line. After
 it come a space or a line end, and one or more wrong words with a comma between them. The paragraph
@@ -24,4 +24,4 @@ The file is a regular file in UTF-8, and it has at most 1 MiB.
 
 A message about a term has the number of a line in three cases. It is 1 when the first line is not
 `---`. It is the number of a line `term:` that is wrong or the second one. And it is the first line
-of a paragraph with a mistake in its start or in its wrong words.
+of a paragraph with a mistake in its start or in its wrong words, or of the second such paragraph.
