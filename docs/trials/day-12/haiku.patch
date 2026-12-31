@@ -1,0 +1,1919 @@
+From 01b58c3cbab6eb237f3323862e1e6d18d4de5bc4 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 21:00:24 +1100
+Subject: [PATCH 1/3] Day 12, try 1: passes
+
+Add the crate chips-verdicts and the command chips verdicts. It reads
+the report with serde_json, one JSON message on each line, and it
+keeps only the fields that a verdict needs. A wrong line is refused
+with its number, and a report with no line to name is refused with
+none.
+
+chips-tests has a new public function, list, which gives the list of
+day 11 and the bytes of each file with a test. Both commands use it,
+and the output of chips tests stays the same.
+
+Each day 12 case passes, and so do all the other cases, cargo fmt,
+and clippy with -D warnings. A report of 45 MB took about 10 s in a
+debug build. I will not change anything for it.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                            |  84 +++++-
+ crates/chips-tests/src/lib.rs         | 141 +++++++---
+ crates/chips-verdicts/Cargo.toml      |  16 ++
+ crates/chips-verdicts/src/lib.rs      |  84 ++++++
+ crates/chips-verdicts/src/messages.rs | 374 ++++++++++++++++++++++++++
+ crates/chips-verdicts/src/verdict.rs  | 164 +++++++++++
+ crates/chips/Cargo.toml               |   1 +
+ crates/chips/src/main.rs              |   3 +-
+ 8 files changed, 826 insertions(+), 41 deletions(-)
+ create mode 100644 crates/chips-verdicts/Cargo.toml
+ create mode 100644 crates/chips-verdicts/src/lib.rs
+ create mode 100644 crates/chips-verdicts/src/messages.rs
+ create mode 100644 crates/chips-verdicts/src/verdict.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 59f956b..b070344 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -26,6 +26,7 @@ dependencies = [
+  "chips-lock",
+  "chips-plugin",
+  "chips-tests",
++ "chips-verdicts",
+  "sha2",
+ ]
+ 
+@@ -67,6 +68,16 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-verdicts"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-plugin",
++ "chips-tests",
++ "serde_json",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.3.2"
+@@ -108,7 +119,7 @@ checksum = "f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+- "syn",
++ "syn 2.0.119",
+ ]
+ 
+ [[package]]
+@@ -157,12 +168,24 @@ dependencies = [
+  "typenum",
+ ]
+ 
++[[package]]
++name = "itoa"
++version = "1.0.19"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
++
+ [[package]]
+ name = "libc"
+ version = "0.2.192"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+ 
++[[package]]
++name = "memchr"
++version = "2.8.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
++
+ [[package]]
+ name = "proc-macro2"
+ version = "1.0.113"
+@@ -196,6 +219,48 @@ version = "1.0.28"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+ 
++[[package]]
++name = "serde"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
++dependencies = [
++ "serde_core",
++]
++
++[[package]]
++name = "serde_core"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
++dependencies = [
++ "serde_derive",
++]
++
++[[package]]
++name = "serde_derive"
++version = "1.0.230"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.12",
++]
++
++[[package]]
++name = "serde_json"
++version = "1.0.157"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
++dependencies = [
++ "itoa",
++ "memchr",
++ "serde",
++ "serde_core",
++ "zmij",
++]
++
+ [[package]]
+ name = "sha2"
+ version = "0.11.3"
+@@ -230,6 +295,17 @@ dependencies = [
+  "unicode-ident",
+ ]
+ 
++[[package]]
++name = "syn"
++version = "3.0.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b72eeaa69e2cd64084ba427a92c2838858189ee7942021345e2e5cedf20f3ae5"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
+ [[package]]
+ name = "typenum"
+ version = "1.20.1"
+@@ -241,3 +317,9 @@ name = "unicode-ident"
+ version = "1.0.27"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
++
++[[package]]
++name = "zmij"
++version = "1.0.23"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index 96ce6a9..36b28d6 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -1,12 +1,12 @@
+-//! The command `chips tests <folder>`: prints each requirement of `chips find`, and each scenario
+-//! below the folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it
+-//! runs no test.
++//! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
++//! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
++//! test. The command `chips verdicts` uses the same list through [`list`].
+ 
+ mod gherkin;
+ 
+ use chips_core::{MAX_LEN, TreeFile, entry_named, file_bytes, refusal_message, text_of, walk_tree};
+ use chips_plugin::{Exit, Plugin, report};
+-use std::collections::{BTreeSet, HashSet};
++use std::collections::{BTreeMap, BTreeSet, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -14,6 +14,39 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips tests <folder>";
+ 
++/// The tests of each requirement, as the id, the path and the line of each one.
++type Places = BTreeSet<(String, String, usize)>;
++
++/// The bytes of each file with a test, by its path in the list.
++type Files = BTreeMap<String, Vec<u8>>;
++
++/// The lines of the scenarios of a file, each with the ids that its tags name.
++type Scenarios = BTreeSet<(usize, String)>;
++
++/// One test of a requirement: a scenario whose tag names it.
++pub struct Test {
++    /// The path of its file in the list, such as `features/house.feature`.
++    pub path: String,
++    /// The number of the line of the scenario, from 1.
++    pub line: usize,
++}
++
++/// One requirement of the list, with its tests.
++pub struct Requirement {
++    /// The id, such as `RQ-one-door`.
++    pub id: String,
++    /// The tests that name it, in the order of their paths, then of their lines.
++    pub tests: Vec<Test>,
++}
++
++/// The list of `chips tests`: the requirements, and the bytes of each file that has a test.
++pub struct Listing {
++    /// Each requirement, in the order of the bytes of the ids.
++    pub requirements: Vec<Requirement>,
++    /// The bytes of each file with a test, by its path in the list.
++    pub files: BTreeMap<String, Vec<u8>>,
++}
++
+ /// The plugin of `chips tests`.
+ pub struct Tests;
+ 
+@@ -37,56 +70,84 @@ impl Plugin for Tests {
+             writeln!(err, "chips: usage: {USAGE}")?;
+             return Ok(Exit::Usage);
+         };
+-        let folder = Path::new(folder);
+-        // The list of day 9 comes first. When it has no list, its messages are the only ones.
+-        let rows = match chips_find::find(folder) {
+-            Ok(rows) => rows,
++        let listing = match list(Path::new(folder)) {
++            Ok(listing) => listing,
+             Err(lines) => return report(err, &lines),
+         };
+-        let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
+-        let places = match tagged(folder, &ids) {
+-            Ok(places) => places,
+-            Err(lines) => return report(err, &lines),
+-        };
+-        for (id, _) in &rows {
+-            let mut lines = places
+-                .range((id.clone(), String::new(), 0)..)
+-                .take_while(|(tagged, _, _)| tagged == id)
+-                .peekable();
+-            if lines.peek().is_none() {
+-                writeln!(out, "{id}")?;
++        for req in &listing.requirements {
++            if req.tests.is_empty() {
++                writeln!(out, "{}", req.id)?;
+             }
+-            for (_, path, line) in lines {
+-                writeln!(out, "{id}  {path}:{line}")?;
++            for test in &req.tests {
++                writeln!(out, "{}  {}:{}", req.id, test.path, test.line)?;
+             }
+         }
+         Ok(Exit::Pass)
+     }
+ }
+ 
++/// Lists each requirement of `chips find` with the tests that name it, and reads each file that has
++/// a test once.
++///
++/// # Errors
++///
++/// The lines for standard error, when chips cannot give the list. Then no file of the list is read
++/// again.
++pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
++    // The list of day 9 comes first. When it has no list, its messages are the only ones.
++    let rows = chips_find::find(folder)?;
++    let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
++    let (places, files) = tagged(folder, &ids)?;
++    let requirements = rows
++        .iter()
++        .map(|(id, _)| {
++            let tests = places
++                .range((id.clone(), String::new(), 0)..)
++                .take_while(|(tagged, _, _)| tagged == id)
++                .map(|(_, path, line)| Test {
++                    path: path.clone(),
++                    line: *line,
++                })
++                .collect();
++            Requirement {
++                id: id.clone(),
++                tests,
++            }
++        })
++        .collect();
++    Ok(Listing {
++        requirements,
++        files,
++    })
++}
++
+ /// The scenarios whose tags name a requirement: the id, the path and the line of each one, in the
+-/// order of the bytes of the ids, then of the paths, then of the lines. When a file is wrong, or
+-/// when `features` is not a folder, it gives the lines for standard error instead.
+-fn tagged(
+-    folder: &Path,
+-    ids: &HashSet<&str>,
+-) -> Result<BTreeSet<(String, String, usize)>, Vec<String>> {
++/// order of the bytes of the ids, then of the paths, then of the lines. It also gives the bytes of
++/// each file with one of them. When a file is wrong, or when `features` is not a folder, it gives
++/// the lines for standard error instead.
++fn tagged(folder: &Path, ids: &HashSet<&str>) -> Result<(Places, Files), Vec<String>> {
+     let features = match entry_named(folder, "features") {
+         Ok(Some(path)) if path.is_dir() => path,
+         Ok(Some(_)) => return Err(vec!["features: is not a folder".to_string()]),
+-        Ok(None) => return Ok(BTreeSet::new()),
++        Ok(None) => return Ok((Places::new(), Files::new())),
+         Err(e) => return Err(vec![format!("features: cannot read the folder: {e}")]),
+     };
+     let tree = walk_tree(&features, "features");
+     let mut wrong = tree.wrong;
+     let mut places = BTreeSet::new();
++    let mut files = BTreeMap::new();
+     for file in tree.files.iter().filter(|f| f.name.ends_with(".feature")) {
+         match read_feature(file, ids) {
+-            Ok(scenarios) => places.extend(
+-                scenarios
+-                    .into_iter()
+-                    .map(|(line, id)| (id, file.rel.clone(), line)),
+-            ),
++            Ok((bytes, scenarios)) => {
++                if !scenarios.is_empty() {
++                    files.insert(file.rel.clone(), bytes);
++                }
++                places.extend(
++                    scenarios
++                        .into_iter()
++                        .map(|(line, id)| (id, file.rel.clone(), line)),
++                );
++            }
+             Err(line) => wrong.push((file.rel.clone(), line)),
+         }
+     }
+@@ -94,15 +155,17 @@ fn tagged(
+         wrong.sort_by(|a, b| a.0.cmp(&b.0));
+         return Err(wrong.into_iter().map(|(_, line)| line).collect());
+     }
+-    Ok(places)
++    Ok((places, files))
+ }
+ 
+-/// Reads one file of Gherkin. It returns the line of each scenario with each id that its tags
+-/// name. A file that chips refuses gives its line for standard error.
+-fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, String> {
++/// Reads one file of Gherkin. It returns the bytes of the file, and the line of each scenario with
++/// each id that its tags name. A file that chips refuses gives its line for standard error.
++fn read_feature(file: &TreeFile, ids: &HashSet<&str>) -> Result<(Vec<u8>, Scenarios), String> {
+     let shown = &file.rel;
+     let bytes = file_bytes(&file.disk, MAX_LEN)
+         .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
+     let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
+-    gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))
++    let scenarios =
++        gherkin::scenarios(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
++    Ok((bytes, scenarios))
+ }
+diff --git a/crates/chips-verdicts/Cargo.toml b/crates/chips-verdicts/Cargo.toml
+new file mode 100644
+index 0000000..68e0244
+--- /dev/null
++++ b/crates/chips-verdicts/Cargo.toml
+@@ -0,0 +1,16 @@
++[package]
++name = "chips-verdicts"
++description = "The command chips verdicts: the verdict of each requirement, from the report of a test tool"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
++serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+diff --git a/crates/chips-verdicts/src/lib.rs b/crates/chips-verdicts/src/lib.rs
+new file mode 100644
+index 0000000..b23a1b2
+--- /dev/null
++++ b/crates/chips-verdicts/src/lib.rs
+@@ -0,0 +1,84 @@
++//! The command `chips verdicts <folder> <report>`: reads the report that a test tool wrote, and
++//! prints the verdict of each requirement of the list of `chips tests`. chips runs no test, and it
++//! is never the judge: the word on each line comes from the report.
++
++mod messages;
++mod verdict;
++
++use chips_plugin::{Exit, Plugin, report};
++use messages::MAX_REPORT;
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++use verdict::Checked;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips verdicts <folder> <report>";
++
++/// The plugin of `chips verdicts`.
++pub struct Verdicts;
++
++impl Plugin for Verdicts {
++    fn name(&self) -> &'static str {
++        "verdicts"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the verdict of each requirement, from the report of a test tool"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, file] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The list comes first. When it has no list, the report is not read.
++        let listing = match chips_tests::list(Path::new(folder)) {
++            Ok(listing) => listing,
++            Err(lines) => return report(err, &lines),
++        };
++        let shown = file.to_string_lossy();
++        let bytes = match chips_core::file_bytes(Path::new(file), MAX_REPORT) {
++            Ok(bytes) => bytes,
++            Err(e) => {
++                let line = format!("{shown}: cannot read the file: {e}");
++                return report(err, &[line]);
++            }
++        };
++        let parsed = match messages::read(&bytes) {
++            Ok(parsed) => parsed,
++            Err(refusal) => return report(err, &[refusal.message(&shown)]),
++        };
++        let checked = Checked::new(&parsed, &listing.files);
++        for req in &listing.requirements {
++            if req.tests.is_empty() {
++                writeln!(out, "{}", req.id)?;
++                continue;
++            }
++            let mut failed = false;
++            for test in &req.tests {
++                if let Some(word) = checked.test(&test.path, test.line) {
++                    failed = true;
++                    writeln!(
++                        out,
++                        "{}  fail  {}:{}  {}",
++                        req.id,
++                        test.path,
++                        test.line,
++                        word.name()
++                    )?;
++                }
++            }
++            if !failed {
++                writeln!(out, "{}  pass", req.id)?;
++            }
++        }
++        Ok(Exit::Pass)
++    }
++}
+diff --git a/crates/chips-verdicts/src/messages.rs b/crates/chips-verdicts/src/messages.rs
+new file mode 100644
+index 0000000..5a006cd
+--- /dev/null
++++ b/crates/chips-verdicts/src/messages.rs
+@@ -0,0 +1,374 @@
++//! Reads a report in Cucumber Messages: one JSON object on each line, with one field for each
++//! message. chips keeps the parts of the messages that a verdict needs, and it refuses the report
++//! when one of those parts is wrong. Each other field means nothing to chips.
++
++use crate::verdict::{Word, least, status_word};
++use serde_json::{Map, Value};
++use std::collections::{HashMap, HashSet};
++
++/// The largest report that chips reads, in bytes. A larger file is refused.
++pub const MAX_REPORT: usize = 64 << 20;
++
++/// What a report says about one attempt of a test case.
++#[derive(Default)]
++pub struct Attempt {
++    /// Whether the report has a start of the attempt.
++    pub started: bool,
++    /// Whether the attempt has an end, and whether the report says that it will be retried.
++    pub end: Option<bool>,
++    /// The ids of the steps that have a result in this attempt, with or without a place in a plan.
++    pub steps: HashSet<String>,
++    /// The least word of the results of this attempt. It is none when each result is `PASSED`.
++    pub worst: Option<Word>,
++}
++
++/// The plan of one test case: the steps that it runs, in the order of the report.
++#[derive(Default)]
++pub struct Plan {
++    /// The ids of the steps, with the hooks.
++    pub steps: Vec<String>,
++    /// Whether one of the steps is a step of the scenario, and not a hook.
++    pub scenario_step: bool,
++}
++
++/// What chips reads from a report that it accepts.
++#[derive(Default)]
++pub struct Report {
++    /// The text of each file of Gherkin, by its uri with `/`, without a U+FEFF at the start.
++    pub texts: HashMap<String, String>,
++    /// The parts of each scenario, by its uri and its line. A part is the list of ids of its
++    /// pickle: the id of the scenario, and then the id of the row when it has one.
++    pub scenarios: HashMap<(String, usize), Vec<Vec<String>>>,
++    /// The ids of the pickles, by their `astNodeIds`.
++    pub pickles: HashMap<Vec<String>, Vec<String>>,
++    /// The ids of the test cases, by the id of their pickle.
++    pub cases_of: HashMap<String, Vec<String>>,
++    /// The plan of each test case, by its id.
++    pub plans: HashMap<String, Plan>,
++    /// The ids of the attempts, by the id of their test case, in the order of the report.
++    pub attempts_of: HashMap<String, Vec<String>>,
++    /// Each attempt, by its id.
++    pub attempts: HashMap<String, Attempt>,
++}
++
++/// Why chips refuses a report. The line is the first wrong line, when one is to blame.
++pub struct Refusal {
++    /// The number of the wrong line, from 1, or none when no line is to blame.
++    pub line: Option<usize>,
++    /// What is wrong, in words.
++    pub reason: &'static str,
++}
++
++impl Refusal {
++    /// The line for standard error: `<shown>:<line>: <reason>`, or `<shown>: <reason>` when no line
++    /// is to blame. `shown` is the name of the report, as it is on the command line.
++    pub fn message(&self, shown: &str) -> String {
++        match self.line {
++            Some(line) => format!("{shown}:{line}: {}", self.reason),
++            None => format!("{shown}: {}", self.reason),
++        }
++    }
++}
++
++/// Reads a report. It returns the parts of the report that a verdict needs, or the first wrong line.
++///
++/// # Errors
++///
++/// The refusal of the report: a report that is too large or not UTF-8, the first wrong line, or a
++/// report with no start or no end of the run.
++pub fn read(bytes: &[u8]) -> Result<Report, Refusal> {
++    let none = |reason| Refusal { line: None, reason };
++    if bytes.len() > MAX_REPORT {
++        return Err(none("the file is larger than 64 MiB"));
++    }
++    let text = std::str::from_utf8(bytes).map_err(|_| none("the file is not UTF-8"))?;
++    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
++    let mut reader = Reader::default();
++    for (i, line) in text.split('\n').enumerate() {
++        reader.line(i + 1, line);
++    }
++    reader.finish()
++}
++
++/// The state while the lines are read. The lines come in order, so the first refusal is the first
++/// wrong line.
++#[derive(Default)]
++struct Reader {
++    report: Report,
++    /// The ids that must be unique, each with the kind of message that has it.
++    seen: HashSet<(&'static str, String)>,
++    /// The number of starts and of ends of the run.
++    starts: usize,
++    ends: usize,
++    /// The first wrong line, with its reason.
++    wrong: Option<(usize, &'static str)>,
++}
++
++impl Reader {
++    /// Reads one line, without its line end.
++    fn line(&mut self, n: usize, text: &str) {
++        if text.trim_matches([' ', '\t', '\r']).is_empty() {
++            return;
++        }
++        let Ok(value) = serde_json::from_str::<Value>(text) else {
++            return self.refuse(n, "the line is not one JSON object");
++        };
++        let Value::Object(map) = value else {
++            return self.refuse(n, "the line is not an object");
++        };
++        for (kind, body) in &map {
++            if let Err(reason) = self.message(kind, body) {
++                self.refuse(n, reason);
++            }
++        }
++    }
++
++    fn refuse(&mut self, n: usize, reason: &'static str) {
++        self.wrong.get_or_insert((n, reason));
++    }
++
++    /// Reads one message: its kind and its value.
++    fn message(&mut self, kind: &str, body: &Value) -> Result<(), &'static str> {
++        match kind {
++            "source" => self.source(object(body)?),
++            "gherkinDocument" => self.document(object(body)?),
++            "pickle" => self.pickle(object(body)?),
++            "testCase" => self.case(object(body)?),
++            "testCaseStarted" => self.started(object(body)?),
++            "testStepFinished" => self.step_finished(object(body)?),
++            "testCaseFinished" => self.case_finished(object(body)?),
++            "testRunStarted" => {
++                object(body)?;
++                self.starts += 1;
++                if self.starts > 1 {
++                    return Err("a second start of the run");
++                }
++                Ok(())
++            }
++            "testRunFinished" => {
++                object(body)?;
++                self.ends += 1;
++                if self.ends > 1 {
++                    return Err("a second end of the run");
++                }
++                Ok(())
++            }
++            _ => Ok(()),
++        }
++    }
++
++    fn source(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let uri = norm(text(m, "uri")?);
++        let data = text(m, "data")?;
++        if !self.seen.insert(("source", uri.clone())) {
++            return Err("a second text of this file");
++        }
++        let data = data.strip_prefix('\u{feff}').unwrap_or(data);
++        self.report.texts.insert(uri, data.to_string());
++        Ok(())
++    }
++
++    fn document(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let uri = norm(text(m, "uri")?);
++        if !self.seen.insert(("document", uri.clone())) {
++            return Err("a second document of this file");
++        }
++        if let Some(feature) = object_or_none(m, "feature")? {
++            for child in list(feature, "children")? {
++                let child = object(child)?;
++                if let Some(scenario) = object_or_none(child, "scenario")? {
++                    self.scenario(&uri, scenario)?;
++                }
++                if let Some(rule) = object_or_none(child, "rule")? {
++                    for child in list(rule, "children")? {
++                        let child = object(child)?;
++                        if let Some(scenario) = object_or_none(child, "scenario")? {
++                            self.scenario(&uri, scenario)?;
++                        }
++                    }
++                }
++            }
++        }
++        Ok(())
++    }
++
++    fn scenario(&mut self, uri: &str, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let id = text(m, "id")?;
++        if !self.seen.insert(("scenario", id.to_string())) {
++            return Err("a second scenario with this id");
++        }
++        let location = object_or_none(m, "location")?.ok_or("the scenario has no location")?;
++        let line = location
++            .get("line")
++            .and_then(Value::as_u64)
++            .filter(|n| *n >= 1)
++            .ok_or("the line of a scenario is not a whole number from 1")?;
++        let mut parts = Vec::new();
++        let tables = list(m, "examples")?;
++        if tables.is_empty() {
++            parts.push(vec![id.to_string()]);
++        }
++        for table in tables {
++            for row in list(object(table)?, "tableBody")? {
++                let row_id = text(object(row)?, "id")?;
++                if !self.seen.insert(("row", row_id.to_string())) {
++                    return Err("a second row with this id");
++                }
++                parts.push(vec![id.to_string(), row_id.to_string()]);
++            }
++        }
++        if let Ok(line) = usize::try_from(line) {
++            self.report
++                .scenarios
++                .entry((uri.to_string(), line))
++                .or_insert(parts);
++        }
++        Ok(())
++    }
++
++    fn pickle(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let id = text(m, "id")?;
++        if !self.seen.insert(("pickle", id.to_string())) {
++            return Err("a second pickle with this id");
++        }
++        let ast = m
++            .get("astNodeIds")
++            .and_then(Value::as_array)
++            .ok_or("astNodeIds is not a list")?;
++        let ids = ast
++            .iter()
++            .map(|v| v.as_str().map(str::to_string))
++            .collect::<Option<Vec<String>>>()
++            .ok_or("an item of astNodeIds is not text")?;
++        self.report
++            .pickles
++            .entry(ids)
++            .or_default()
++            .push(id.to_string());
++        Ok(())
++    }
++
++    fn case(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let id = text(m, "id")?;
++        let pickle = text(m, "pickleId")?;
++        if !self.seen.insert(("case", id.to_string())) {
++            return Err("a second test case with this id");
++        }
++        let mut plan = Plan::default();
++        for step in list(m, "testSteps")? {
++            let step = object(step)?;
++            plan.steps.push(text(step, "id")?.to_string());
++            if step.get("pickleStepId").is_some() {
++                text(step, "pickleStepId")?;
++                plan.scenario_step = true;
++            }
++        }
++        self.report
++            .cases_of
++            .entry(pickle.to_string())
++            .or_default()
++            .push(id.to_string());
++        self.report.plans.insert(id.to_string(), plan);
++        Ok(())
++    }
++
++    fn started(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let id = text(m, "id")?;
++        let case = text(m, "testCaseId")?;
++        let attempt = self.report.attempts.entry(id.to_string()).or_default();
++        if attempt.started {
++            return Err("a second start of this attempt");
++        }
++        attempt.started = true;
++        self.report
++            .attempts_of
++            .entry(case.to_string())
++            .or_default()
++            .push(id.to_string());
++        Ok(())
++    }
++
++    fn step_finished(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let attempt = text(m, "testCaseStartedId")?;
++        let step = text(m, "testStepId")?;
++        let result = object(
++            m.get("testStepResult")
++                .ok_or("the result of a step is missing")?,
++        )?;
++        let word = status_word(text(result, "status")?);
++        let attempt = self.report.attempts.entry(attempt.to_string()).or_default();
++        attempt.steps.insert(step.to_string());
++        attempt.worst = least(attempt.worst, word);
++        Ok(())
++    }
++
++    fn case_finished(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++        let attempt = text(m, "testCaseStartedId")?;
++        let retried = m
++            .get("willBeRetried")
++            .and_then(Value::as_bool)
++            .ok_or("willBeRetried is not true or false")?;
++        let attempt = self.report.attempts.entry(attempt.to_string()).or_default();
++        if attempt.end.is_some() {
++            return Err("a second end of this attempt");
++        }
++        attempt.end = Some(retried);
++        Ok(())
++    }
++
++    fn finish(self) -> Result<Report, Refusal> {
++        if let Some((line, reason)) = self.wrong {
++            return Err(Refusal {
++                line: Some(line),
++                reason,
++            });
++        }
++        let none = |reason| Refusal { line: None, reason };
++        if self.starts == 0 {
++            return Err(none("there is no start of the run"));
++        }
++        if self.ends == 0 {
++            return Err(none("there is no end of the run"));
++        }
++        Ok(self.report)
++    }
++}
++
++/// The uri as chips reads it: a `\` is a `/`.
++fn norm(uri: &str) -> String {
++    uri.replace('\\', "/")
++}
++
++/// The value of a message or of a field, when it is an object.
++fn object(v: &Value) -> Result<&Map<String, Value>, &'static str> {
++    v.as_object().ok_or("a message or a field is not an object")
++}
++
++/// The object in the field `key`. A field that is left out gives none, and any other value that is
++/// not an object is wrong.
++fn object_or_none<'a>(
++    m: &'a Map<String, Value>,
++    key: &str,
++) -> Result<Option<&'a Map<String, Value>>, &'static str> {
++    match m.get(key) {
++        None => Ok(None),
++        Some(v) => object(v).map(Some),
++    }
++}
++
++/// The list in the field `key`. A field that is left out is an empty list, and any other value that
++/// is not a list is wrong.
++fn list<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a [Value], &'static str> {
++    match m.get(key) {
++        None => Ok(&[]),
++        Some(Value::Array(items)) => Ok(items),
++        Some(_) => Err("a list is not a list"),
++    }
++}
++
++/// The text in the field `key`, which must be there.
++fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, &'static str> {
++    m.get(key)
++        .and_then(Value::as_str)
++        .ok_or("a field that must be there has no text")
++}
+diff --git a/crates/chips-verdicts/src/verdict.rs b/crates/chips-verdicts/src/verdict.rs
+new file mode 100644
+index 0000000..fed7b68
+--- /dev/null
++++ b/crates/chips-verdicts/src/verdict.rs
+@@ -0,0 +1,164 @@
++//! The verdict of each test. A test passes when each of its parts passes. Else its verdict is the
++//! least word of its parts, in the order of the table of the requirement.
++
++use crate::messages::Report;
++use std::collections::{BTreeMap, HashMap, HashSet};
++
++/// What happened to a test that did not pass. The words are in the order of the table, so the
++/// least word is the first one.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub enum Word {
++    /// The file with the test is not the file that the tool read.
++    Changed,
++    /// The tool gave a step the result `FAILED`, or a result that is not on the list.
++    Failed,
++    /// The tool gave a step the result `AMBIGUOUS`.
++    Ambiguous,
++    /// The tool gave a step the result `UNDEFINED`.
++    Undefined,
++    /// The tool gave a step the result `PENDING`.
++    Pending,
++    /// The tool gave a step the result `SKIPPED`.
++    Skipped,
++    /// The test started, but a step has no result, or the report does not say how it ended.
++    Unknown,
++    /// The tool did not run the test.
++    Missing,
++}
++
++impl Word {
++    /// The word on the line of a verdict, in small letters.
++    pub fn name(self) -> &'static str {
++        match self {
++            Word::Changed => "changed",
++            Word::Failed => "failed",
++            Word::Ambiguous => "ambiguous",
++            Word::Undefined => "undefined",
++            Word::Pending => "pending",
++            Word::Skipped => "skipped",
++            Word::Unknown => "unknown",
++            Word::Missing => "missing",
++        }
++    }
++}
++
++/// The word of a result of a step: `None` for `PASSED`. A result that is not on the list is
++/// `unknown`.
++pub fn status_word(status: &str) -> Option<Word> {
++    match status {
++        "PASSED" => None,
++        "FAILED" => Some(Word::Failed),
++        "AMBIGUOUS" => Some(Word::Ambiguous),
++        "UNDEFINED" => Some(Word::Undefined),
++        "PENDING" => Some(Word::Pending),
++        "SKIPPED" => Some(Word::Skipped),
++        _ => Some(Word::Unknown),
++    }
++}
++
++/// The least of two words, where `None` is no word at all.
++pub fn least(a: Option<Word>, b: Option<Word>) -> Option<Word> {
++    [a, b].into_iter().flatten().min()
++}
++
++/// The verdicts of the tests of one report, with the files that the list read.
++pub struct Checked<'a> {
++    report: &'a Report,
++    /// The word of each file with a test: `None` when its text is the text of today.
++    files: HashMap<&'a str, Option<Word>>,
++}
++
++impl<'a> Checked<'a> {
++    /// Compares the text of each file with the text in the report. The files are read once here,
++    /// so that a file with many tests is not compared again for each test.
++    pub fn new(report: &'a Report, files: &'a BTreeMap<String, Vec<u8>>) -> Self {
++        let files = files
++            .iter()
++            .map(|(path, bytes)| (path.as_str(), file_word(report, path, bytes)))
++            .collect();
++        Checked { report, files }
++    }
++
++    /// The word of the test at `line` in the file `path`, or `None` when the test passed.
++    pub fn test(&self, path: &str, line: usize) -> Option<Word> {
++        match self.files.get(path) {
++            Some(None) => {}
++            Some(Some(word)) => return Some(*word),
++            None => return Some(Word::Missing),
++        }
++        let Some(parts) = self.report.scenarios.get(&(path.to_string(), line)) else {
++            return Some(Word::Missing);
++        };
++        if parts.is_empty() {
++            return Some(Word::Missing);
++        }
++        parts.iter().fold(None, |worst, part| {
++            least(worst, part_word(self.report, part))
++        })
++    }
++}
++
++/// The word of a file: `changed` when the report has another text, and `missing` when it has none.
++fn file_word(report: &Report, path: &str, bytes: &[u8]) -> Option<Word> {
++    let bytes = bytes.strip_prefix("\u{feff}".as_bytes()).unwrap_or(bytes);
++    match report.texts.get(path) {
++        None => Some(Word::Missing),
++        Some(text) if text.as_bytes() == bytes => None,
++        Some(_) => Some(Word::Changed),
++    }
++}
++
++/// The word of one part of a test: the least word of its pickles.
++fn part_word(report: &Report, part: &[String]) -> Option<Word> {
++    let Some(pickles) = report.pickles.get(part) else {
++        return Some(Word::Missing);
++    };
++    pickles.iter().fold(None, |worst, pickle| {
++        let Some(cases) = report.cases_of.get(pickle) else {
++            return least(worst, Some(Word::Missing));
++        };
++        cases
++            .iter()
++            .fold(worst, |worst, case| least(worst, case_word(report, case)))
++    })
++}
++
++/// The word of one test case: the least word of its attempts that will not be retried.
++fn case_word(report: &Report, case: &str) -> Option<Word> {
++    let Some(attempts) = report.attempts_of.get(case) else {
++        return Some(Word::Missing);
++    };
++    let Some(plan) = report.plans.get(case) else {
++        return Some(Word::Missing);
++    };
++    // Each step of the plan has one place in an attempt, so the steps of the attempt that are in
++    // the plan are counted, and not each step of the plan for each attempt.
++    let planned: HashSet<&str> = plan.steps.iter().map(String::as_str).collect();
++    let mut worst = None;
++    let mut counted = false;
++    for id in attempts {
++        let Some(attempt) = report.attempts.get(id) else {
++            continue;
++        };
++        if attempt.end == Some(true) {
++            continue;
++        }
++        counted = true;
++        if attempt.end.is_none() || !plan.scenario_step {
++            worst = least(worst, Some(Word::Unknown));
++        }
++        let covered = attempt
++            .steps
++            .iter()
++            .filter(|step| planned.contains(step.as_str()))
++            .count();
++        if covered < planned.len() {
++            worst = least(worst, Some(Word::Unknown));
++        }
++        worst = least(worst, attempt.worst);
++    }
++    if !counted {
++        worst = least(worst, Some(Word::Unknown));
++    }
++    worst
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index e4b3e5f..78aa363 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -15,6 +15,7 @@ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
+ chips-tests = { path = "../chips-tests" }
++chips-verdicts = { path = "../chips-verdicts" }
+ 
+ [dev-dependencies]
+ sha2 = { version = "0.11.3", default-features = false }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 5a19672..3c964ee 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 11] = [
++    let plugins: [&dyn Plugin; 12] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -25,6 +25,7 @@ fn main() -> ExitCode {
+         &chips_find::Find,
+         &chips_lock::Save,
+         &chips_tests::Tests,
++        &chips_verdicts::Verdicts,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+
+From 978d7f5432a90157050596569f6ec27f97218237 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 22:29:43 +1100
+Subject: [PATCH 2/3] Day 12, try 2: passes
+
+Changes after the review of try 1:
+- A pickle counts for a scenario when its astNodeIds name the
+  scenario, with any other ids in any order. Each row needs a pickle
+  that names the scenario and the row. A failed pickle [scenario] of
+  a scenario with rows now gives fail.
+- Two scenarios at the same uri and line both count, and the word is
+  the first one of all of them in the order of the table.
+- The word of each scenario is worked out one time, and kept for each
+  requirement that names it.
+- Refusals name the field, and a line that serde_json refuses gives its
+  reason. A line number of 2^64 or more is accepted with no match.
+- The reader stops at the first wrong line. A rule in a rule is read
+  by a function that calls itself.
+- Comments are corrected, and the word test case is replaced.
+
+Not changed: the reason type stays a String of my own, and chips_core
+Refusal is not used, because its reason is &'static str and serde_json
+gives a reason that is made at run time. A line number with a point
+or a power of ten, such as 1e30, is accepted as a line of 2^64 or more.
+serde_json without arbitrary_precision cannot tell it from digits.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-tests/src/lib.rs         |   3 +-
+ crates/chips-verdicts/src/lib.rs      |   2 +-
+ crates/chips-verdicts/src/messages.rs | 291 ++++++++++++++------------
+ crates/chips-verdicts/src/verdict.rs  |  95 ++++++---
+ 4 files changed, 231 insertions(+), 160 deletions(-)
+
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index 36b28d6..b560ede 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -91,8 +91,7 @@ impl Plugin for Tests {
+ ///
+ /// # Errors
+ ///
+-/// The lines for standard error, when chips cannot give the list. Then no file of the list is read
+-/// again.
++/// The lines for standard error, when chips cannot give the list.
+ pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
+     // The list of day 9 comes first. When it has no list, its messages are the only ones.
+     let rows = chips_find::find(folder)?;
+diff --git a/crates/chips-verdicts/src/lib.rs b/crates/chips-verdicts/src/lib.rs
+index b23a1b2..825c151 100644
+--- a/crates/chips-verdicts/src/lib.rs
++++ b/crates/chips-verdicts/src/lib.rs
+@@ -55,7 +55,7 @@ impl Plugin for Verdicts {
+             Ok(parsed) => parsed,
+             Err(refusal) => return report(err, &[refusal.message(&shown)]),
+         };
+-        let checked = Checked::new(&parsed, &listing.files);
++        let mut checked = Checked::new(&parsed, &listing.files);
+         for req in &listing.requirements {
+             if req.tests.is_empty() {
+                 writeln!(out, "{}", req.id)?;
+diff --git a/crates/chips-verdicts/src/messages.rs b/crates/chips-verdicts/src/messages.rs
+index 5a006cd..db725a7 100644
+--- a/crates/chips-verdicts/src/messages.rs
++++ b/crates/chips-verdicts/src/messages.rs
+@@ -1,6 +1,6 @@
+ //! Reads a report in Cucumber Messages: one JSON object on each line, with one field for each
+ //! message. chips keeps the parts of the messages that a verdict needs, and it refuses the report
+-//! when one of those parts is wrong. Each other field means nothing to chips.
++//! at the first wrong line. Each other field means nothing to chips.
+ 
+ use crate::verdict::{Word, least, status_word};
+ use serde_json::{Map, Value};
+@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
+ /// The largest report that chips reads, in bytes. A larger file is refused.
+ pub const MAX_REPORT: usize = 64 << 20;
+ 
+-/// What a report says about one attempt of a test case.
++/// What a report says about one attempt of a testCase.
+ #[derive(Default)]
+ pub struct Attempt {
+     /// Whether the report has a start of the attempt.
+@@ -22,7 +22,7 @@ pub struct Attempt {
+     pub worst: Option<Word>,
+ }
+ 
+-/// The plan of one test case: the steps that it runs, in the order of the report.
++/// The plan of one testCase: the steps that it runs, in the order of the report.
+ #[derive(Default)]
+ pub struct Plan {
+     /// The ids of the steps, with the hooks.
+@@ -31,32 +31,41 @@ pub struct Plan {
+     pub scenario_step: bool,
+ }
+ 
++/// A scenario of the report, with the ids of its rows when it has examples.
++pub struct Scenario {
++    /// The id of the scenario.
++    pub id: String,
++    /// Whether the scenario has examples, in one table or more.
++    pub examples: bool,
++    /// The ids of the rows of all its tables.
++    pub rows: Vec<String>,
++}
++
+ /// What chips reads from a report that it accepts.
+ #[derive(Default)]
+ pub struct Report {
+     /// The text of each file of Gherkin, by its uri with `/`, without a U+FEFF at the start.
+     pub texts: HashMap<String, String>,
+-    /// The parts of each scenario, by its uri and its line. A part is the list of ids of its
+-    /// pickle: the id of the scenario, and then the id of the row when it has one.
+-    pub scenarios: HashMap<(String, usize), Vec<Vec<String>>>,
+-    /// The ids of the pickles, by their `astNodeIds`.
+-    pub pickles: HashMap<Vec<String>, Vec<String>>,
+-    /// The ids of the test cases, by the id of their pickle.
++    /// The scenarios of each file, by its uri and its line. Two scenarios can share both.
++    pub scenarios: HashMap<(String, usize), Vec<Scenario>>,
++    /// The ids of the pickles that name each id in their `astNodeIds`, which is a scenario or a row.
++    pub pickles_naming: HashMap<String, Vec<String>>,
++    /// The ids of the testCases of each pickle.
+     pub cases_of: HashMap<String, Vec<String>>,
+-    /// The plan of each test case, by its id.
++    /// The plan of each testCase, by its id.
+     pub plans: HashMap<String, Plan>,
+-    /// The ids of the attempts, by the id of their test case, in the order of the report.
++    /// The ids of the attempts of each testCase, in the order of the report.
+     pub attempts_of: HashMap<String, Vec<String>>,
+     /// Each attempt, by its id.
+     pub attempts: HashMap<String, Attempt>,
+ }
+ 
+-/// Why chips refuses a report. The line is the first wrong line, when one is to blame.
++/// Why chips refuses a report: the first wrong line, when one is to blame, and the reason.
+ pub struct Refusal {
+     /// The number of the wrong line, from 1, or none when no line is to blame.
+     pub line: Option<usize>,
+     /// What is wrong, in words.
+-    pub reason: &'static str,
++    pub reason: String,
+ }
+ 
+ impl Refusal {
+@@ -77,7 +86,10 @@ impl Refusal {
+ /// The refusal of the report: a report that is too large or not UTF-8, the first wrong line, or a
+ /// report with no start or no end of the run.
+ pub fn read(bytes: &[u8]) -> Result<Report, Refusal> {
+-    let none = |reason| Refusal { line: None, reason };
++    let none = |reason: &str| Refusal {
++        line: None,
++        reason: reason.to_string(),
++    };
+     if bytes.len() > MAX_REPORT {
+         return Err(none("the file is larger than 64 MiB"));
+     }
+@@ -85,13 +97,15 @@ pub fn read(bytes: &[u8]) -> Result<Report, Refusal> {
+     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+     let mut reader = Reader::default();
+     for (i, line) in text.split('\n').enumerate() {
+-        reader.line(i + 1, line);
++        reader.line(line).map_err(|reason| Refusal {
++            line: Some(i + 1),
++            reason,
++        })?;
+     }
+-    reader.finish()
++    reader.finish().map_err(|reason| none(&reason))
+ }
+ 
+-/// The state while the lines are read. The lines come in order, so the first refusal is the first
+-/// wrong line.
++/// The state while the lines are read. The reader stops at the first wrong line.
+ #[derive(Default)]
+ struct Reader {
+     report: Report,
+@@ -100,56 +114,48 @@ struct Reader {
+     /// The number of starts and of ends of the run.
+     starts: usize,
+     ends: usize,
+-    /// The first wrong line, with its reason.
+-    wrong: Option<(usize, &'static str)>,
+ }
+ 
+ impl Reader {
+     /// Reads one line, without its line end.
+-    fn line(&mut self, n: usize, text: &str) {
++    fn line(&mut self, text: &str) -> Result<(), String> {
+         if text.trim_matches([' ', '\t', '\r']).is_empty() {
+-            return;
++            return Ok(());
+         }
+-        let Ok(value) = serde_json::from_str::<Value>(text) else {
+-            return self.refuse(n, "the line is not one JSON object");
+-        };
++        let value: Value = serde_json::from_str(text)
++            .map_err(|e| format!("the line is not one JSON object: {e}"))?;
+         let Value::Object(map) = value else {
+-            return self.refuse(n, "the line is not an object");
++            return Err("the line is not an object".to_string());
+         };
+         for (kind, body) in &map {
+-            if let Err(reason) = self.message(kind, body) {
+-                self.refuse(n, reason);
+-            }
++            self.message(kind, body)?;
+         }
++        Ok(())
+     }
+ 
+-    fn refuse(&mut self, n: usize, reason: &'static str) {
+-        self.wrong.get_or_insert((n, reason));
+-    }
+-
+-    /// Reads one message: its kind and its value.
+-    fn message(&mut self, kind: &str, body: &Value) -> Result<(), &'static str> {
++    /// Reads one message: its kind, and its value.
++    fn message(&mut self, kind: &str, body: &Value) -> Result<(), String> {
+         match kind {
+-            "source" => self.source(object(body)?),
+-            "gherkinDocument" => self.document(object(body)?),
+-            "pickle" => self.pickle(object(body)?),
+-            "testCase" => self.case(object(body)?),
+-            "testCaseStarted" => self.started(object(body)?),
+-            "testStepFinished" => self.step_finished(object(body)?),
+-            "testCaseFinished" => self.case_finished(object(body)?),
++            "source" => self.source(object(body, "the message source")?),
++            "gherkinDocument" => self.document(object(body, "the message gherkinDocument")?),
++            "pickle" => self.pickle(object(body, "the message pickle")?),
++            "testCase" => self.case(object(body, "the message testCase")?),
++            "testCaseStarted" => self.started(object(body, "the message testCaseStarted")?),
++            "testStepFinished" => self.step_finished(object(body, "the message testStepFinished")?),
++            "testCaseFinished" => self.case_finished(object(body, "the message testCaseFinished")?),
+             "testRunStarted" => {
+-                object(body)?;
++                object(body, "the message testRunStarted")?;
+                 self.starts += 1;
+                 if self.starts > 1 {
+-                    return Err("a second start of the run");
++                    return Err("a second start of the run".to_string());
+                 }
+                 Ok(())
+             }
+             "testRunFinished" => {
+-                object(body)?;
++                object(body, "the message testRunFinished")?;
+                 self.ends += 1;
+                 if self.ends > 1 {
+-                    return Err("a second end of the run");
++                    return Err("a second end of the run".to_string());
+                 }
+                 Ok(())
+             }
+@@ -157,106 +163,112 @@ impl Reader {
+         }
+     }
+ 
+-    fn source(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn source(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let uri = norm(text(m, "uri")?);
+         let data = text(m, "data")?;
+         if !self.seen.insert(("source", uri.clone())) {
+-            return Err("a second text of this file");
++            return Err(format!("a second text of the file {uri}"));
+         }
+         let data = data.strip_prefix('\u{feff}').unwrap_or(data);
+         self.report.texts.insert(uri, data.to_string());
+         Ok(())
+     }
+ 
+-    fn document(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn document(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let uri = norm(text(m, "uri")?);
+         if !self.seen.insert(("document", uri.clone())) {
+-            return Err("a second document of this file");
++            return Err(format!("a second document of the file {uri}"));
+         }
+         if let Some(feature) = object_or_none(m, "feature")? {
+-            for child in list(feature, "children")? {
+-                let child = object(child)?;
+-                if let Some(scenario) = object_or_none(child, "scenario")? {
+-                    self.scenario(&uri, scenario)?;
+-                }
+-                if let Some(rule) = object_or_none(child, "rule")? {
+-                    for child in list(rule, "children")? {
+-                        let child = object(child)?;
+-                        if let Some(scenario) = object_or_none(child, "scenario")? {
+-                            self.scenario(&uri, scenario)?;
+-                        }
+-                    }
+-                }
++            self.children(&uri, list(feature, "children")?)?;
++        }
++        Ok(())
++    }
++
++    /// Reads the children of a feature or of a rule. A rule has children of its own, so this calls
++    /// itself for them. The nesting is limited by serde_json, so the stack is safe.
++    fn children(&mut self, uri: &str, children: &[Value]) -> Result<(), String> {
++        for child in children {
++            let child = object(child, "an item of the field children")?;
++            if let Some(scenario) = object_or_none(child, "scenario")? {
++                self.scenario(uri, scenario)?;
++            }
++            if let Some(rule) = object_or_none(child, "rule")? {
++                self.children(uri, list(rule, "children")?)?;
+             }
+         }
+         Ok(())
+     }
+ 
+-    fn scenario(&mut self, uri: &str, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn scenario(&mut self, uri: &str, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         if !self.seen.insert(("scenario", id.to_string())) {
+-            return Err("a second scenario with this id");
++            return Err(format!("a second scenario with the id {id}"));
+         }
+-        let location = object_or_none(m, "location")?.ok_or("the scenario has no location")?;
+-        let line = location
+-            .get("line")
+-            .and_then(Value::as_u64)
+-            .filter(|n| *n >= 1)
+-            .ok_or("the line of a scenario is not a whole number from 1")?;
+-        let mut parts = Vec::new();
++        let location =
++            object_or_none(m, "location")?.ok_or("the scenario has no field location")?;
++        let line = line_number(location.get("line"))?;
+         let tables = list(m, "examples")?;
+-        if tables.is_empty() {
+-            parts.push(vec![id.to_string()]);
+-        }
++        let mut rows = Vec::new();
+         for table in tables {
+-            for row in list(object(table)?, "tableBody")? {
+-                let row_id = text(object(row)?, "id")?;
++            let table = object(table, "an item of the field examples")?;
++            for row in list(table, "tableBody")? {
++                let row_id = text(object(row, "an item of the field tableBody")?, "id")?;
+                 if !self.seen.insert(("row", row_id.to_string())) {
+-                    return Err("a second row with this id");
++                    return Err(format!("a second row with the id {row_id}"));
+                 }
+-                parts.push(vec![id.to_string(), row_id.to_string()]);
++                rows.push(row_id.to_string());
+             }
+         }
+-        if let Ok(line) = usize::try_from(line) {
++        if let Some(line) = line {
++            let scenario = Scenario {
++                id: id.to_string(),
++                examples: !tables.is_empty(),
++                rows,
++            };
+             self.report
+                 .scenarios
+                 .entry((uri.to_string(), line))
+-                .or_insert(parts);
++                .or_default()
++                .push(scenario);
+         }
+         Ok(())
+     }
+ 
+-    fn pickle(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn pickle(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         if !self.seen.insert(("pickle", id.to_string())) {
+-            return Err("a second pickle with this id");
++            return Err(format!("a second pickle with the id {id}"));
++        }
++        let Some(Value::Array(ast)) = m.get("astNodeIds") else {
++            return Err("the field astNodeIds is missing or is not a list".to_string());
++        };
++        let mut named = HashSet::new();
++        for item in ast {
++            let name = item
++                .as_str()
++                .ok_or("an item of the field astNodeIds is not text")?;
++            // A name that comes twice in one pickle names it once.
++            if named.insert(name) {
++                self.report
++                    .pickles_naming
++                    .entry(name.to_string())
++                    .or_default()
++                    .push(id.to_string());
++            }
+         }
+-        let ast = m
+-            .get("astNodeIds")
+-            .and_then(Value::as_array)
+-            .ok_or("astNodeIds is not a list")?;
+-        let ids = ast
+-            .iter()
+-            .map(|v| v.as_str().map(str::to_string))
+-            .collect::<Option<Vec<String>>>()
+-            .ok_or("an item of astNodeIds is not text")?;
+-        self.report
+-            .pickles
+-            .entry(ids)
+-            .or_default()
+-            .push(id.to_string());
+         Ok(())
+     }
+ 
+-    fn case(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn case(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+-        let pickle = text(m, "pickleId")?;
+-        if !self.seen.insert(("case", id.to_string())) {
+-            return Err("a second test case with this id");
++        if !self.seen.insert(("testCase", id.to_string())) {
++            return Err(format!("a second testCase with the id {id}"));
+         }
++        let pickle = text(m, "pickleId")?;
+         let mut plan = Plan::default();
+         for step in list(m, "testSteps")? {
+-            let step = object(step)?;
++            let step = object(step, "an item of the field testSteps")?;
+             plan.steps.push(text(step, "id")?.to_string());
+             if step.get("pickleStepId").is_some() {
+                 text(step, "pickleStepId")?;
+@@ -272,12 +284,12 @@ impl Reader {
+         Ok(())
+     }
+ 
+-    fn started(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn started(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         let case = text(m, "testCaseId")?;
+         let attempt = self.report.attempts.entry(id.to_string()).or_default();
+         if attempt.started {
+-            return Err("a second start of this attempt");
++            return Err(format!("a second start of the attempt {id}"));
+         }
+         attempt.started = true;
+         self.report
+@@ -288,12 +300,13 @@ impl Reader {
+         Ok(())
+     }
+ 
+-    fn step_finished(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn step_finished(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let attempt = text(m, "testCaseStartedId")?;
+         let step = text(m, "testStepId")?;
+         let result = object(
+             m.get("testStepResult")
+-                .ok_or("the result of a step is missing")?,
++                .ok_or("the field testStepResult is missing")?,
++            "the field testStepResult",
+         )?;
+         let word = status_word(text(result, "status")?);
+         let attempt = self.report.attempts.entry(attempt.to_string()).or_default();
+@@ -302,33 +315,26 @@ impl Reader {
+         Ok(())
+     }
+ 
+-    fn case_finished(&mut self, m: &Map<String, Value>) -> Result<(), &'static str> {
++    fn case_finished(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let attempt = text(m, "testCaseStartedId")?;
+         let retried = m
+             .get("willBeRetried")
+             .and_then(Value::as_bool)
+-            .ok_or("willBeRetried is not true or false")?;
++            .ok_or("the field willBeRetried is missing or is not true or false")?;
+         let attempt = self.report.attempts.entry(attempt.to_string()).or_default();
+         if attempt.end.is_some() {
+-            return Err("a second end of this attempt");
++            return Err("a second end of an attempt".to_string());
+         }
+         attempt.end = Some(retried);
+         Ok(())
+     }
+ 
+-    fn finish(self) -> Result<Report, Refusal> {
+-        if let Some((line, reason)) = self.wrong {
+-            return Err(Refusal {
+-                line: Some(line),
+-                reason,
+-            });
+-        }
+-        let none = |reason| Refusal { line: None, reason };
++    fn finish(self) -> Result<Report, String> {
+         if self.starts == 0 {
+-            return Err(none("there is no start of the run"));
++            return Err("there is no start of the run".to_string());
+         }
+         if self.ends == 0 {
+-            return Err(none("there is no end of the run"));
++            return Err("there is no end of the run".to_string());
+         }
+         Ok(self.report)
+     }
+@@ -339,36 +345,59 @@ fn norm(uri: &str) -> String {
+     uri.replace('\\', "/")
+ }
+ 
+-/// The value of a message or of a field, when it is an object.
+-fn object(v: &Value) -> Result<&Map<String, Value>, &'static str> {
+-    v.as_object().ok_or("a message or a field is not an object")
++/// The object `v`, which is named `name` in the message of a refusal.
++fn object<'a>(v: &'a Value, name: &str) -> Result<&'a Map<String, Value>, String> {
++    v.as_object()
++        .ok_or_else(|| format!("{name} is not an object"))
+ }
+ 
+-/// The object in the field `key`. A field that is left out gives none, and any other value that is
++/// The object in the field `key`. A field that is left out has none, and any other value that is
+ /// not an object is wrong.
+ fn object_or_none<'a>(
+     m: &'a Map<String, Value>,
+     key: &str,
+-) -> Result<Option<&'a Map<String, Value>>, &'static str> {
++) -> Result<Option<&'a Map<String, Value>>, String> {
+     match m.get(key) {
+         None => Ok(None),
+-        Some(v) => object(v).map(Some),
++        Some(v) => object(v, &format!("the field {key}")).map(Some),
+     }
+ }
+ 
+-/// The list in the field `key`. A field that is left out is an empty list, and any other value that
+-/// is not a list is wrong.
+-fn list<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a [Value], &'static str> {
++/// The list in the field `key`. A field that is left out is an empty list, and any other value
++/// that is not a list is wrong.
++fn list<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a [Value], String> {
+     match m.get(key) {
+         None => Ok(&[]),
+         Some(Value::Array(items)) => Ok(items),
+-        Some(_) => Err("a list is not a list"),
++        Some(_) => Err(format!("the field {key} is not a list")),
+     }
+ }
+ 
+ /// The text in the field `key`, which must be there.
+-fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, &'static str> {
++fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
+     m.get(key)
+         .and_then(Value::as_str)
+-        .ok_or("a field that must be there has no text")
++        .ok_or_else(|| format!("the field {key} is missing or is not text"))
++}
++
++/// The number of the line of a scenario: a whole number from 1, with digits only. A number of 2^64
++/// or more is a whole number too, and no test has that line, so it gives none. A number with a
++/// point, such as `9.0`, is wrong.
++fn line_number(v: Option<&Value>) -> Result<Option<usize>, String> {
++    let n = match v {
++        Some(Value::Number(n)) => n,
++        Some(_) => return Err("the field line of the location is not a number".to_string()),
++        None => return Err("the field line of the location is missing".to_string()),
++    };
++    if let Some(x) = n.as_u64() {
++        return if x >= 1 {
++            Ok(usize::try_from(x).ok())
++        } else {
++            Err("the field line of the location is 0".to_string())
++        };
++    }
++    match n.as_f64() {
++        Some(f) if f.fract() == 0.0 && f >= 18_446_744_073_709_551_616.0 => Ok(None),
++        _ => Err("the field line of the location is not a whole number from 1".to_string()),
++    }
+ }
+diff --git a/crates/chips-verdicts/src/verdict.rs b/crates/chips-verdicts/src/verdict.rs
+index fed7b68..ee0dc01 100644
+--- a/crates/chips-verdicts/src/verdict.rs
++++ b/crates/chips-verdicts/src/verdict.rs
+@@ -1,7 +1,7 @@
+ //! The verdict of each test. A test passes when each of its parts passes. Else its verdict is the
+ //! least word of its parts, in the order of the table of the requirement.
+ 
+-use crate::messages::Report;
++use crate::messages::{Report, Scenario};
+ use std::collections::{BTreeMap, HashMap, HashSet};
+ 
+ /// What happened to a test that did not pass. The words are in the order of the table, so the
+@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
+ pub enum Word {
+     /// The file with the test is not the file that the tool read.
+     Changed,
+-    /// The tool gave a step the result `FAILED`, or a result that is not on the list.
++    /// The tool gave a step the result `FAILED`.
+     Failed,
+     /// The tool gave a step the result `AMBIGUOUS`.
+     Ambiguous,
+@@ -20,7 +20,8 @@ pub enum Word {
+     Pending,
+     /// The tool gave a step the result `SKIPPED`.
+     Skipped,
+-    /// The test started, but a step has no result, or the report does not say how it ended.
++    /// A step has no result, or a result that is not on the list, or the report does not say how an
++    /// attempt ended.
+     Unknown,
+     /// The tool did not run the test.
+     Missing,
+@@ -66,35 +67,40 @@ pub struct Checked<'a> {
+     report: &'a Report,
+     /// The word of each file with a test: `None` when its text is the text of today.
+     files: HashMap<&'a str, Option<Word>>,
++    /// The word of each scenario that was worked out, by its path and its line. A scenario with
++    /// many tags is worked out one time.
++    cache: HashMap<(String, usize), Option<Word>>,
+ }
+ 
+ impl<'a> Checked<'a> {
+-    /// Compares the text of each file with the text in the report. The files are read once here,
+-    /// so that a file with many tests is not compared again for each test.
++    /// Compares the text of each file with the text in the report. Each file is compared one time,
++    /// here, so that a file with many tests is not compared again for each test.
+     pub fn new(report: &'a Report, files: &'a BTreeMap<String, Vec<u8>>) -> Self {
+         let files = files
+             .iter()
+             .map(|(path, bytes)| (path.as_str(), file_word(report, path, bytes)))
+             .collect();
+-        Checked { report, files }
++        Checked {
++            report,
++            files,
++            cache: HashMap::new(),
++        }
+     }
+ 
+     /// The word of the test at `line` in the file `path`, or `None` when the test passed.
+-    pub fn test(&self, path: &str, line: usize) -> Option<Word> {
++    pub fn test(&mut self, path: &str, line: usize) -> Option<Word> {
+         match self.files.get(path) {
+             Some(None) => {}
+             Some(Some(word)) => return Some(*word),
+             None => return Some(Word::Missing),
+         }
+-        let Some(parts) = self.report.scenarios.get(&(path.to_string(), line)) else {
+-            return Some(Word::Missing);
+-        };
+-        if parts.is_empty() {
+-            return Some(Word::Missing);
++        let key = (path.to_string(), line);
++        if let Some(word) = self.cache.get(&key) {
++            return *word;
+         }
+-        parts.iter().fold(None, |worst, part| {
+-            least(worst, part_word(self.report, part))
+-        })
++        let word = scenario_word(self.report, path, line);
++        self.cache.insert(key, word);
++        word
+     }
+ }
+ 
+@@ -108,22 +114,59 @@ fn file_word(report: &Report, path: &str, bytes: &[u8]) -> Option<Word> {
+     }
+ }
+ 
+-/// The word of one part of a test: the least word of its pickles.
+-fn part_word(report: &Report, part: &[String]) -> Option<Word> {
+-    let Some(pickles) = report.pickles.get(part) else {
++/// The word of the scenarios at one line of a file: the least word of them all.
++fn scenario_word(report: &Report, path: &str, line: usize) -> Option<Word> {
++    let Some(scenarios) = report.scenarios.get(&(path.to_string(), line)) else {
+         return Some(Word::Missing);
+     };
+-    pickles.iter().fold(None, |worst, pickle| {
+-        let Some(cases) = report.cases_of.get(pickle) else {
+-            return least(worst, Some(Word::Missing));
+-        };
+-        cases
+-            .iter()
+-            .fold(worst, |worst, case| least(worst, case_word(report, case)))
++    scenarios.iter().fold(None, |worst, scenario| {
++        least(worst, part_word(report, scenario))
+     })
+ }
+ 
+-/// The word of one test case: the least word of its attempts that will not be retried.
++/// The word of one scenario: the least word of each pickle that names it, and `missing` for each
++/// row that has no pickle naming both the scenario and the row.
++fn part_word(report: &Report, scenario: &Scenario) -> Option<Word> {
++    let pickles = report
++        .pickles_naming
++        .get(&scenario.id)
++        .map(Vec::as_slice)
++        .unwrap_or_default();
++    if pickles.is_empty() {
++        return Some(Word::Missing);
++    }
++    let named: HashSet<&str> = pickles.iter().map(String::as_str).collect();
++    let mut worst = pickles.iter().fold(None, |worst, pickle| {
++        least(worst, pickle_word(report, pickle))
++    });
++    if scenario.examples {
++        if scenario.rows.is_empty() {
++            worst = least(worst, Some(Word::Missing));
++        }
++        for row in &scenario.rows {
++            let has_pickle = report
++                .pickles_naming
++                .get(row)
++                .is_some_and(|pickles| pickles.iter().any(|p| named.contains(p.as_str())));
++            if !has_pickle {
++                worst = least(worst, Some(Word::Missing));
++            }
++        }
++    }
++    worst
++}
++
++/// The word of one pickle: the least word of its testCases.
++fn pickle_word(report: &Report, pickle: &str) -> Option<Word> {
++    match report.cases_of.get(pickle) {
++        None => Some(Word::Missing),
++        Some(cases) => cases
++            .iter()
++            .fold(None, |worst, case| least(worst, case_word(report, case))),
++    }
++}
++
++/// The word of one testCase: the least word of its attempts that will not be retried.
+ fn case_word(report: &Report, case: &str) -> Option<Word> {
+     let Some(attempts) = report.attempts_of.get(case) else {
+         return Some(Word::Missing);
+-- 
+2.45.1.windows.1
+
+
+From fb89a61acabbf8c37ac5808515316f3b33ff2948 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Thu, 31 Dec 2026 22:34:09 +1100
+Subject: [PATCH 3/3] Day 12, try 3: passes
+
+- A reason that shows an id or a uri from the report now shows it with
+  {:?}, so a line end or another control character in it cannot split
+  the line on standard error.
+- A line number is refused unless it is a u64 from 1, as in try 1. The
+  reason says so, and line_number is shorter. The number 1e30 is refused
+  again.
+
+Only the reasons and line_number changed. The three commands pass.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-verdicts/src/messages.rs | 40 ++++++++++-----------------
+ 1 file changed, 15 insertions(+), 25 deletions(-)
+
+diff --git a/crates/chips-verdicts/src/messages.rs b/crates/chips-verdicts/src/messages.rs
+index db725a7..4a2b7da 100644
+--- a/crates/chips-verdicts/src/messages.rs
++++ b/crates/chips-verdicts/src/messages.rs
+@@ -167,7 +167,7 @@ impl Reader {
+         let uri = norm(text(m, "uri")?);
+         let data = text(m, "data")?;
+         if !self.seen.insert(("source", uri.clone())) {
+-            return Err(format!("a second text of the file {uri}"));
++            return Err(format!("a second text of the file {uri:?}"));
+         }
+         let data = data.strip_prefix('\u{feff}').unwrap_or(data);
+         self.report.texts.insert(uri, data.to_string());
+@@ -177,7 +177,7 @@ impl Reader {
+     fn document(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let uri = norm(text(m, "uri")?);
+         if !self.seen.insert(("document", uri.clone())) {
+-            return Err(format!("a second document of the file {uri}"));
++            return Err(format!("a second document of the file {uri:?}"));
+         }
+         if let Some(feature) = object_or_none(m, "feature")? {
+             self.children(&uri, list(feature, "children")?)?;
+@@ -203,7 +203,7 @@ impl Reader {
+     fn scenario(&mut self, uri: &str, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         if !self.seen.insert(("scenario", id.to_string())) {
+-            return Err(format!("a second scenario with the id {id}"));
++            return Err(format!("a second scenario with the id {id:?}"));
+         }
+         let location =
+             object_or_none(m, "location")?.ok_or("the scenario has no field location")?;
+@@ -215,7 +215,7 @@ impl Reader {
+             for row in list(table, "tableBody")? {
+                 let row_id = text(object(row, "an item of the field tableBody")?, "id")?;
+                 if !self.seen.insert(("row", row_id.to_string())) {
+-                    return Err(format!("a second row with the id {row_id}"));
++                    return Err(format!("a second row with the id {row_id:?}"));
+                 }
+                 rows.push(row_id.to_string());
+             }
+@@ -238,7 +238,7 @@ impl Reader {
+     fn pickle(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         if !self.seen.insert(("pickle", id.to_string())) {
+-            return Err(format!("a second pickle with the id {id}"));
++            return Err(format!("a second pickle with the id {id:?}"));
+         }
+         let Some(Value::Array(ast)) = m.get("astNodeIds") else {
+             return Err("the field astNodeIds is missing or is not a list".to_string());
+@@ -263,7 +263,7 @@ impl Reader {
+     fn case(&mut self, m: &Map<String, Value>) -> Result<(), String> {
+         let id = text(m, "id")?;
+         if !self.seen.insert(("testCase", id.to_string())) {
+-            return Err(format!("a second testCase with the id {id}"));
++            return Err(format!("a second testCase with the id {id:?}"));
+         }
+         let pickle = text(m, "pickleId")?;
+         let mut plan = Plan::default();
+@@ -289,7 +289,7 @@ impl Reader {
+         let case = text(m, "testCaseId")?;
+         let attempt = self.report.attempts.entry(id.to_string()).or_default();
+         if attempt.started {
+-            return Err(format!("a second start of the attempt {id}"));
++            return Err(format!("a second start of the attempt {id:?}"));
+         }
+         attempt.started = true;
+         self.report
+@@ -380,24 +380,14 @@ fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
+         .ok_or_else(|| format!("the field {key} is missing or is not text"))
+ }
+ 
+-/// The number of the line of a scenario: a whole number from 1, with digits only. A number of 2^64
+-/// or more is a whole number too, and no test has that line, so it gives none. A number with a
+-/// point, such as `9.0`, is wrong.
++/// The number of the line of a scenario: a whole number from 1 to 18446744073709551615, with digits
++/// only. A test of a line that is larger than the largest usize can have none, so it gives none.
+ fn line_number(v: Option<&Value>) -> Result<Option<usize>, String> {
+-    let n = match v {
+-        Some(Value::Number(n)) => n,
+-        Some(_) => return Err("the field line of the location is not a number".to_string()),
+-        None => return Err("the field line of the location is missing".to_string()),
+-    };
+-    if let Some(x) = n.as_u64() {
+-        return if x >= 1 {
+-            Ok(usize::try_from(x).ok())
+-        } else {
+-            Err("the field line of the location is 0".to_string())
+-        };
+-    }
+-    match n.as_f64() {
+-        Some(f) if f.fract() == 0.0 && f >= 18_446_744_073_709_551_616.0 => Ok(None),
+-        _ => Err("the field line of the location is not a whole number from 1".to_string()),
++    match v.and_then(Value::as_u64) {
++        Some(x) if x >= 1 => Ok(usize::try_from(x).ok()),
++        _ => Err(
++            "the field line of the location is not a whole number from 1 to 18446744073709551615"
++                .to_string(),
++        ),
+     }
+ }
+-- 
+2.45.1.windows.1
+
