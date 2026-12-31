@@ -87,8 +87,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
 ///
 /// # Errors
 ///
-/// A [`Refusal`] with the number of the first wrong line, or with no line when the first line is
-/// not `receipt: 1` and nothing else is wrong.
+/// A [`Refusal`] with the number of the first wrong line. When the text does not start with
+/// `receipt: 1`, the first line is wrong, and its number is 1.
 pub fn read_receipt(text: &[u8]) -> Result<Item<'_>, Refusal> {
     let Some(evidence) = text.strip_prefix(RECEIPT_LINE) else {
         return Err(Refusal::Line {

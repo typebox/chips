@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// What `chips save` finds in the lock.
 pub(crate) struct Lock {
@@ -26,14 +26,22 @@ pub(crate) fn inspect(folder: &Path, ids: &HashSet<&str>, target: &str) -> Lock 
         problems: Vec::new(),
         held: None,
     };
-    let entries: Vec<OsString> = fs::read_dir(folder)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name())
-                .collect()
-        })
-        .unwrap_or_default();
+    // When the folder cannot be read, chips does not know whether there is a lock.
+    let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
+        listing
+            .map(|entry| entry.map(|entry| entry.file_name()))
+            .collect()
+    }) {
+        Ok(entries) => entries,
+        Err(e) => {
+            let line = format!(
+                "chips.lock: cannot read the folder {}: {e}",
+                folder.display()
+            );
+            lock.problems.push(("chips.lock".into(), line));
+            return lock;
+        }
+    };
     // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
     for name in &entries {
         if let Some(text) = name.to_str()
@@ -178,29 +186,112 @@ fn refuse(lock: &mut Lock, rel: &str, reason: &str) {
         .push((rel.to_string(), format!("{rel}: {reason}")));
 }
 
+/// How many names a save tries for its new file. A name that a stopped save left is skipped.
+const NAMES: u32 = 100;
+
 /// Writes `bytes` as the file `chips.lock/<id>.txt` of `folder`, and makes the folder `chips.lock`
 /// when there is none. The bytes go to a new file that starts with a dot, and then that file takes
 /// the place of the old one. So the file has the old bytes or the new ones, and never a half. When
-/// the write fails, the new file that this save made is removed. No other file is touched.
+/// the write fails, the new file and a folder that this save made are removed. No other file is
+/// touched.
 pub(crate) fn write(folder: &Path, id: &str, bytes: &[u8]) -> io::Result<()> {
     let lock = folder.join("chips.lock");
-    if let Err(e) = fs::create_dir(&lock)
-        && e.kind() != io::ErrorKind::AlreadyExists
-    {
-        return Err(e);
+    let mut made = false;
+    let result = write_in(&lock, id, bytes, &mut made);
+    // Only an empty folder goes, so a file of another save is never removed with it.
+    if result.is_err() && made {
+        let _ = fs::remove_dir(&lock);
     }
-    let target = lock.join(format!("{id}.txt"));
-    let temp = lock.join(format!(".{id}.txt.{}.tmp", std::process::id()));
-    // A file that exists already is not ours to remove, so the new file is opened with `create_new`.
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)?;
+    result
+}
+
+/// The writing of [`write`] in the folder `lock`. `made` is set when this call makes the folder.
+fn write_in(lock: &Path, id: &str, bytes: &[u8], made: &mut bool) -> io::Result<()> {
+    let (mut file, temp) = open_new(lock, id, made)?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    let result = written.and_then(|()| fs::rename(&temp, &target));
+    let result = written.and_then(|()| fs::rename(&temp, lock.join(format!("{id}.txt"))));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
     result
+}
+
+/// Makes a new file in `lock` for the save of `id`, and returns it with its path. A file that
+/// already has the name is never touched, so the next name is tried.
+fn open_new(lock: &Path, id: &str, made: &mut bool) -> io::Result<(fs::File, PathBuf)> {
+    make_folder(lock, made)?;
+    let pid = std::process::id();
+    for n in 0..NAMES {
+        let temp = lock.join(format!(".{id}.txt.{pid}.{n}.tmp"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => return Ok((file, temp)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            // The folder can go between the two calls of another save, so it is made again.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => make_folder(lock, made)?,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("no free name for the new file"))
+}
+
+/// Makes the folder `lock` when it is not there, and sets `made` when this call makes it.
+fn make_folder(lock: &Path, made: &mut bool) -> io::Result<()> {
+    match fs::create_dir(lock) {
+        Ok(()) => {
+            *made = true;
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder for one test, below the target folder of this build. It is removed at the end.
+    fn test_folder(name: &str) -> std::path::PathBuf {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lock-tests");
+        folder.join(name)
+    }
+
+    #[test]
+    fn a_file_that_a_stopped_save_left_does_not_stop_the_next_save() {
+        let folder = test_folder("stopped");
+        let lock = folder.join("chips.lock");
+        fs::create_dir_all(&lock).unwrap();
+        let stale = lock.join(format!(".RQ-a.txt.{}.0.tmp", std::process::id()));
+        fs::write(&stale, b"half").unwrap();
+        write(&folder, "RQ-a", b"whole").unwrap();
+        assert_eq!(fs::read(lock.join("RQ-a.txt")).unwrap(), b"whole");
+        assert_eq!(fs::read(&stale).unwrap(), b"half");
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_save_that_fails_leaves_no_folder_that_it_made() {
+        let folder = test_folder("failed");
+        fs::create_dir_all(&folder).unwrap();
+        // A name of 240 bytes is a name of the target, but the new file has a longer name.
+        let id = "a".repeat(240);
+        assert!(write(&folder, &id, b"x").is_err());
+        assert!(!folder.join("chips.lock").exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_a_problem_of_the_lock() {
+        let lock = inspect(
+            Path::new("no-such-folder-for-the-test"),
+            &HashSet::new(),
+            "",
+        );
+        assert!(lock.problems[0].1.starts_with("chips.lock: "));
+    }
 }
