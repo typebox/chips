@@ -167,7 +167,7 @@ impl Reader {
         let uri = norm(text(m, "uri")?);
         let data = text(m, "data")?;
         if !self.seen.insert(("source", uri.clone())) {
-            return Err(format!("a second text of the file {uri}"));
+            return Err(format!("a second text of the file {uri:?}"));
         }
         let data = data.strip_prefix('\u{feff}').unwrap_or(data);
         self.report.texts.insert(uri, data.to_string());
@@ -177,7 +177,7 @@ impl Reader {
     fn document(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let uri = norm(text(m, "uri")?);
         if !self.seen.insert(("document", uri.clone())) {
-            return Err(format!("a second document of the file {uri}"));
+            return Err(format!("a second document of the file {uri:?}"));
         }
         if let Some(feature) = object_or_none(m, "feature")? {
             self.children(&uri, list(feature, "children")?)?;
@@ -203,7 +203,7 @@ impl Reader {
     fn scenario(&mut self, uri: &str, m: &Map<String, Value>) -> Result<(), String> {
         let id = text(m, "id")?;
         if !self.seen.insert(("scenario", id.to_string())) {
-            return Err(format!("a second scenario with the id {id}"));
+            return Err(format!("a second scenario with the id {id:?}"));
         }
         let location =
             object_or_none(m, "location")?.ok_or("the scenario has no field location")?;
@@ -215,7 +215,7 @@ impl Reader {
             for row in list(table, "tableBody")? {
                 let row_id = text(object(row, "an item of the field tableBody")?, "id")?;
                 if !self.seen.insert(("row", row_id.to_string())) {
-                    return Err(format!("a second row with the id {row_id}"));
+                    return Err(format!("a second row with the id {row_id:?}"));
                 }
                 rows.push(row_id.to_string());
             }
@@ -238,7 +238,7 @@ impl Reader {
     fn pickle(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let id = text(m, "id")?;
         if !self.seen.insert(("pickle", id.to_string())) {
-            return Err(format!("a second pickle with the id {id}"));
+            return Err(format!("a second pickle with the id {id:?}"));
         }
         let Some(Value::Array(ast)) = m.get("astNodeIds") else {
             return Err("the field astNodeIds is missing or is not a list".to_string());
@@ -263,7 +263,7 @@ impl Reader {
     fn case(&mut self, m: &Map<String, Value>) -> Result<(), String> {
         let id = text(m, "id")?;
         if !self.seen.insert(("testCase", id.to_string())) {
-            return Err(format!("a second testCase with the id {id}"));
+            return Err(format!("a second testCase with the id {id:?}"));
         }
         let pickle = text(m, "pickleId")?;
         let mut plan = Plan::default();
@@ -289,7 +289,7 @@ impl Reader {
         let case = text(m, "testCaseId")?;
         let attempt = self.report.attempts.entry(id.to_string()).or_default();
         if attempt.started {
-            return Err(format!("a second start of the attempt {id}"));
+            return Err(format!("a second start of the attempt {id:?}"));
         }
         attempt.started = true;
         self.report
@@ -380,24 +380,14 @@ fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("the field {key} is missing or is not text"))
 }
 
-/// The number of the line of a scenario: a whole number from 1, with digits only. A number of 2^64
-/// or more is a whole number too, and no test has that line, so it gives none. A number with a
-/// point, such as `9.0`, is wrong.
+/// The number of the line of a scenario: a whole number from 1 to 18446744073709551615, with digits
+/// only. A test of a line that is larger than the largest usize can have none, so it gives none.
 fn line_number(v: Option<&Value>) -> Result<Option<usize>, String> {
-    let n = match v {
-        Some(Value::Number(n)) => n,
-        Some(_) => return Err("the field line of the location is not a number".to_string()),
-        None => return Err("the field line of the location is missing".to_string()),
-    };
-    if let Some(x) = n.as_u64() {
-        return if x >= 1 {
-            Ok(usize::try_from(x).ok())
-        } else {
-            Err("the field line of the location is 0".to_string())
-        };
-    }
-    match n.as_f64() {
-        Some(f) if f.fract() == 0.0 && f >= 18_446_744_073_709_551_616.0 => Ok(None),
-        _ => Err("the field line of the location is not a whole number from 1".to_string()),
+    match v.and_then(Value::as_u64) {
+        Some(x) if x >= 1 => Ok(usize::try_from(x).ok()),
+        _ => Err(
+            "the field line of the location is not a whole number from 1 to 18446744073709551615"
+                .to_string(),
+        ),
     }
 }
