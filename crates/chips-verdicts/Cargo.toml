@@ -1,0 +1,16 @@
+[package]
+name = "chips-verdicts"
+description = "The command chips verdicts: the verdict of each requirement, from the report of a test tool"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }

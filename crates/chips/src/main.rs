@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let plugins: [&dyn Plugin; 11] = [
+    let plugins: [&dyn Plugin; 12] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -25,6 +25,7 @@ fn main() -> ExitCode {
         &chips_find::Find,
         &chips_lock::Save,
         &chips_tests::Tests,
+        &chips_verdicts::Verdicts,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }
