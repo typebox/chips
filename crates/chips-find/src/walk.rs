@@ -6,7 +6,7 @@ use chips_core::{
     sha256_hex, walk_tree,
 };
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A requirement of the list: its id, its path, and the SHA-256 of the bytes that `find` read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -20,11 +20,25 @@ pub struct Row {
 }
 
 /// What a document is. The nearest folder above it with one of these names decides.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A requirement: a file in a folder `requirements`.
     Requirement,
+    /// A decision: a file in a folder `decisions`.
     Decision,
+    /// A lens: a file in a folder `lenses`.
     Lens,
+}
+
+/// A document of the list: a requirement, a decision or a lens, with its path and its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
+    pub path: String,
+    /// What the document is.
+    pub kind: Kind,
+    /// The path on disk, which the caller opens to read the document.
+    pub disk: PathBuf,
 }
 
 /// A file with a name that ends with `.md`, below `docs`, with its kind.
@@ -43,6 +57,22 @@ struct Doc {
 ///
 /// The lines for standard error, when chips cannot give a list.
 pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+    check_folder(folder).map(|(_, rows)| rows)
+}
+
+/// Returns each document below the folder `docs` of `folder`, requirements, decisions and lenses,
+/// in the order of the bytes of the paths. The same checks as [`find`] run first, so a folder
+/// without a requirement gives no documents either.
+///
+/// # Errors
+///
+/// The same lines for standard error as [`find`].
+pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
+    check_folder(folder).map(|(docs, _)| docs)
+}
+
+/// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
+fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>> {
     let shown = folder.display();
     let docs = match entry_named(folder, "docs") {
         Ok(Some(path)) if path.is_dir() => path,
@@ -99,8 +129,17 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
     if rows.is_empty() {
         return Err(vec![format!("{shown}: there is no requirement below docs")]);
     }
+    let mut docs: Vec<Document> = list
+        .iter()
+        .map(|doc| Document {
+            path: doc.file.rel.clone(),
+            kind: doc.kind,
+            disk: doc.file.disk.clone(),
+        })
+        .collect();
+    docs.sort_by(|a, b| a.path.cmp(&b.path));
     rows.sort();
-    Ok(rows)
+    Ok((docs, rows))
 }
 
 /// The kind that the nearest folder above a file gives it, among the folders below `docs`. `rel`

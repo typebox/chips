@@ -28,6 +28,7 @@ dependencies = [
  "chips-plugin",
  "chips-tests",
  "chips-verdicts",
+ "chips-words",
  "sha2",
 ]
 
@@ -87,6 +88,15 @@ dependencies = [
  "chips-plugin",
  "chips-tests",
  "serde_json",
+]
+
+[[package]]
+name = "chips-words"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
+ "chips-plugin",
 ]
 
 [[package]]

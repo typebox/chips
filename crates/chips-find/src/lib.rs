@@ -3,7 +3,7 @@
 
 mod walk;
 
-pub use walk::{Row, find};
+pub use walk::{Document, Kind, Row, documents, find};
 
 use chips_plugin::{Exit, Plugin, report};
 use std::ffi::OsString;

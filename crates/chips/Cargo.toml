@@ -16,6 +16,7 @@ chips-find = { path = "../chips-find" }
 chips-lock = { path = "../chips-lock" }
 chips-gate = { path = "../chips-gate" }
 chips-tests = { path = "../chips-tests" }
+chips-words = { path = "../chips-words" }
 chips-verdicts = { path = "../chips-verdicts" }
 
 [dev-dependencies]
