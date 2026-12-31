@@ -2,6 +2,7 @@
 //! folder with its path in the list. Each name, folder or link that chips refuses is a line for
 //! standard error.
 
+use std::ffi::OsStr;
 use std::fs::{self, DirEntry};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,16 +62,52 @@ fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
     fs::read_dir(dir).and_then(|entries| entries.collect())
 }
 
-/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name. Windows
-/// drops a dot or a space at the end of a name, so a program that opens `notes.` gets `notes`.
-fn unclear_reason(name: &str) -> Option<&'static str> {
-    if name.chars().any(char::is_control) {
-        Some("a name in this folder has a control character")
-    } else if name.ends_with(['.', ' ']) {
-        Some("a name in this folder ends with a dot or a space")
+/// Why a name of a folder is not clear. When a folder has more than one such name, its line gives
+/// the reason that comes first here. So the line does not depend on the order of the computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Unclear {
+    /// The name is not UTF-8.
+    NotUtf8,
+    /// The name has a control character.
+    Control,
+    /// The name ends with a dot or a space. Windows drops such an end, so a program that opens
+    /// `notes.` gets `notes`.
+    DotOrSpace,
+}
+
+impl Unclear {
+    /// The reason of a name, or `None` when the name is clear.
+    fn of(name: &OsStr) -> Option<Unclear> {
+        match name.to_str() {
+            None => Some(Unclear::NotUtf8),
+            Some(text) => text_unclear(text),
+        }
+    }
+
+    /// The words of the line for standard error, after the path of the folder.
+    fn words(self) -> &'static str {
+        match self {
+            Unclear::NotUtf8 => "a name in this folder is not UTF-8",
+            Unclear::Control => "a name in this folder has a control character",
+            Unclear::DotOrSpace => "a name in this folder ends with a dot or a space",
+        }
+    }
+}
+
+/// The reason that a name, which is UTF-8, is not clear. It is `None` for a clear name.
+fn text_unclear(text: &str) -> Option<Unclear> {
+    if text.chars().any(char::is_control) {
+        Some(Unclear::Control)
+    } else if text.ends_with(['.', ' ']) {
+        Some(Unclear::DotOrSpace)
     } else {
         None
     }
+}
+
+/// The reason of a folder after one more unclear name: the reason that comes first in [`Unclear`].
+fn first_reason(current: Option<Unclear>, next: Unclear) -> Option<Unclear> {
+    Some(current.map_or(next, |c| c.min(next)))
 }
 
 /// Looks at each entry of `dir`, which has the path `rel` in the list. Each folder below it is put
@@ -94,19 +131,15 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
         if name.as_encoded_bytes().first() == Some(&b'.') {
             continue;
         }
-        match name.to_str() {
-            Some(text) => match unclear_reason(text) {
-                None => children.push((text.to_string(), entry)),
-                Some(reason) => {
-                    unclear.get_or_insert(reason);
-                }
-            },
-            None => unclear = Some("a name in this folder is not UTF-8"),
+        match Unclear::of(&name) {
+            // A name that is clear is UTF-8, so the lossy text is the name.
+            None => children.push((name.to_string_lossy().into_owned(), entry)),
+            Some(reason) => unclear = first_reason(unclear, reason),
         }
     }
     if let Some(reason) = unclear {
         tree.wrong
-            .push((rel.to_string(), format!("{rel}: {reason}")));
+            .push((rel.to_string(), format!("{rel}: {}", reason.words())));
     }
     for (name, entry) in children {
         let child = format!("{rel}/{name}");
@@ -137,14 +170,30 @@ fn visit(dir: &Path, rel: &str, tree: &mut Tree, waiting: &mut Vec<(PathBuf, Str
 
 #[cfg(test)]
 mod tests {
-    use super::unclear_reason;
+    use super::{Unclear, first_reason, text_unclear};
 
     #[test]
     fn a_dot_or_a_space_at_the_end_is_unclear_and_one_inside_is_not() {
-        assert!(unclear_reason("notes.").is_some());
-        assert!(unclear_reason("a.txt ").is_some());
-        assert!(unclear_reason("deep. x").is_none());
-        assert!(unclear_reason("a .txt").is_none());
-        assert!(unclear_reason("a\u{7}b").is_some());
+        assert_eq!(text_unclear("notes."), Some(Unclear::DotOrSpace));
+        assert_eq!(text_unclear("a.txt "), Some(Unclear::DotOrSpace));
+        assert_eq!(text_unclear("a\u{7}b"), Some(Unclear::Control));
+        assert_eq!(text_unclear("deep. x"), None);
+        assert_eq!(text_unclear("a .txt"), None);
+    }
+
+    #[test]
+    fn the_reason_of_a_folder_is_the_same_in_any_order() {
+        let reason = |order: &[Unclear]| order.iter().fold(None, |r, k| first_reason(r, *k));
+        let all = [Unclear::DotOrSpace, Unclear::Control, Unclear::NotUtf8];
+        let mut reversed = all;
+        reversed.reverse();
+        assert_eq!(reason(&all), Some(Unclear::NotUtf8));
+        assert_eq!(reason(&reversed), Some(Unclear::NotUtf8));
+        let pair = [Unclear::DotOrSpace, Unclear::Control];
+        assert_eq!(reason(&pair), Some(Unclear::Control));
+        assert_eq!(
+            reason(&[Unclear::Control, Unclear::DotOrSpace]),
+            Some(Unclear::Control)
+        );
     }
 }

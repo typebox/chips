@@ -65,24 +65,13 @@ fn fill(folder: &Path, ids: &HashSet<&str>, lock: &mut Lock) {
             return;
         }
     };
-    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`. A name
-    // with a dot or a space at its end is wrong too, because Windows drops that end.
+    // A name that is `Chips.lock` is wrong, because some computers treat it as `chips.lock`.
     for name in &entries {
-        let Some(text) = name.to_str() else {
-            continue;
-        };
-        if text == "chips.lock" {
-            continue;
-        }
-        if text.eq_ignore_ascii_case("chips.lock") {
-            let line = format!("{text}: the name must be chips.lock, in small letters");
-            lock.problems.push((text.to_string(), line));
-        } else if text
-            .trim_end_matches(['.', ' '])
-            .eq_ignore_ascii_case("chips.lock")
+        if let Some(text) = name.to_str()
+            && text != "chips.lock"
+            && text.eq_ignore_ascii_case("chips.lock")
         {
-            let line =
-                format!("{text}: the name ends with a dot or a space, so it is not chips.lock");
+            let line = format!("{text}: the name must be chips.lock, in small letters");
             lock.problems.push((text.to_string(), line));
         }
     }
