@@ -508,3 +508,134 @@ impl Checker<'_> {
         self.break_group();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ONE: &str = "RQ-one-door";
+
+    /// The tests of a file, as the reader gives them: the line of each function, with each id.
+    fn read(text: &str) -> Result<Vec<(usize, String)>, Fault> {
+        let ids: HashSet<&str> = [ONE, "RQ-back-door"].into_iter().collect();
+        match scenarios(text, &ids) {
+            Ok(found) => Ok(found.into_iter().collect()),
+            Err(Refusal::Line { line, reason }) => Err((line, reason)),
+            Err(Refusal::Document(reason)) => panic!("no line for: {reason}"),
+        }
+    }
+
+    #[test]
+    fn a_tag_on_a_test_names_the_line_of_fn() {
+        let text = "#[test]\n#[requirement(\"RQ-one-door\")]\nfn opens() {}\n";
+        assert_eq!(read(text), Ok(vec![(3, ONE.to_string())]));
+    }
+
+    #[test]
+    fn a_tag_in_a_comment_is_no_tag_and_the_quote_is_a_character() {
+        let text = "/* Not today:\n#[test]\n#[requirement(\"RQ-back-door\")]\nfn back() {} */\nconst QUOTE: char = '\"';\n";
+        assert_eq!(read(text), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_tag_in_a_string_is_no_tag() {
+        let text =
+            "const S: &str = \"\n#[test]\n#[requirement(\\\"RQ-one-door\\\")]\nfn a() {}\";\n";
+        assert_eq!(read(text), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_quote_in_a_character_starts_no_string() {
+        let text = "const Q: char = '\"';\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(text), Ok(vec![(4, ONE.to_string())]));
+    }
+
+    #[test]
+    fn an_escaped_quote_character_ends_at_its_second_quote() {
+        let text = "const Q: char = '\\'';\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(text), Ok(vec![(4, ONE.to_string())]));
+    }
+
+    #[test]
+    fn a_lifetime_named_fn_is_no_function() {
+        let text = "#[test]\n#[requirement(\"RQ-one-door\")]\n'fn a() {}\n";
+        assert_eq!(read(text), Err((2, NO_TEST)));
+    }
+
+    #[test]
+    fn an_unclosed_comment_names_its_first_line() {
+        let text = "#[requirement(\"RQ-one-door\")]\n/* x\n/* y */\n";
+        assert_eq!(read(text), Err((2, COMMENT)));
+    }
+
+    #[test]
+    fn an_unclosed_string_wins_over_an_earlier_wrong_tag() {
+        let text = "#[requirement]\nfn a() {}\n\"open\n";
+        assert_eq!(read(text), Err((3, STRING)));
+    }
+
+    #[test]
+    fn the_first_wrong_line_is_the_lowest() {
+        let text = "#[requirement(\"RQ-no-door\")]\n#[test]\n#[requirement(r\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(text), Err((1, NOT_AN_ID)));
+    }
+
+    #[test]
+    fn a_raw_string_or_a_backslash_in_a_tag_is_another_form() {
+        let raw = "#[test]\n#[requirement(r\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(raw), Err((2, TAG_FORM)));
+        let slash = "#[test]\n#[requirement(\"RQ-one-\\door\")]\nfn a() {}\n";
+        assert_eq!(read(slash), Err((2, TAG_FORM)));
+    }
+
+    #[test]
+    fn a_tag_with_no_test_names_its_line() {
+        let text = "fn b() {}\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(text), Err((2, NO_TEST)));
+    }
+
+    #[test]
+    fn an_inner_tag_is_refused_on_its_line() {
+        let text = "\n#![requirement(\"RQ-one-door\")]\n#[test]\nfn a() {}\n";
+        assert_eq!(read(text), Err((2, INNER_TAG)));
+    }
+
+    #[test]
+    fn an_attribute_that_does_not_end_is_named_on_its_hash() {
+        let text = "#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n#[a(\n";
+        assert_eq!(read(text), Err((4, ATTRIBUTE)));
+    }
+
+    #[test]
+    fn a_raw_name_is_not_a_tag() {
+        let text = "#[r#requirement(\"RQ-one-door\")]\n#[test]\nfn a() {}\n";
+        assert_eq!(read(text), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_raw_string_closes_on_the_same_number_of_hashes() {
+        let text =
+            "const S: &str = r#\"a \" b\"#;\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(text), Ok(vec![(4, ONE.to_string())]));
+    }
+
+    #[test]
+    fn characters_of_many_bytes_do_not_panic() {
+        let text = "const C: char = 'é';\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn é() {}\n";
+        assert_eq!(read(text), Ok(vec![(4, ONE.to_string())]));
+        assert_eq!(read("const C: char = '\\é';\n"), Ok(vec![]));
+        assert_eq!(read("let s = \"ü"), Err((1, STRING)));
+        let raw = "r#é\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(raw), Ok(vec![(4, ONE.to_string())]));
+    }
+
+    #[test]
+    fn long_texts_of_one_mark_are_read_in_one_pass() {
+        assert_eq!(read(&"#[".repeat(300_000)), Err((1, ATTRIBUTE)));
+        assert_eq!(read(&"/*".repeat(300_000)), Err((1, COMMENT)));
+        assert!(read(&"'".repeat(300_000)).is_ok());
+        let many =
+            "#[a]\n".repeat(50_000) + "#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
+        assert_eq!(read(&many), Ok(vec![(50_003, ONE.to_string())]));
+    }
+}
