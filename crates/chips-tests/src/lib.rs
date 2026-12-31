@@ -91,8 +91,7 @@ impl Plugin for Tests {
 ///
 /// # Errors
 ///
-/// The lines for standard error, when chips cannot give the list. Then no file of the list is read
-/// again.
+/// The lines for standard error, when chips cannot give the list.
 pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
     // The list of day 9 comes first. When it has no list, its messages are the only ones.
     let rows = chips_find::find(folder)?;

@@ -55,7 +55,7 @@ impl Plugin for Verdicts {
             Ok(parsed) => parsed,
             Err(refusal) => return report(err, &[refusal.message(&shown)]),
         };
-        let checked = Checked::new(&parsed, &listing.files);
+        let mut checked = Checked::new(&parsed, &listing.files);
         for req in &listing.requirements {
             if req.tests.is_empty() {
                 writeln!(out, "{}", req.id)?;

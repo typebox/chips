@@ -1,7 +1,7 @@
 //! The verdict of each test. A test passes when each of its parts passes. Else its verdict is the
 //! least word of its parts, in the order of the table of the requirement.
 
-use crate::messages::Report;
+use crate::messages::{Report, Scenario};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// What happened to a test that did not pass. The words are in the order of the table, so the
@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 pub enum Word {
     /// The file with the test is not the file that the tool read.
     Changed,
-    /// The tool gave a step the result `FAILED`, or a result that is not on the list.
+    /// The tool gave a step the result `FAILED`.
     Failed,
     /// The tool gave a step the result `AMBIGUOUS`.
     Ambiguous,
@@ -20,7 +20,8 @@ pub enum Word {
     Pending,
     /// The tool gave a step the result `SKIPPED`.
     Skipped,
-    /// The test started, but a step has no result, or the report does not say how it ended.
+    /// A step has no result, or a result that is not on the list, or the report does not say how an
+    /// attempt ended.
     Unknown,
     /// The tool did not run the test.
     Missing,
@@ -66,35 +67,40 @@ pub struct Checked<'a> {
     report: &'a Report,
     /// The word of each file with a test: `None` when its text is the text of today.
     files: HashMap<&'a str, Option<Word>>,
+    /// The word of each scenario that was worked out, by its path and its line. A scenario with
+    /// many tags is worked out one time.
+    cache: HashMap<(String, usize), Option<Word>>,
 }
 
 impl<'a> Checked<'a> {
-    /// Compares the text of each file with the text in the report. The files are read once here,
-    /// so that a file with many tests is not compared again for each test.
+    /// Compares the text of each file with the text in the report. Each file is compared one time,
+    /// here, so that a file with many tests is not compared again for each test.
     pub fn new(report: &'a Report, files: &'a BTreeMap<String, Vec<u8>>) -> Self {
         let files = files
             .iter()
             .map(|(path, bytes)| (path.as_str(), file_word(report, path, bytes)))
             .collect();
-        Checked { report, files }
+        Checked {
+            report,
+            files,
+            cache: HashMap::new(),
+        }
     }
 
     /// The word of the test at `line` in the file `path`, or `None` when the test passed.
-    pub fn test(&self, path: &str, line: usize) -> Option<Word> {
+    pub fn test(&mut self, path: &str, line: usize) -> Option<Word> {
         match self.files.get(path) {
             Some(None) => {}
             Some(Some(word)) => return Some(*word),
             None => return Some(Word::Missing),
         }
-        let Some(parts) = self.report.scenarios.get(&(path.to_string(), line)) else {
-            return Some(Word::Missing);
-        };
-        if parts.is_empty() {
-            return Some(Word::Missing);
+        let key = (path.to_string(), line);
+        if let Some(word) = self.cache.get(&key) {
+            return *word;
         }
-        parts.iter().fold(None, |worst, part| {
-            least(worst, part_word(self.report, part))
-        })
+        let word = scenario_word(self.report, path, line);
+        self.cache.insert(key, word);
+        word
     }
 }
 
@@ -108,22 +114,59 @@ fn file_word(report: &Report, path: &str, bytes: &[u8]) -> Option<Word> {
     }
 }
 
-/// The word of one part of a test: the least word of its pickles.
-fn part_word(report: &Report, part: &[String]) -> Option<Word> {
-    let Some(pickles) = report.pickles.get(part) else {
+/// The word of the scenarios at one line of a file: the least word of them all.
+fn scenario_word(report: &Report, path: &str, line: usize) -> Option<Word> {
+    let Some(scenarios) = report.scenarios.get(&(path.to_string(), line)) else {
         return Some(Word::Missing);
     };
-    pickles.iter().fold(None, |worst, pickle| {
-        let Some(cases) = report.cases_of.get(pickle) else {
-            return least(worst, Some(Word::Missing));
-        };
-        cases
-            .iter()
-            .fold(worst, |worst, case| least(worst, case_word(report, case)))
+    scenarios.iter().fold(None, |worst, scenario| {
+        least(worst, part_word(report, scenario))
     })
 }
 
-/// The word of one test case: the least word of its attempts that will not be retried.
+/// The word of one scenario: the least word of each pickle that names it, and `missing` for each
+/// row that has no pickle naming both the scenario and the row.
+fn part_word(report: &Report, scenario: &Scenario) -> Option<Word> {
+    let pickles = report
+        .pickles_naming
+        .get(&scenario.id)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if pickles.is_empty() {
+        return Some(Word::Missing);
+    }
+    let named: HashSet<&str> = pickles.iter().map(String::as_str).collect();
+    let mut worst = pickles.iter().fold(None, |worst, pickle| {
+        least(worst, pickle_word(report, pickle))
+    });
+    if scenario.examples {
+        if scenario.rows.is_empty() {
+            worst = least(worst, Some(Word::Missing));
+        }
+        for row in &scenario.rows {
+            let has_pickle = report
+                .pickles_naming
+                .get(row)
+                .is_some_and(|pickles| pickles.iter().any(|p| named.contains(p.as_str())));
+            if !has_pickle {
+                worst = least(worst, Some(Word::Missing));
+            }
+        }
+    }
+    worst
+}
+
+/// The word of one pickle: the least word of its testCases.
+fn pickle_word(report: &Report, pickle: &str) -> Option<Word> {
+    match report.cases_of.get(pickle) {
+        None => Some(Word::Missing),
+        Some(cases) => cases
+            .iter()
+            .fold(None, |worst, case| least(worst, case_word(report, case))),
+    }
+}
+
+/// The word of one testCase: the least word of its attempts that will not be retried.
 fn case_word(report: &Report, case: &str) -> Option<Word> {
     let Some(attempts) = report.attempts_of.get(case) else {
         return Some(Word::Missing);
