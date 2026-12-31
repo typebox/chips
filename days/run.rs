@@ -7,8 +7,10 @@
 //! It takes no code from the build that it tests: chips is never the judge.
 
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 use std::{env, fs};
 
 fn folders(dir: &Path) -> Vec<PathBuf> {
@@ -32,6 +34,35 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// Each file below `dir`, by its path with `/`, with its bytes. A folder has a `/` at the end and no
+/// bytes. No `dir` means no file.
+fn contents(dir: &Path, start: &str) -> BTreeMap<String, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return all;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let name = format!("{start}{}", path.file_name().unwrap().to_string_lossy());
+        if path.is_dir() {
+            all.insert(format!("{name}/"), Vec::new());
+            all.extend(contents(&path, &format!("{name}/")));
+        } else {
+            all.insert(name, fs::read(&path).unwrap());
+        }
+    }
+    all
+}
+
+/// The date that each file has before chips runs: the year 2001.
+fn old() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000)
+}
+
+fn date(file: &Path) -> SystemTime {
+    fs::metadata(file).unwrap().modified().unwrap()
+}
+
 fn sha256_hex(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash.iter().map(|b| format!("{b:02x}")).collect()
@@ -47,6 +78,12 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
     fs::create_dir_all(work).unwrap();
     if case.join("files").is_dir() {
         copy(&case.join("files"), work);
+    }
+    // Each file gets an old date, so that each write shows, also one with the same bytes.
+    let before = contents(work, "");
+    for name in before.keys().filter(|name| !name.ends_with('/')) {
+        let file = fs::File::options().write(true).open(work.join(name));
+        file.unwrap().set_modified(old()).unwrap();
     }
     // An argument with a line end in it cannot be on one line of `args`, so a mark stands for it.
     let mark = read("line-end").map(|m| m.trim_end().to_string());
@@ -95,6 +132,41 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
                 wrong.push(format!("{name}: {part:?} is not in {actual:?}"));
             }
         }
+    }
+    let mut lines = err.lines();
+    for start in read("stderr-starts").unwrap_or_default().lines() {
+        if !lines.any(|line| line.starts_with(start)) {
+            wrong.push(format!(
+                "stderr-starts: no line starts with {start:?}, in this order, in {err:?}"
+            ));
+            break;
+        }
+    }
+    // chips writes the files of `after`, and nothing else.
+    let written = contents(&case.join("after"), "");
+    let mut expected = before.clone();
+    expected.extend(written);
+    let after = contents(work, "");
+    for (name, bytes) in &expected {
+        match after.get(name) {
+            None => wrong.push(format!("{name} is not there")),
+            Some(now) if now != bytes => wrong.push(format!(
+                "the file {name} has the bytes {:?}, expected {:?}",
+                String::from_utf8_lossy(now),
+                String::from_utf8_lossy(bytes)
+            )),
+            Some(_) if work.join(name).is_symlink() => wrong.push(format!("{name} is a link")),
+            Some(_) if name.ends_with('/') => {}
+            Some(_) if before.get(name) == Some(bytes) && date(&work.join(name)) != old() => {
+                wrong.push(format!(
+                    "chips wrote the file {name}, and nothing changed in it"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    for name in after.keys().filter(|name| !expected.contains_key(*name)) {
+        wrong.push(format!("chips made {name}"));
     }
     wrong
 }

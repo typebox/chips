@@ -15,9 +15,15 @@ A case tests a build from outside, so a build in any language can pass it.
 | `stdout` | Optional. The exact standard output. A Windows line end counts as `\n`. |
 | `stdout-sha256` | Optional. The fingerprint of standard output, with no change to a byte. |
 | `stdout-has`, `stderr-has` | Optional. Each line must be somewhere in that output. |
+| `stderr-starts` | Optional. For each line, standard error has a line that starts with it, in this order. |
 | `stderr-lacks` | Optional. No line of it can be in standard error. |
 | `proves` | The requirements that the case shows, one id on each line. |
 | `files/` | Optional. chips runs in a new folder that holds a copy of these files. |
+| `after/` | Optional. The files that chips must write, with their exact bytes. |
+
+After each case, the folder has the files of `files/` and `after/` and no other file. The same is true for the folders. A file that is
+only in `files/` must have the same bytes and the same date as before. A file in `after/` with the
+bytes that it already had must also keep its date. So most cases show that chips writes nothing.
 
 Some days have a proof too. `PROOF.md` in the folder of the day says what it proves, and `proof/`
 holds it. It is for the build in this repository. Another build needs only the cases, and you can
