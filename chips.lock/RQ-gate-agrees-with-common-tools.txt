@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-agrees-with-common-tools
+requirement-sha256: 3bdd5a12a790f62da14f4e4815acb34082428c540a3c03c8ab7fafcecc6cc62f
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

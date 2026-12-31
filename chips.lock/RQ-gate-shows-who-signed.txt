@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-shows-who-signed
+requirement-sha256: 32a67468be7114530f62e83ec3ef09da96453e2f1eccdc4ff971f1871dac0ae9
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-names-each-finding
+requirement-sha256: 0a4a661e61957a2f81a88e77981912c8fd0190d97928357fb0da8414fdd70c79
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

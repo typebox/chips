@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-takes-three-words
+requirement-sha256: f34a11aa46c1e13b5e3182fb51c69c6a59157a6958bb11ddb070933d5b71c42d
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-needs-each-current-receipt
+requirement-sha256: c97ce34512fc926cc24187b962d9341cffb71e8257514c23335081a5defa8118
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-answer-comes-from-the-files
+requirement-sha256: 348644dc8664583dc6cff18953037dda12dfd9062dc0d24d829d849f1595f3b9
+build-sha256: 22a04cb6fcea5af650222acfad7ea5e38d709de1f5e6450a8910f1e9b73da4e6
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
