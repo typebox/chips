@@ -64,10 +64,10 @@ kinds, and each one has one job.
 
 | Kind | Its job | Example |
 |---|---|---|
-| **Requirement**, `RQ-` | Says one thing that must be true | "The lines of the list are in the order of the bytes of the names." |
-| **Decision**, `DD-` | Says what we chose, and the reason | We use the form of `sha256sum`, so that a person can check it |
-| **Lens** | Explains one document to one reader, and never changes it | For a business analyst: it does not matter who makes the list, or where |
-| **Term** | Gives one word one meaning | A fingerprint is the SHA-256 of some bytes, and we do not say "checksum" |
+| **Requirement**, `RQ-` | Says one thing that must be true | [The List Is in the Order of the Bytes](epics/file-list/requirements/RQ-list-order-is-bytes.md) |
+| **Decision**, `DD-` | Says what we chose, and the reason | [The form of the list is that of `sha256sum`](epics/file-list/decisions/DD-list-follows-sha256sum.md) |
+| **Lens** | Explains one document to one reader, and never changes it | [Three lenses for that requirement](epics/file-list/lenses/RQ-list-order-is-bytes.md) |
+| **Term** | Gives one word one meaning | [Fingerprint](dictionary/fingerprint.md), and we do not say "checksum" |
 
 They are in folders by subject. A subject is an **epic**:
 
@@ -88,23 +88,22 @@ This repository grows one **day** at a time. Each day has a puzzle, and **cases*
 program: files go in, and an answer comes out. In your own team, your own tests take the place of
 the cases.
 
-This is a full requirement of day 2. It has an id, a title, and a statement that is true or false:
+[This is a full requirement of day 2](epics/file-list/requirements/RQ-list-order-is-bytes.md). It
+has an id, a title, and a statement that is true or false:
 
-```text
----
-id: RQ-list-order-is-bytes
-title: The List Is in the Order of the Bytes
----
-The lines of the list are in the order of the bytes of the names in UTF-8. The order on the command
-line does not matter.
-```
+<!-- show epics/file-list/requirements/RQ-list-order-is-bytes.md -->
+
+[These are its three lenses](epics/file-list/lenses/RQ-list-order-is-bytes.md). They say why, what
+an engineer must watch, and what it means for a business analyst:
+
+<!-- show epics/file-list/lenses/RQ-list-order-is-bytes.md -->
 
 1. **The id is also the name of the file**, so each other document can point to it.
-2. **Its lenses** are in a file with the same name in the folder `lenses`. They say why, what an
-   engineer must watch, and what it means for a business analyst.
-3. **A case shows it.** The case `capital-first` has a file `proves` with this id in it. So you can
-   go from the promise to the test, and back. On the website, the page of a requirement names its
-   cases.
+2. **The lenses are in a file with the same name**, in the folder `lenses`.
+3. **A case shows it.** The case
+   [`capital-first`](../days/02-one-fingerprint-for-many-files/README.md#case-capital-first) has a
+   file `proves` with this id in it. So you can go from the promise to the test, and back. On the
+   website, the page of a requirement names its cases.
 4. **An outside tool says what is right.** The expected answer of the case comes from `sha256sum`,
    and not from chips.
 5. **A receipt ties them together:** the fingerprint of this file, the verdict, and the fingerprint
@@ -134,6 +133,6 @@ The gate for a whole repository comes later.
 
 The cases of all days run with one command, `cargo test`. chips finds all its requirements, but not
 their tests yet. So people still check two things: that each requirement has a case, and that each
-document is up to date.
+document is current.
 
 You can solve each day yourself. Start with [day 0](../days/00-the-empty-tool/README.md).
