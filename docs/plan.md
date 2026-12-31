@@ -145,7 +145,8 @@ because everyone can read it.
 - **Requirement:** a tag on a scenario names the requirement that it proves. A tag that names
   nothing is an error.
 - **Cases:** a tagged scenario; a tag on the whole feature; an unknown id; a tag inside a comment.
-- **New words:** tag.
+- **Judge:** the parser of Cucumber. When it reads a file, chips sees the same scenarios and tags.
+- **New words:** scenario, tag.
 - **Needs:** day 9.
 
 ### Day 12. Read the result of a test run

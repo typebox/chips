@@ -35,6 +35,8 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [receipt](receipt.md) | 6 | A text that ties one requirement, one build and the evidence with the verdict `pass` together. |
 | [requirement](requirement.md) | 0 | A document with one statement that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
+| [scenario](scenario.md) | 11 | One test in the language Gherkin: a name, and steps that start with words such as `Given` and `Then`. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
+| [tag](tag.md) | 11 | A word with `@` before it in a file of Gherkin. A tag such as `@RQ-one-door` names the requirement that a test shows. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
