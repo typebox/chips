@@ -144,6 +144,8 @@ two things with one right word. It knows only the words that a person wrote in t
 - [Words Looks Only at Text](../../docs/epics/words/requirements/RQ-words-looks-only-at-text.md)
 - [Words Names Each Wrong
   Word](../../docs/epics/words/requirements/RQ-words-names-each-wrong-word.md)
+- [Words Reads Each Text One
+  Time](../../docs/epics/words/requirements/RQ-words-reads-each-text-one-time.md)
 - [Words Takes One Folder](../../docs/epics/words/requirements/RQ-words-takes-one-folder.md)
 
 **Decisions of this day**
