@@ -447,8 +447,9 @@ git push
 
 Open **Actions** in your fork, and wait for the job "Day 1". Is there no such job? Then a case fails
 there, and the page of the pipeline says which one. When it is green, [the page of day
-1](README.md#cases) on the website says that the day is solved. Do you play without a fork? Then
-mark the day yourself on that page.
+1](https://typebox.github.io/chips/days/01-the-fingerprint-of-a-file/index.html#cases) on the
+website says that the day is solved. Do you play without a fork? Then mark the day yourself on that
+page.
 
 **That was day 1.**
 

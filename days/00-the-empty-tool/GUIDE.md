@@ -131,7 +131,8 @@ git pull --no-rebase --no-edit origin main
 ```
 
 - Do you want no fork? Then you are ready here. On the website, open [the page of day
-  0](README.md#cases). Press "I play without a fork", and mark the day yourself.
+  0](https://typebox.github.io/chips/days/00-the-empty-tool/index.html#cases). Press "I play without
+  a fork", and mark the day yourself.
 
 Each commit shows your name and your address to everybody. GitHub has a private address for you, in
 Settings, at "Emails". Is this your first commit on this computer? Then tell Git who you are, with
@@ -157,8 +158,7 @@ git push
 **You see:** in your fork, at **Actions**, a new pipeline. When it is finished, the job "Day 0" is
 green. A day that you did not solve yet has no job. The page of the pipeline says which day is next.
 
-Now open the website, and give the name of your fork at "Play in your fork". It reads the pipeline,
-and opens day 1. Do you have no website yet? The page **Actions** says the same. The file
-`README.md` in `chips-play` says how to make the website.
+Now open [the website](https://typebox.github.io/chips/#play), and give the name of your fork at
+"Play in your fork". It reads the pipeline, and opens day 1.
 
 **Go on with [day 1](../01-the-fingerprint-of-a-file/GUIDE.md).** There you write the code yourself.

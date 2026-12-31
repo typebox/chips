@@ -10,6 +10,9 @@ starts with your own copy, and the coding takes five minutes. Then do [day 1, st
 step](../../days/01-the-fingerprint-of-a-file/GUIDE.md). They tell you which file to open, what to
 write and what you see. The later days have no such guide yet.
 
+[The website](https://typebox.github.io/chips/) shows the days as missions, and it shows how far you
+are.
+
 New here? [The introduction](../../docs/introduction.md) says what chips is for.
 
 ## What you need
@@ -40,15 +43,17 @@ cd chips-play
 
 4. Commit and push after each day. The pipeline has one job for each day that you solved, and it
    says which day is next. It is red only when something broke, such as the build or an earlier day.
-5. Give the name of your fork on the front page of [the website](#the-website). When the job of a
-   day is green, the website opens the next day.
+5. Give the name of your fork on the front page of [the
+   website](https://typebox.github.io/chips/#play). When the job of a day is green, the website
+   opens the next day.
 
 Each commit shows your name and your address to everybody. GitHub has a private address for you, in
 Settings, at "Emails".
 
 ## Or start without a fork
 
-You need no account for this. Nobody runs the cases for you, so you mark the days yourself:
+You need no account for this. Nobody runs the cases for you, so you mark the days yourself on the
+website, on the page of each day:
 
 ```sh
 git clone https://github.com/typebox/chips-play.git chips-play
@@ -105,21 +110,6 @@ A build in any language can pass the cases. Set `CHIPS_BIN` to the full path of 
 run the same command. For the pipeline of a fork, write a file `build.sh` that makes your program
 and puts it at `./chips`.
 
-## The website
-
-The website shows the days as missions. The repository chips has the program that makes it, and it
-has the answers too. So make a second copy, next to `chips-play` and not in it. Do this in a new
-window, in the folder that has `chips-play`:
-
-```sh
-git clone https://github.com/typebox/chips.git chips-main
-cd chips-main
-cargo run --manifest-path site/Cargo.toml
-```
-
-Then open `target/site/index.html` in a browser, and give the name of your fork. Without a fork,
-press "I play without a fork" on the page of a day. Then you can mark that day.
-
 ## The rules of the game
 
 - Change nothing in `days/` and in `.github/`. They decide if a day is solved. The website compares
@@ -133,12 +123,4 @@ Commit your own work first. Then, in `chips-play`:
 
 ```sh
 git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main
-```
-
-Do you have the website? Make it again too, in `chips-main`. An old website does not know the new
-days, so it does not count them:
-
-```sh
-git pull
-cargo run --manifest-path site/Cargo.toml
 ```
