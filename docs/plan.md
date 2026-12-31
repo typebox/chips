@@ -149,11 +149,14 @@ because everyone can read it.
 - **New words:** scenario, tag.
 - **Needs:** day 9.
 
-### Day 12. Read the result of a test run
-You learn to take a verdict from a test runner, and not to run the tests yourself.
+### Day 12. Take the verdicts of a run
+You learn to take a verdict from a test tool, and not to run the tests yourself.
 - **Requirement:** a requirement has the verdict `pass` only when each of its tests ran and passed.
   A skipped test is not a pass.
 - **Cases:** all pass; one fails; one is skipped; one is missing from the report; an empty report.
+- **Judge:** Reqnroll, which runs scenarios and writes two reports. chips reads one of them, and the
+  other one must agree.
+- **New words:** attempt, report.
 - **Needs:** days 5 and 11.
 
 ### Day 13. The gate

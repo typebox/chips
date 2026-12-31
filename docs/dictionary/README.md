@@ -9,6 +9,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | Word | Day | Meaning |
 |---|---|---|
 | [answer](answer.md) | 0 | What chips says when its work is done: yes, no, or a value such as a fingerprint. When chips cannot do the work, there is no answer. |
+| [attempt](attempt.md) | 12 | One start of a test, or of one row of its examples. A tool can start it again when it did not pass, and that is a second attempt. |
 | [build](build.md) | 0 | A program that you can run, as its exact bytes. A build of chips has a list of plugins. |
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
@@ -33,6 +34,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [purpose](purpose.md) | 3 | The word that says what a signature is for, such as `release`. It is a part of the signed bytes. |
 | [puzzle](puzzle.md) | 0 | The text that teaches a day and says what to make. |
 | [receipt](receipt.md) | 6 | A text that ties one requirement, one build and the evidence with the verdict `pass` together. |
+| [report](report.md) | 12 | The file that a test tool writes about one run: which tests ran, and what happened to each one. |
 | [requirement](requirement.md) | 0 | A document with one statement that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
 | [scenario](scenario.md) | 11 | One test in the language Gherkin: a name, and steps that start with words such as `Given` and `Then`. |
