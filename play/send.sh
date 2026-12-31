@@ -29,7 +29,7 @@ for crate in chips chips-core; do
     { echo "::error::crates/$crate is not the code of day 0, so nothing goes out" >&2; exit 1; }
 done
 [ "$(git -C "$work/play" ls-tree --name-only HEAD crates/ | wc -l)" = 3 ] || { echo "::error::there is a crate too many in chips-play, so nothing goes out" >&2; exit 1; }
-for path in docs/trials site play; do
+for path in docs/trials site play chips.lock; do
   ! git -C "$work/play" cat-file -e "HEAD:$path" 2>/dev/null || { echo "::error::$path is not for players, so nothing goes out" >&2; exit 1; }
 done
 git -C "$work/play" push -q origin main

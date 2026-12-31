@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lock-is-read-in-full
+requirement-sha256: 1bc2e45be72d3691245757aaadd352ef45b7e5e7c278d29c41491181de1d96ca
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -4,3 +4,5 @@
 # The input files of the cases keep their exact bytes, Windows line ends too.
 days/*/cases/*/files/** -text
 days/*/cases/*/after/** -text
+# Git must not mix two receipts into one that nobody made.
+chips.lock/** -text -merge

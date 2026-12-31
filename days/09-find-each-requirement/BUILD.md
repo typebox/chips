@@ -36,9 +36,9 @@ read the code.
 
 ## The first receipts
 
-With this day, chips records its own evidence. The folder `receipts` has one receipt for each
-requirement of this day that has a case. The build of day 8 wrote them, and not the build that they
-are about.
+With this day, chips records its own evidence. There is one receipt for each requirement of this day
+that has a case. Since day 10, they are in the folder `chips.lock`. The build of day 8 wrote them,
+and not the build that they are about.
 
 - The verdict comes from `cargo test`, which ran the cases.
 - The build is the one of try 2, made with `cargo build --release` on Ubuntu 24.04 x86_64. Your own

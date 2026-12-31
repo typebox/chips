@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-save-answers-with-the-file
+requirement-sha256: 250c1c04996d380677cc8d16e516724a252db60ecf0a44dfc953af256a3380be
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

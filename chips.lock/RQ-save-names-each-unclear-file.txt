@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-save-names-each-unclear-file
+requirement-sha256: 07e11233b0111033fa739ff2f25aab48db5f67e22ee971561c750284e02edb48
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

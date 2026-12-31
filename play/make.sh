@@ -15,7 +15,7 @@ from=$(git rev-parse HEAD); url=https://github.com/typebox/chips
 [ -z "$(git -C "$to" status --porcelain)" ] || { echo "$to has changes that are not in a commit" >&2; exit 1; }
 index=$(git rev-parse --git-path index-play); trap 'rm -f "$index"' EXIT; rm -f "$index"; export GIT_INDEX_FILE=$index
 git read-tree "$from"
-git rm -r -q --cached crates site play docs/trials README.md Cargo.lock
+git rm -r -q --cached chips.lock crates site play docs/trials README.md Cargo.lock
 git read-tree --prefix=crates/chips-plugin/ "$from:crates/chips-plugin"
 for crate in chips chips-core; do git read-tree --prefix="crates/$crate/" "$from:play/start/crates/$crate"; done
 git update-index --add --cacheinfo "100644,$(git rev-parse "$from:play/start/Cargo.lock"),Cargo.lock"

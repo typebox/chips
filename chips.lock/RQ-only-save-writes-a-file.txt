@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-only-save-writes-a-file
+requirement-sha256: d702ca0e55dfc900fe94f4aeccf0343213961eb44e9dc547adf29744703f69cd
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

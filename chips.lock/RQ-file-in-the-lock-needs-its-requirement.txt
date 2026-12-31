@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-file-in-the-lock-needs-its-requirement
+requirement-sha256: a2c21f382092e600d75b9a5922e1db405df7d4a0bbc7756042b1c9c8909d4e28
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

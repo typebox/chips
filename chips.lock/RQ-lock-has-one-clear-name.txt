@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lock-has-one-clear-name
+requirement-sha256: 122822d49d38c02df009dfbcb2ecf8d5129b5f6ad9742666092f4770019c42fa
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

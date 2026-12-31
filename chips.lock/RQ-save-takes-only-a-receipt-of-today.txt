@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-save-takes-only-a-receipt-of-today
+requirement-sha256: 1066692ddc35a5aba28c855f9d30a0601e4f70d53e6ead72ee92a02c217d35fe
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

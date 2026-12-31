@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lock-has-one-file-for-each-receipt
+requirement-sha256: 5f266dd47c1562fe1d0aa36e0daff5da1c02e115225cf830dcf47f7c1451629e
+build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
