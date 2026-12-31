@@ -1,0 +1,15 @@
+[package]
+name = "chips-dotnet-tests"
+description = "The command chips dotnet-tests: lists each requirement with the tests in C# whose tags name it"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }

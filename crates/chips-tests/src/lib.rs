@@ -2,6 +2,8 @@
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
 //! test. The command `chips verdicts` uses the same list through [`list`]. The command
 //! `chips rust-tests` uses the same walk, messages and list through [`list_with`] and [`command`].
+//! The command `chips dotnet-tests` uses [`list_all`], because it reads every file before it judges
+//! a tag.
 
 mod gherkin;
 
@@ -29,8 +31,12 @@ pub type TaggedTests = BTreeSet<(usize, String)>;
 
 /// Reads one file of a list. It gives the line of each test with each id that its tags name, or
 /// the reason that chips refuses the file. `ids` are the ids of the requirements of the list. The
-/// text it gets has no U+FEFF at its start: [`read_file`] takes that mark away for every reader.
+/// text it gets has no U+FEFF at its start, for any reader.
 pub type Scan = fn(&str, &HashSet<&str>) -> Result<TaggedTests, Refusal>;
+
+/// Reads all files of a list at once: it gets the texts of the files that chips can read, and it
+/// gives one result for each of them, in the same order. Each text is judged as [`Scan`] judges one.
+pub type ScanAll<'f> = dyn Fn(&[&str], &HashSet<&str>) -> Vec<Result<TaggedTests, Refusal>> + 'f;
 
 /// One test of a requirement, whose tag names it: a scenario of Gherkin or a function in Rust.
 pub struct Test {
@@ -123,7 +129,8 @@ pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
 }
 
 /// Lists each requirement of `chips find` with the tests that name it. `dirs` are the folders
-/// below `folder` to read, and each file whose name ends with `ext` is read with `scan`.
+/// below `folder` to read, and each file whose name ends with `ext` is read with `scan`, one file
+/// at a time.
 ///
 /// # Errors
 ///
@@ -133,6 +140,25 @@ pub fn list_with(
     dirs: &[&str],
     ext: &str,
     scan: Scan,
+) -> Result<Listing, Vec<String>> {
+    list_all(folder, dirs, ext, &|texts, ids| {
+        texts.iter().map(|text| scan(text, ids)).collect()
+    })
+}
+
+/// Lists each requirement of `chips find` with the tests that name it. `scan` judges all files at
+/// once: it gets the texts of the files that chips can read, and it gives one result for each of
+/// them, in the same order, as [`Scan`] does for one. chips reads every file first, so a tag can
+/// need a constant of another file.
+///
+/// # Errors
+///
+/// The lines for standard error, when chips cannot give the list.
+pub fn list_all(
+    folder: &Path,
+    dirs: &[&str],
+    ext: &str,
+    scan: &ScanAll<'_>,
 ) -> Result<Listing, Vec<String>> {
     // The list of day 9 comes first. When it has no list, its messages are the only ones.
     let rows = chips_find::find(folder)?;
@@ -170,12 +196,12 @@ fn tagged(
     folder: &Path,
     dirs: &[&str],
     ext: &str,
-    scan: Scan,
+    scan: &ScanAll<'_>,
     ids: &HashSet<&str>,
 ) -> Result<(Places, Files), Vec<String>> {
     let mut wrong = Vec::new();
-    let mut places = BTreeSet::new();
-    let mut files = BTreeMap::new();
+    // Every file is read before any tag is judged, because a tag can need a constant of another file.
+    let mut read: Vec<(String, Vec<u8>)> = Vec::new();
     for dir in dirs {
         let path = match entry_named(folder, dir) {
             Ok(Some(path)) if path.is_dir() => path,
@@ -195,19 +221,37 @@ fn tagged(
         let tree = walk_tree(&path, dir);
         wrong.extend(tree.wrong);
         for file in tree.files.iter().filter(|f| f.name.ends_with(ext)) {
-            match read_file(file, ids, scan) {
-                Ok((bytes, tests)) => {
-                    if !tests.is_empty() {
-                        files.insert(file.rel.clone(), bytes);
-                    }
-                    places.extend(
-                        tests
-                            .into_iter()
-                            .map(|(line, id)| (id, file.rel.clone(), line)),
-                    );
-                }
+            match read_bytes(file) {
+                Ok(bytes) => read.push((file.rel.clone(), bytes)),
                 Err(line) => wrong.push((file.rel.clone(), line)),
             }
+        }
+    }
+    // A file that is not text is refused, and the other files are judged without it.
+    let mut kept = Vec::new();
+    let mut texts = Vec::new();
+    for (k, (rel, bytes)) in read.iter().enumerate() {
+        match text_of(bytes) {
+            // A U+FEFF at the start is not a part of the text, for any reader.
+            Ok(text) => {
+                kept.push(k);
+                texts.push(text.strip_prefix('\u{feff}').unwrap_or(text));
+            }
+            Err(refusal) => wrong.push((rel.clone(), refusal_message(rel, &refusal))),
+        }
+    }
+    let mut places = BTreeSet::new();
+    let mut files = BTreeMap::new();
+    for (k, result) in kept.into_iter().zip(scan(&texts, ids)) {
+        let (rel, bytes) = &read[k];
+        match result {
+            Ok(tests) => {
+                if !tests.is_empty() {
+                    files.insert(rel.clone(), bytes.clone());
+                }
+                places.extend(tests.into_iter().map(|(line, id)| (id, rel.clone(), line)));
+            }
+            Err(refusal) => wrong.push((rel.clone(), refusal_message(rel, &refusal))),
         }
     }
     if !wrong.is_empty() {
@@ -217,19 +261,8 @@ fn tagged(
     Ok((places, files))
 }
 
-/// Reads one file with `scan`. It returns the bytes of the file, and the line of each test with
-/// each id that its tags name. A file that chips refuses gives its line for standard error.
-fn read_file(
-    file: &TreeFile,
-    ids: &HashSet<&str>,
-    scan: Scan,
-) -> Result<(Vec<u8>, TaggedTests), String> {
-    let shown = &file.rel;
-    let bytes = file_bytes(&file.disk, MAX_LEN)
-        .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
-    let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
-    // A U+FEFF at the start is not a part of the text, for any reader.
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let tests = scan(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
-    Ok((bytes, tests))
+/// Reads the bytes of one file of a list. A file that chips cannot read gives its line for
+/// standard error.
+fn read_bytes(file: &TreeFile) -> Result<Vec<u8>, String> {
+    file_bytes(&file.disk, MAX_LEN).map_err(|e| format!("{}: cannot read the file: {e}", file.rel))
 }

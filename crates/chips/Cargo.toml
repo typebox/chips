@@ -17,6 +17,7 @@ chips-lock = { path = "../chips-lock" }
 chips-gate = { path = "../chips-gate" }
 chips-tests = { path = "../chips-tests" }
 chips-rust-tests = { path = "../chips-rust-tests" }
+chips-dotnet-tests = { path = "../chips-dotnet-tests" }
 chips-words = { path = "../chips-words" }
 chips-verdicts = { path = "../chips-verdicts" }
 
