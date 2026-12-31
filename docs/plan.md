@@ -133,9 +133,9 @@ You learn to walk a folder and give the same answer on each computer.
 - **Needs:** days 4 and 8.
 
 ### Day 10. The lock
-You learn to keep one record for each requirement, in files that Git can merge.
+You learn to keep the receipts of a repository in files that Git can merge.
 - **Requirement:** one file for each requirement. A save with no change writes no byte.
-- **Cases:** two saves; a deleted requirement; a damaged record is named and is never skipped.
+- **Cases:** two saves; a deleted requirement; a damaged receipt is named and is never skipped.
 - **New words:** lock.
 - **Needs:** days 6 and 9.
 

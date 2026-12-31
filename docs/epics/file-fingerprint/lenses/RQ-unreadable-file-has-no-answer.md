@@ -8,8 +8,8 @@ minute.
 
 ## Lens: engineer
 
-The reason can be a missing file, a missing right or a lock by another program. The message names a
-file that failed, but others can fail too.
+The reason can be a missing file, a missing right or another program that uses the file. The message
+names a file that failed, but others can fail too.
 
 ## Lens: business analyst
 

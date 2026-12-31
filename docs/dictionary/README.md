@@ -26,6 +26,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [key](key.md) | 3 | Two numbers that belong to one person. The person signs with the private key and keeps it secret. Each other person checks with the public key. |
 | [lens](lens.md) | 2 | An explanation of one document for one reader. It never changes the document. |
 | [line end](line-end.md) | 1 | The character or characters that end a line of text: `\n`, `\r`, or the two together. |
+| [lock](lock.md) | 10 | The folder `chips.lock` of a repository. It holds the newest receipt of each requirement, one file each. |
 | [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
 | [proof tool](proof-tool.md) | 2 | A program that looks for an input that makes a statement false. When there is none up to the set size, the statement has a proof. |
 | [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |

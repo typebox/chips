@@ -23,4 +23,5 @@ document can move to another epic and keep its id.
 | [The Receipt](receipt/README.md) | 6, 7 | A receipt says that one exact build passed one exact requirement. chips writes it only when the requirement, the build and the evidence agree. A person signs it, and chips checks who signed what. |
 | [The Current Receipt](current-receipt/README.md) | 8 | A receipt was true when a person signed it. The files can change after that. chips asks if it is still true for the files of today, and names each point that does not agree. |
 | [Find the Requirements](find-requirements/README.md) | 9 | A repository has many documents in many folders. chips finds each requirement one time, and gives the same list on each computer. |
+| [The Lock](lock/README.md) | 10 | A repository keeps its receipts in one folder, with one file for each requirement. Git can merge it, and chips reads all of it before it writes. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |
