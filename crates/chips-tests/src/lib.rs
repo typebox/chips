@@ -25,17 +25,18 @@ type Files = BTreeMap<String, Vec<u8>>;
 
 /// The lines of the tests of a file, each with the ids that its tags name. A test is a scenario
 /// of Gherkin or a function in Rust, and its line is the line that a person looks for.
-pub type Scenarios = BTreeSet<(usize, String)>;
+pub type TaggedTests = BTreeSet<(usize, String)>;
 
 /// Reads one file of a list. It gives the line of each test with each id that its tags name, or
-/// the reason that chips refuses the file. `ids` are the ids of the requirements of the list.
-pub type Scan = fn(&str, &HashSet<&str>) -> Result<Scenarios, Refusal>;
+/// the reason that chips refuses the file. `ids` are the ids of the requirements of the list. The
+/// text it gets has no U+FEFF at its start: [`read_file`] takes that mark away for every reader.
+pub type Scan = fn(&str, &HashSet<&str>) -> Result<TaggedTests, Refusal>;
 
-/// One test of a requirement: a scenario whose tag names it.
+/// One test of a requirement, whose tag names it: a scenario of Gherkin or a function in Rust.
 pub struct Test {
     /// The path of its file in the list, such as `features/house.feature`.
     pub path: String,
-    /// The number of the line of the scenario, from 1.
+    /// The number of the line of the test, from 1.
     pub line: usize,
 }
 
@@ -195,12 +196,12 @@ fn tagged(
         wrong.extend(tree.wrong);
         for file in tree.files.iter().filter(|f| f.name.ends_with(ext)) {
             match read_file(file, ids, scan) {
-                Ok((bytes, scenarios)) => {
-                    if !scenarios.is_empty() {
+                Ok((bytes, tests)) => {
+                    if !tests.is_empty() {
                         files.insert(file.rel.clone(), bytes);
                     }
                     places.extend(
-                        scenarios
+                        tests
                             .into_iter()
                             .map(|(line, id)| (id, file.rel.clone(), line)),
                     );
@@ -222,11 +223,13 @@ fn read_file(
     file: &TreeFile,
     ids: &HashSet<&str>,
     scan: Scan,
-) -> Result<(Vec<u8>, Scenarios), String> {
+) -> Result<(Vec<u8>, TaggedTests), String> {
     let shown = &file.rel;
     let bytes = file_bytes(&file.disk, MAX_LEN)
         .map_err(|e| format!("{shown}: cannot read the file: {e}"))?;
     let text = text_of(&bytes).map_err(|refusal| refusal_message(shown, &refusal))?;
-    let scenarios = scan(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
-    Ok((bytes, scenarios))
+    // A U+FEFF at the start is not a part of the text, for any reader.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let tests = scan(text, ids).map_err(|refusal| refusal_message(shown, &refusal))?;
+    Ok((bytes, tests))
 }

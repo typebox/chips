@@ -38,6 +38,6 @@ impl Plugin for RustTests {
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
-pub fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
-    chips_tests::list_with(folder, &FOLDERS, ".rs", reader::scenarios)
+fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+    chips_tests::list_with(folder, &FOLDERS, ".rs", reader::tagged_tests)
 }

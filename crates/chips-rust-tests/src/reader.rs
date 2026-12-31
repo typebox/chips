@@ -5,7 +5,7 @@
 //! size. Where a line is not clear, chips refuses the file and names the first wrong line.
 
 use chips_core::Refusal;
-use chips_tests::Scenarios;
+use chips_tests::TaggedTests;
 use std::collections::{BTreeSet, HashSet};
 
 /// A line that chips refuses: its number, and the reason in words.
@@ -15,24 +15,21 @@ const COMMENT: &str = "a comment does not end";
 const STRING: &str = "a string does not end";
 const CHARACTER: &str = "a character does not end";
 const RAW_STRING: &str = "a raw string does not end";
-const ATTRIBUTE: &str = "an attribute does not end";
-const TAG_FORM: &str = "a tag has another form";
+const ATTRIBUTE: &str = "an attribute does not end, so no ] closes it";
+const TAG_FORM: &str = "a tag must be requirement(\"id\"), with one plain string and no backslash";
 const NOT_AN_ID: &str = "a tag names no requirement of the list";
-const NO_TEST: &str = "a tag has no test after it";
-const INNER_TAG: &str = "a tag is not for an inner attribute with !";
+const NO_TEST: &str = "a tag is on a function with no test attribute, or on no function";
+const OUTER_TAG: &str = "a tag must be written #[requirement(...)] on a test, not with !";
 
-/// The index of a `[` that has no `]`.
-const NO_CLOSE: usize = usize::MAX;
-
-/// One part of a file, as chips reads it. Each token has the line where it starts.
+/// The kind of a token, without its line. A `Token` is a kind and the line where it starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tok<'a> {
-    /// A word: a name, a keyword, or a raw identifier such as `r#fn`.
+    /// A word: a name, a keyword, or a raw name such as `r#fn`.
     Word(&'a str),
     /// A string, with its text between the quotes. `plain` is false for a raw string.
     Str { text: &'a str, plain: bool },
-    /// `#`
-    Hash,
+    /// `#`, the sign that starts an attribute.
+    Sharp,
     /// `!`
     Bang,
     /// `[`
@@ -53,14 +50,14 @@ enum Tok<'a> {
 type Token<'a> = (Tok<'a>, usize);
 
 /// Reads the tests of a file of Rust: the line of each function that is a test, with each id that
-/// its tags name. `text` is the file and `ids` are the ids of the requirements of the list.
+/// its tags name. `text` is the file, without its U+FEFF at the start, and `ids` are the ids of the
+/// requirements of the list.
 ///
 /// # Errors
 ///
 /// The first wrong line of the file, when chips refuses it. A comment, a string or a character
 /// that does not end is the wrong line, also when another line before it is wrong.
-pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<Scenarios, Refusal> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+pub fn tagged_tests(text: &str, ids: &HashSet<&str>) -> Result<TaggedTests, Refusal> {
     let tokens = lex(text).map_err(refusal)?;
     check(&tokens, ids).map_err(refusal)
 }
@@ -100,8 +97,9 @@ fn word_len(s: &str) -> usize {
         .map_or(s.len(), |(i, _)| i)
 }
 
-/// The tokens of the code of a file. The parts that are not code, such as a comment, a string or a
-/// character, give no token. An error is the line of a part that does not end.
+/// The tokens of the code of a file. A comment and whitespace give no token. A string gives a
+/// `Str` token, and a character or a lifetime gives an `Other` token. An error is the line of a
+/// part that does not end.
 fn lex(src: &str) -> Result<Vec<Token<'_>>, Fault> {
     let mut lx = Lexer {
         src,
@@ -129,15 +127,15 @@ fn lex(src: &str) -> Result<Vec<Token<'_>>, Fault> {
             });
             lx.go(lx.pos + end + 1);
         } else if c == '\'' {
-            char_or_lifetime(&mut lx, line)?;
+            char_or_lifetime(&mut lx)?;
         } else if c == ':' && next == Some(':') {
             lx.emit(Tok::Colons);
             lx.go(lx.pos + 2);
         } else if is_word(c) {
-            word(&mut lx, line)?;
+            word(&mut lx)?;
         } else {
             let tok = match c {
-                '#' => Tok::Hash,
+                '#' => Tok::Sharp,
                 '!' => Tok::Bang,
                 '[' => Tok::Open,
                 ']' => Tok::Close,
@@ -184,9 +182,10 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// A character `'`: a character such as `'x'` or `'\''`, or else a lifetime or a label. The name
-/// of a lifetime is not a word, so `'fn` is not `fn`.
-fn char_or_lifetime(lx: &mut Lexer<'_>, line: usize) -> Result<(), Fault> {
+/// Reads a `'`, which starts a character such as `'x'` or `'\''`, or else a lifetime or a label.
+/// The name of a lifetime is not a word, so `'fn` is not `fn`.
+fn char_or_lifetime(lx: &mut Lexer<'_>) -> Result<(), Fault> {
+    let line = lx.line;
     let rest = lx.rest();
     let mut after = rest[1..].chars();
     match after.next() {
@@ -212,23 +211,24 @@ fn char_or_lifetime(lx: &mut Lexer<'_>, line: usize) -> Result<(), Fault> {
     Ok(())
 }
 
-/// A word. The raw strings `r"..."`, `br"..."` and `cr"..."` start with a word, and so do the raw
-/// identifiers `r#fn`. Each of them is one token.
-fn word<'a>(lx: &mut Lexer<'a>, line: usize) -> Result<(), Fault> {
+/// Reads a word. `r"..."`, `br"..."` and `cr"..."` are raw strings, and they start with a word. A
+/// `r#` before a word is a raw name, such as `r#fn`, and it is one word that is not `fn`.
+fn word<'a>(lx: &mut Lexer<'a>) -> Result<(), Fault> {
+    let line = lx.line;
     let rest = lx.rest();
     let len = word_len(rest);
     let word = &rest[..len];
     if matches!(word, "r" | "br" | "cr") {
-        let hashes = rest[len..].bytes().take_while(|&b| b == b'#').count();
-        let after = len + hashes;
+        let sharps = rest[len..].bytes().take_while(|&b| b == b'#').count();
+        let after = len + sharps;
         if rest[after..].starts_with('"') {
-            let close = raw_end(rest, after + 1, hashes).ok_or((line, RAW_STRING))?;
+            let close = raw_end(rest, after + 1, sharps).ok_or((line, RAW_STRING))?;
             let text = &rest[after + 1..close];
             lx.emit(Tok::Str { text, plain: false });
-            lx.go(lx.pos + close + 1 + hashes);
+            lx.go(lx.pos + close + 1 + sharps);
             return Ok(());
         }
-        if word == "r" && hashes == 1 && rest[after..].chars().next().is_some_and(is_word) {
+        if word == "r" && sharps == 1 && rest[after..].chars().next().is_some_and(is_word) {
             let end = after + word_len(&rest[after..]);
             lx.emit(Tok::Word(&rest[..end]));
             lx.go(lx.pos + end);
@@ -240,7 +240,7 @@ fn word<'a>(lx: &mut Lexer<'a>, line: usize) -> Result<(), Fault> {
     Ok(())
 }
 
-/// The index in `rest` of the `*/` that closes the comment at the start of `rest`. Comments in a
+/// The index just after the `*/` that closes the comment at the start of `rest`. Comments in a
 /// comment nest, so each `*/` closes the last `/*` that is still open.
 fn block_end(rest: &str) -> Option<usize> {
     let bytes = rest.as_bytes();
@@ -279,34 +279,31 @@ fn string_end(rest: &str, from: usize) -> Option<usize> {
 }
 
 /// The index in `rest` of the `"` that ends a raw string, when the search starts at `from`. That
-/// `"` has `hashes` `#` after it.
-fn raw_end(rest: &str, from: usize, hashes: usize) -> Option<usize> {
+/// `"` has `sharps` `#` after it.
+fn raw_end(rest: &str, from: usize, sharps: usize) -> Option<usize> {
     let bytes = rest.as_bytes();
     (from..bytes.len()).find(|&i| {
         bytes[i] == b'"'
             && bytes
-                .get(i + 1..i + 1 + hashes)
+                .get(i + 1..i + 1 + sharps)
                 .is_some_and(|marks| marks.iter().all(|&b| b == b'#'))
     })
 }
 
-/// The closed brackets of the tokens: for each `[`, the index of the `]` that belongs to it, or
-/// [`NO_CLOSE`]. Only the marks in code count, so a bracket in a string does not.
-fn closes(tokens: &[Token<'_>]) -> Vec<usize> {
-    let mut close = vec![NO_CLOSE; tokens.len()];
-    let mut open = Vec::new();
-    for (i, (tok, _)) in tokens.iter().enumerate() {
+/// The index of the `]` that closes the `[` at `open`, or `None` when no `]` does. Only the `[`
+/// and `]` in code count. The search goes forward once. A check that finds no `]` stops at that
+/// attribute, so each token is searched at most once.
+fn close_of(tokens: &[Token<'_>], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (j, (tok, _)) in tokens.iter().enumerate().skip(open + 1) {
         match tok {
-            Tok::Open => open.push(i),
-            Tok::Close => {
-                if let Some(o) = open.pop() {
-                    close[o] = i;
-                }
-            }
+            Tok::Open => depth += 1,
+            Tok::Close if depth == 0 => return Some(j),
+            Tok::Close => depth -= 1,
             _ => {}
         }
     }
-    close
+    None
 }
 
 /// The name of an attribute: the last word of its name, and the index after the name. A name is
@@ -332,10 +329,8 @@ fn name<'a>(body: &[Token<'a>]) -> (Option<&'a str>, usize) {
 struct Checker<'i> {
     /// The ids of the requirements of the list.
     ids: &'i HashSet<&'i str>,
-    /// The ids of the tags that wait for their function, in the order of the file.
-    group: Vec<String>,
-    /// The line of the first tag of the group, when there is a tag.
-    group_first: Option<usize>,
+    /// The tags that wait for their function: the line and the id of each, in the order of the file.
+    group: Vec<(usize, String)>,
     /// Whether the group has an attribute that makes its function a test.
     has_test: bool,
     /// The line of each function that is a test, with each id that a tag on it names.
@@ -349,12 +344,10 @@ struct Checker<'i> {
 ///
 /// A group is what comes between the tags and their function: attributes, and the words before
 /// `fn`. Anything else ends the group. A tag in a group that ends without a test is wrong.
-fn check(tokens: &[Token<'_>], ids: &HashSet<&str>) -> Result<Scenarios, Fault> {
-    let close = closes(tokens);
+fn check(tokens: &[Token<'_>], ids: &HashSet<&str>) -> Result<TaggedTests, Fault> {
     let mut c = Checker {
         ids,
         group: Vec::new(),
-        group_first: None,
         has_test: false,
         found: BTreeSet::new(),
         wrong: None,
@@ -362,7 +355,7 @@ fn check(tokens: &[Token<'_>], ids: &HashSet<&str>) -> Result<Scenarios, Fault> 
     let mut i = 0;
     while let Some(&(tok, line)) = tokens.get(i) {
         let next = match tok {
-            Tok::Hash => c.hash(tokens, &close, i),
+            Tok::Sharp => c.at_sharp(tokens, i),
             Tok::Word(word) => Some(c.word(tokens, i, word, line)),
             _ => {
                 c.break_group();
@@ -371,7 +364,7 @@ fn check(tokens: &[Token<'_>], ids: &HashSet<&str>) -> Result<Scenarios, Fault> 
         };
         match next {
             Some(n) => i = n,
-            // An attribute with no end: the rest of the file is part of it, so chips stops here.
+            // An attribute with no `]`: the rest of the file is part of it, so chips stops here.
             None => break,
         }
     }
@@ -390,50 +383,49 @@ impl Checker<'_> {
         }
     }
 
-    /// Ends the group. Its tags had no function, so the first of them is wrong.
+    /// Ends the group. A tag that had no function with a test is wrong, and the first one counts.
     fn break_group(&mut self) {
-        if let Some(first) = self.group_first.take() {
+        if let Some(&(first, _)) = self.group.first() {
             self.fault(first, NO_TEST);
         }
         self.group.clear();
         self.has_test = false;
     }
 
-    /// Reads a `#` at index `i`: an attribute, or an inner attribute with `!`. It gives the index
-    /// after the attribute, or `None` when the attribute does not end.
-    fn hash(&mut self, tokens: &[Token<'_>], close: &[usize], i: usize) -> Option<usize> {
+    /// Reads a `#` at index `i`: an attribute, or an attribute with `!`. It gives the index after
+    /// the attribute, or `None` when the attribute does not end.
+    fn at_sharp(&mut self, tokens: &[Token<'_>], i: usize) -> Option<usize> {
         let line = tokens[i].1;
-        let (open, inner) = match tokens.get(i + 1) {
-            Some(&(Tok::Open, _)) => (i + 1, false),
+        let (open, outer) = match tokens.get(i + 1) {
+            Some(&(Tok::Open, _)) => (i + 1, true),
             Some(&(Tok::Bang, _)) if matches!(tokens.get(i + 2), Some(&(Tok::Open, _))) => {
-                (i + 2, true)
+                (i + 2, false)
             }
             _ => {
                 self.break_group();
                 return Some(i + 1);
             }
         };
-        let end = close[open];
-        if end == NO_CLOSE {
+        let Some(end) = close_of(tokens, open) else {
             self.break_group();
             self.fault(line, ATTRIBUTE);
             return None;
-        }
+        };
         let body = &tokens[open + 1..end];
-        if inner {
-            // An inner attribute is for the thing around it, so it cannot be between a tag and its test.
+        if outer {
+            self.attribute(body, line);
+        } else {
+            // An attribute with `!` is for the thing around the test, so it ends the group.
             if name(body).0 == Some("requirement") {
-                self.fault(line, INNER_TAG);
+                self.fault(line, OUTER_TAG);
             }
             self.break_group();
-        } else {
-            self.attribute(body, line);
         }
         Some(end + 1)
     }
 
-    /// Reads the body of an outer attribute that starts with `#` on `line`. A tag joins the group,
-    /// and an attribute with `test` at the end of its name makes the group a test.
+    /// Reads the body of an attribute that starts with `#` on `line`. A tag joins the group, and an
+    /// attribute with `test` at the end of its name makes the group a test.
     fn attribute(&mut self, body: &[Token<'_>], line: usize) {
         let (last, end) = name(body);
         let Some(last) = last else {
@@ -447,10 +439,7 @@ impl Checker<'_> {
                     (Tok::RParen, _),
                 ] if !text.contains('\\') => {
                     if self.ids.contains(text) {
-                        self.group.push(text.to_string());
-                        if self.group_first.is_none() {
-                            self.group_first = Some(line);
-                        }
+                        self.group.push((line, text.to_string()));
                     } else {
                         self.fault(line, NOT_AN_ID);
                     }
@@ -476,7 +465,6 @@ impl Checker<'_> {
                     if let Some(&(Tok::RParen, _)) = tokens.get(j) {
                         return j + 1;
                     }
-                    self.break_group();
                 }
                 i + 1
             }
@@ -500,10 +488,9 @@ impl Checker<'_> {
     /// wrong otherwise.
     fn function(&mut self, line: usize) {
         if self.has_test {
-            for id in std::mem::take(&mut self.group) {
+            for (_, id) in std::mem::take(&mut self.group) {
                 self.found.insert((line, id));
             }
-            self.group_first = None;
         }
         self.break_group();
     }
@@ -518,7 +505,7 @@ mod tests {
     /// The tests of a file, as the reader gives them: the line of each function, with each id.
     fn read(text: &str) -> Result<Vec<(usize, String)>, Fault> {
         let ids: HashSet<&str> = [ONE, "RQ-back-door"].into_iter().collect();
-        match scenarios(text, &ids) {
+        match tagged_tests(text, &ids) {
             Ok(found) => Ok(found.into_iter().collect()),
             Err(Refusal::Line { line, reason }) => Err((line, reason)),
             Err(Refusal::Document(reason)) => panic!("no line for: {reason}"),
@@ -595,13 +582,13 @@ mod tests {
     }
 
     #[test]
-    fn an_inner_tag_is_refused_on_its_line() {
+    fn a_tag_with_a_bang_is_refused_on_its_line() {
         let text = "\n#![requirement(\"RQ-one-door\")]\n#[test]\nfn a() {}\n";
-        assert_eq!(read(text), Err((2, INNER_TAG)));
+        assert_eq!(read(text), Err((2, OUTER_TAG)));
     }
 
     #[test]
-    fn an_attribute_that_does_not_end_is_named_on_its_hash() {
+    fn an_attribute_that_does_not_end_is_named_on_its_sharp() {
         let text = "#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n#[a(\n";
         assert_eq!(read(text), Err((4, ATTRIBUTE)));
     }
@@ -613,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn a_raw_string_closes_on_the_same_number_of_hashes() {
+    fn a_raw_string_closes_on_the_same_number_of_sharps() {
         let text =
             "const S: &str = r#\"a \" b\"#;\n#[test]\n#[requirement(\"RQ-one-door\")]\nfn a() {}\n";
         assert_eq!(read(text), Ok(vec![(4, ONE.to_string())]));

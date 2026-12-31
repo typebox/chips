@@ -80,7 +80,6 @@ struct Reader<'a> {
 ///
 /// The first wrong line of the file, when chips refuses it.
 pub fn scenarios(text: &str, ids: &HashSet<&str>) -> Result<BTreeSet<(usize, String)>, Refusal> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = Reader::new(ids);
     let parts: Vec<&str> = text.split('\n').collect();
     let last = parts.len() - 1;
