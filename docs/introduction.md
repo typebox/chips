@@ -4,13 +4,13 @@ Read this page first. It says what chips is for, and how its documents work toge
 knowledge of the code.
 
 chips is a tool, and this repository is a course in which you write it yourself. There is a finished
-example of days 0 to 9. It cannot check a whole repository yet, so do not use it for real work.
+example of days 0 to 10. It cannot check a whole repository yet, so do not use it for real work.
 
 **Today, the example build of chips can take fingerprints, check signatures, read a requirement,
 write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
-still true. It finds each requirement of a repository. The rest of this page is the goal**, and [the
-plan](plan.md) says on which day each part comes. The example build is in the repository chips. In
-the repository chips-play, you write that code yourself.
+still true. It finds each requirement of a repository, and it keeps the receipts in a lock. The rest
+of this page is the goal**, and [the plan](plan.md) says on which day each part comes. The example
+build is in the repository chips. In the repository chips-play, you write that code yourself.
 
 ## The question
 
@@ -128,8 +128,8 @@ This is what each day adds.
 
 Days 1 and 2 make fingerprints, and day 3 checks signatures. Day 4 reads one requirement, day 5
 writes one item of evidence, and day 6 ties them to one build in a receipt. Day 7 says who signed
-the receipt, and day 8 says if it is still true today. Day 9 finds each requirement of a repository.
-The gate for a whole repository comes later.
+the receipt, and day 8 says if it is still true today. Day 9 finds each requirement of a repository,
+and day 10 keeps the receipts in one place. The gate for a whole repository comes later.
 
 The cases of all days run with one command, `cargo test`. chips finds all its requirements, but not
 their tests yet. So people still check two things: that each requirement has a case, and that each
