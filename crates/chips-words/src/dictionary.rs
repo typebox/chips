@@ -1,12 +1,9 @@
 //! The terms of the dictionary: the words of each term and of each wrong word, read from its
 //! file, and a trie that finds the longest of them at each word of a text.
 
-use crate::text::{Item, Tok, fold, is_blank, lines, tokens};
+use crate::text::{Item, Tok, lines, tokens};
+use chips_core::Refusal;
 use std::collections::HashMap;
-
-/// The reason for a line that is not right, and its number. `None` is a file with no line to
-/// blame.
-pub type Refusal = (Option<usize>, &'static str);
 
 /// A term or a wrong word: its folded words, and the words as the file writes them, with one space
 /// between them.
@@ -49,8 +46,8 @@ pub fn phrase(text: &str) -> Option<Phrase> {
     let (mut key, mut shown) = (Vec::new(), Vec::new());
     for tok in &toks {
         match tok {
-            Tok::Word { text, .. } => {
-                key.push(fold(text));
+            Tok::Word { text, key: k, .. } => {
+                key.push(k.clone());
                 shown.push(text.as_str());
             }
             Tok::Space => {}
@@ -63,10 +60,16 @@ pub fn phrase(text: &str) -> Option<Phrase> {
     })
 }
 
-/// The term of a line `term: <term>`, when the line is right.
+/// The term of a line `term: <term>`, when the line is right. The value needs one space after the
+/// mark, and only spaces at its end count as no word, so a tab next to the term is refused.
 fn term_of(line: &str) -> Option<Phrase> {
     let value = line.strip_prefix("term:")?.strip_prefix(' ')?;
-    phrase(value.trim_matches([' ', '\t']))
+    phrase(value.trim_matches(' '))
+}
+
+/// A refusal of the line `line`, with its reason.
+fn at(line: usize, reason: &'static str) -> Refusal {
+    Refusal::Line { line, reason }
 }
 
 /// Reads the file of a term. The file has a header with one line `term:`, and then a paragraph
@@ -74,11 +77,12 @@ fn term_of(line: &str) -> Option<Phrase> {
 ///
 /// # Errors
 ///
-/// The line that is not right, with its reason. The first such line in the file gives the reason.
+/// The refusal for the first problem that the reading meets, with the number of its line when a
+/// line is to blame.
 pub fn read_term(text: &str) -> Result<Term, Refusal> {
     let lines = lines(text);
     if lines.first() != Some(&"---") {
-        return Err((Some(1), "the first line is not ---"));
+        return Err(at(1, "the first line is not ---"));
     }
     let Some(end) = lines
         .iter()
@@ -87,7 +91,7 @@ pub fn read_term(text: &str) -> Result<Term, Refusal> {
         .find(|(_, line)| **line == "---")
         .map(|(i, _)| i)
     else {
-        return Err((None, "the header does not end with ---"));
+        return Err(Refusal::Document("the header does not end with ---"));
     };
     let found: Vec<(usize, &str)> = lines[1..end]
         .iter()
@@ -95,81 +99,104 @@ pub fn read_term(text: &str) -> Result<Term, Refusal> {
         .map(|(i, line)| (i + 2, *line))
         .filter(|(_, line)| line.starts_with("term:"))
         .collect();
-    let bad_term = "the term line is not term: and a word";
+    let bad_term = "the term line is not term: and words";
     let term = match found.as_slice() {
-        [] => return Err((None, "the header has no term line")),
-        [(n, line)] => term_of(line).ok_or((Some(*n), bad_term))?,
+        [] => return Err(Refusal::Document("the header has no term line")),
+        [(n, line)] => term_of(line).ok_or(at(*n, bad_term))?,
         [(n, line), (m, _), ..] => {
-            term_of(line).ok_or((Some(*n), bad_term))?;
-            return Err((Some(*m), "the header has a second term line"));
+            term_of(line).ok_or(at(*n, bad_term))?;
+            return Err(at(*m, "the header has a second term line"));
         }
     };
 
-    // Each paragraph that starts with the mark, with its number and the text after the mark.
-    let mut paragraphs: Vec<(usize, String)> = Vec::new();
-    let mut current: Option<(usize, String)> = None;
+    // The paragraph of wrong words: its first line, and the text after the mark and the lines
+    // that follow it, up to an empty line.
+    let mut paragraph: Option<(usize, String)> = None;
+    let mut open = false;
     let mut seen = false;
     for (i, line) in lines.iter().enumerate().skip(end + 1) {
-        if is_blank(line) {
-            paragraphs.extend(current.take());
+        if line.chars().all(|c| c == ' ' || c == '\t') {
+            open = false;
         } else if line.starts_with("**Do not use") {
             if seen {
-                return Err((Some(i + 1), "a term has one paragraph of wrong words"));
+                return Err(at(i + 1, "a term has one paragraph of wrong words"));
             }
             seen = true;
             let rest = line
                 .strip_prefix("**Do not use:**")
                 .filter(|rest| rest.is_empty() || rest.starts_with(' '));
             let Some(rest) = rest else {
-                return Err((Some(i + 1), "the mark is not **Do not use:** and a space"));
+                return Err(at(i + 1, "the mark is not **Do not use:** and a space"));
             };
-            current = Some((i + 1, rest.to_string()));
-        } else if let Some((_, text)) = current.as_mut() {
+            paragraph = Some((i + 1, rest.to_string()));
+            open = true;
+        } else if let (true, Some((_, text))) = (open, paragraph.as_mut()) {
             text.push('\n');
             text.push_str(line);
         }
     }
-    paragraphs.extend(current);
 
     let mut wrong = Vec::new();
-    for (start, text) in paragraphs {
+    if let Some((start, text)) = paragraph {
         for item in text.split(',') {
             let item = item.trim_matches([' ', '\t', '\n']);
-            wrong.push(phrase(item).ok_or((Some(start), "a wrong word is not one or more words"))?);
+            wrong.push(phrase(item).ok_or(at(start, "a wrong word is not one or more words"))?);
         }
     }
     Ok(Term { term, wrong })
 }
 
 /// A trie of words: the path of the folded words of each term and wrong word leads to its hit.
+/// The nodes sit in one list and refer to each other by their index, so that a deep trie is not a
+/// deep recursion, also when it is dropped.
 #[derive(Default)]
 pub struct Trie {
-    next: HashMap<String, Trie>,
+    nodes: Vec<Node>,
+}
+
+/// A node of the trie: its children by word, and the hit of the phrase that ends here.
+#[derive(Default)]
+struct Node {
+    next: HashMap<String, usize>,
     hit: Option<Hit>,
 }
 
 impl Trie {
     /// Adds a phrase with its meaning.
     pub fn insert(&mut self, key: &[String], hit: Hit) {
-        let mut node = self;
-        for word in key {
-            node = node.next.entry(word.clone()).or_default();
+        if self.nodes.is_empty() {
+            self.nodes.push(Node::default());
         }
-        node.hit = Some(hit);
+        let mut at = 0;
+        for word in key {
+            at = match self.nodes[at].next.get(word) {
+                Some(&child) => child,
+                None => {
+                    self.nodes.push(Node::default());
+                    let child = self.nodes.len() - 1;
+                    self.nodes[at].next.insert(word.clone(), child);
+                    child
+                }
+            };
+        }
+        self.nodes[at].hit = Some(hit);
     }
 
     /// The longest phrase that starts at the token `start`, with the index of its last token and
     /// its hit. The words of a phrase are separated by spaces only.
     pub fn longest(&self, toks: &[Tok], start: usize) -> Option<(usize, &Hit)> {
-        let mut node = self;
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut node = 0;
         let mut best = None;
         let mut at = start;
-        while let Some(Tok::Word { text, .. }) = toks.get(at) {
-            let Some(child) = node.next.get(&fold(text)) else {
+        while let Some(Tok::Word { key, .. }) = toks.get(at) {
+            let Some(&child) = self.nodes[node].next.get(key) else {
                 break;
             };
             node = child;
-            if let Some(hit) = &node.hit {
+            if let Some(hit) = &self.nodes[node].hit {
                 best = Some((at, hit));
             }
             match (toks.get(at + 1), toks.get(at + 2)) {

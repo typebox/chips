@@ -9,8 +9,12 @@ pub type Item = Option<(char, usize)>;
 /// One token of a paragraph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tok {
-    /// A word, as it is written, and the number of its line.
-    Word { text: String, line: usize },
+    /// A word, as it is written, its folded form for the comparison, and the number of its line.
+    Word {
+        text: String,
+        key: String,
+        line: usize,
+    },
     /// A space, a tab or a line end. It separates two words.
     Space,
     /// Any other character, or a part that is left out.
@@ -65,7 +69,8 @@ pub fn tokens(items: &[Item]) -> Vec<Tok> {
                     }
                     i += 1;
                 }
-                out.push(Tok::Word { text, line });
+                let key = fold(&text);
+                out.push(Tok::Word { text, key, line });
             }
             Some((' ' | '\t' | '\n', _)) => {
                 if out.last() != Some(&Tok::Space) {

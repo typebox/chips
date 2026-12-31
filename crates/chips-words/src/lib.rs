@@ -7,11 +7,10 @@
 mod dictionary;
 mod text;
 
-use chips_core::{MAX_LEN, entry_named, file_bytes, walk_tree};
-use chips_find::Document;
+use chips_core::{MAX_LEN, Refusal, entry_named, file_bytes, refusal_message, text_of, walk_tree};
 use chips_plugin::{Exit, Plugin, report};
 use dictionary::{Hit, Term, Trie};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -71,32 +70,34 @@ struct Found {
 /// # Errors
 ///
 /// The lines for standard error, when chips refuses a file or the dictionary, or has no list of
-/// documents. Nothing is looked for then.
+/// documents. Each refused path has one line, in the order of its bytes. Nothing is looked for
+/// then.
 fn check(folder: &Path) -> Result<Found, Vec<String>> {
     let documents = chips_find::documents(folder)?;
-    let mut refused: Vec<(String, String)> = Vec::new();
-    let terms = read_terms(folder, &mut refused);
+    // One line for each path. The first line put in is the one kept, so a document gives its own
+    // reason before the dictionary can give another.
+    let mut refused: BTreeMap<String, String> = BTreeMap::new();
     let mut texts = Vec::new();
     for doc in &documents {
-        match read_text(doc) {
+        match read_file(&doc.path, &doc.disk) {
             Ok(text) => texts.push((doc.path.as_str(), text)),
-            Err(line) => refused.push((doc.path.clone(), line)),
+            Err(line) => {
+                refused.insert(doc.path.clone(), line);
+            }
         }
     }
+    let terms = read_terms(folder, &mut refused);
     if !refused.is_empty() {
-        refused.sort_by(|a, b| a.0.cmp(&b.0));
-        return Err(refused.into_iter().map(|(_, line)| line).collect());
+        return Err(refused.into_values().collect());
     }
 
     let mut trie = Trie::default();
     for term in &terms {
-        trie.insert(
-            &term.term.key,
-            Hit {
-                wrong: None,
-                term: term.term.display.clone(),
-            },
-        );
+        let hit = Hit {
+            wrong: None,
+            term: term.term.display.clone(),
+        };
+        trie.insert(&term.term.key, hit);
         for wrong in &term.wrong {
             let hit = Hit {
                 wrong: Some(wrong.display.clone()),
@@ -121,54 +122,67 @@ fn check(folder: &Path) -> Result<Found, Vec<String>> {
     })
 }
 
+/// The path of the dictionary, as it is written in a message.
+const DICTIONARY: &str = "docs/dictionary";
+
+/// Keeps the line of a refused path, unless the path has one already.
+fn refuse(refused: &mut BTreeMap<String, String>, path: &str, line: String) {
+    refused.entry(path.to_string()).or_insert(line);
+}
+
 /// Reads each term of `docs/dictionary`. The files that are refused go to `refused`, and so does
 /// the folder itself when it has no term. A word that is in two terms, or in one term two times,
 /// refuses each of those files.
-fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
-    const DICTIONARY: &str = "docs/dictionary";
+fn read_terms(folder: &Path, refused: &mut BTreeMap<String, String>) -> Vec<Term> {
     let dict = match entry_named(&folder.join("docs"), "dictionary") {
         Ok(Some(path)) if path.is_dir() => path,
         Ok(_) => {
-            let reason = "there is no folder docs/dictionary";
-            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
-            return Vec::new();
+            let line = refusal_message(
+                DICTIONARY,
+                &Refusal::Document("there is no folder docs/dictionary"),
+            );
+            return refuse_dictionary(refused, line);
         }
         Err(e) => {
-            let reason = format!("cannot read the folder: {e}");
-            refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
-            return Vec::new();
+            let line = format!("{DICTIONARY}: cannot read the folder: {e}");
+            return refuse_dictionary(refused, line);
         }
     };
     let tree = walk_tree(&dict, DICTIONARY);
-    refused.extend(tree.wrong);
+    for (path, line) in tree.wrong {
+        refuse(refused, &path, line);
+    }
     let mut any = false;
     let mut found: Vec<(String, Term)> = Vec::new();
     for file in tree.files {
-        let name = file.name.as_str();
         let top = file
             .rel
             .strip_prefix("docs/dictionary/")
             .is_some_and(|n| !n.contains('/'));
-        if !top || !name.ends_with(".md") {
-            let line = format!(
-                "{}: is not a term, and a term is a .md file in docs/dictionary",
-                file.rel
+        if !top || !file.name.ends_with(".md") {
+            let reason = "is not a term, and a term is a .md file in docs/dictionary";
+            refuse(
+                refused,
+                &file.rel,
+                refusal_message(&file.rel, &Refusal::Document(reason)),
             );
-            refused.push((file.rel, line));
             continue;
         }
-        if name == "README.md" {
+        if file.name == "README.md" {
             continue;
         }
         any = true;
         match read_term(&file.rel, &file.disk) {
             Ok(term) => found.push((file.rel, term)),
-            Err(line) => refused.push((file.rel, line)),
+            Err(line) => refuse(refused, &file.rel, line),
         }
     }
     if !any {
-        let reason = "there is no term in this folder";
-        refused.push((DICTIONARY.to_string(), format!("{DICTIONARY}: {reason}")));
+        let line = refusal_message(
+            DICTIONARY,
+            &Refusal::Document("there is no term in this folder"),
+        );
+        refuse(refused, DICTIONARY, line);
     }
     // A word with two meanings refuses each term that has it.
     let mut count: HashMap<String, usize> = HashMap::new();
@@ -183,8 +197,12 @@ fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
             .chain(&term.wrong)
             .any(|phrase| count[&phrase.key.join(" ")] > 1);
         if twice {
-            let line = format!("{rel}: a word of this term is in the dictionary two times");
-            refused.push((rel, line));
+            let reason = "a word of this term is in the dictionary two times";
+            refuse(
+                refused,
+                &rel,
+                refusal_message(&rel, &Refusal::Document(reason)),
+            );
         } else {
             terms.push(term);
         }
@@ -192,26 +210,23 @@ fn read_terms(folder: &Path, refused: &mut Vec<(String, String)>) -> Vec<Term> {
     terms
 }
 
-/// Reads one term. The line that is refused, or the file, is the message.
+/// Refuses the dictionary with `line`, and returns no term.
+fn refuse_dictionary(refused: &mut BTreeMap<String, String>, line: String) -> Vec<Term> {
+    refuse(refused, DICTIONARY, line);
+    Vec::new()
+}
+
+/// Reads one term. The refusal of its file, or of its line, is the message.
 fn read_term(rel: &str, disk: &Path) -> Result<Term, String> {
     let text = read_file(rel, disk)?;
-    dictionary::read_term(&text).map_err(|(line, reason)| match line {
-        Some(n) => format!("{rel}:{n}: {reason}"),
-        None => format!("{rel}: {reason}"),
-    })
+    dictionary::read_term(&text).map_err(|refusal| refusal_message(rel, &refusal))
 }
 
-/// Reads one document. A file that is refused gives its message.
-fn read_text(doc: &Document) -> Result<String, String> {
-    read_file(&doc.path, &doc.disk)
-}
-
-/// Reads a file of at most 1 MiB, in UTF-8.
+/// Reads a file of at most 1 MiB, in UTF-8. The message of a refused file is its line.
 fn read_file(rel: &str, disk: &Path) -> Result<String, String> {
     let bytes =
         file_bytes(disk, MAX_LEN).map_err(|e| format!("{rel}: cannot read the file: {e}"))?;
-    if bytes.len() > MAX_LEN {
-        return Err(format!("{rel}: the file is larger than 1 MiB"));
-    }
-    String::from_utf8(bytes).map_err(|_| format!("{rel}: the file is not UTF-8"))
+    text_of(&bytes)
+        .map(str::to_string)
+        .map_err(|refusal| refusal_message(rel, &refusal))
 }

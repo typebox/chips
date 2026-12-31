@@ -20,13 +20,10 @@ pub struct Row {
 }
 
 /// What a document is. The nearest folder above it with one of these names decides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// A requirement: a file in a folder `requirements`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
     Requirement,
-    /// A decision: a file in a folder `decisions`.
     Decision,
-    /// A lens: a file in a folder `lenses`.
     Lens,
 }
 
@@ -35,8 +32,6 @@ pub enum Kind {
 pub struct Document {
     /// The path in the list, such as `docs/epics/house/requirements/RQ-one-door.md`.
     pub path: String,
-    /// What the document is.
-    pub kind: Kind,
     /// The path on disk, which the caller opens to read the document.
     pub disk: PathBuf,
 }
@@ -133,7 +128,6 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>>
         .iter()
         .map(|doc| Document {
             path: doc.file.rel.clone(),
-            kind: doc.kind,
             disk: doc.file.disk.clone(),
         })
         .collect();
