@@ -27,4 +27,5 @@ document can move to another epic and keep its id.
 | [Find the Tests](find-tests/README.md) | 11 | A requirement says what must be true, and a test shows it. A tag in the test names the requirement, and chips lists each requirement with its tests. |
 | [Take the Verdicts](take-verdicts/README.md) | 12 | A test tool runs the tests and writes a report. chips reads the report, and gives each requirement a verdict: `pass` only when each of its tests ran and passed. |
 | [The Gate](gate/README.md) | 13 | Before a release, one question matters: does each requirement have a current receipt for this build? chips says yes, or names each requirement that stops the release. |
+| [The Words](words/README.md) | 14 | Two words for one thing make a reader ask if there are two things. chips names each word that the dictionary does not want. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

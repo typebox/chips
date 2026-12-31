@@ -175,7 +175,7 @@ You learn to check words with no AI: the dictionary says which word to use, and 
   and gives the right word. This is a warning, and it never changes the gate.
 - **Cases:** a good document; a wrong word; a wrong word in a block of code; a wrong word inside a
   longer word; one word with two meanings is an error.
-- **Judge:** the cases, with answers written by a person.
+- **Judge:** `grep`, on random repositories, and a parser of Markdown on our own documents.
 - **Needs:** days 9 and 13.
 
 ---
