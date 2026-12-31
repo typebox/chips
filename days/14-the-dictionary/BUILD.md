@@ -4,7 +4,7 @@
 |---|---|
 | Puzzle, cases and documents | `claude-opus-5-6` |
 | Review of the puzzle before the build | Two times `claude-sonnet-5-6`: a critic, and a player who solved the day |
-| Code | `claude-haiku-5-5`, in two rounds |
+| Code | `claude-haiku-5-5`, in three rounds |
 | Review of the code | Two times `claude-opus-5-6`, which did not know what the judge had found |
 | Changes to the code by somebody else | None |
 
@@ -65,4 +65,5 @@ mistake in the code, but not a mistake in the rules. And no person has read the 
 
 Eight receipts of this day are in [the lock of chips](../10-the-lock/BUILD.md#the-lock-of-chips),
 one for each requirement with a case. The build of day 13 wrote them for the build of try 2, made
-with `cargo build --release` on Ubuntu 24.04 x86_64. Nobody signed the receipts yet.
+with `cargo build --release` on Ubuntu 24.04 x86_64. Try 3 has no receipts of its own yet. Nobody
+signed the receipts yet.
