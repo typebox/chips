@@ -1,5 +1,6 @@
 # Runs the cases of each day in a job of its own. The website reads the names and the results of these
-# jobs, so "Day 3" is green when all the cases of day 3 pass.
+# jobs, so "Day 3" is green when all the cases of day 3 pass. A day that a player did not solve yet has
+# no job, so it does not make the pipeline red.
 name: days
 on:
   push:
@@ -17,8 +18,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # A build in another language: `build.sh` makes it, and puts it at `./chips`.
+      - if: hashFiles('build.sh') != ''
+        run: sh build.sh && echo "CHIPS_BIN=$PWD/chips" >> "$GITHUB_ENV"
       - id: find
-        run: echo "days=[$(ls -d days/[0-9]*/ | sed 's#^days/0*\([0-9][0-9]*\)-.*#\1#' | paste -sd,)]" >> "$GITHUB_OUTPUT"
+        run: bash .github/find-days.sh
   day:
     name: Day ${{ matrix.day }}
     needs: list

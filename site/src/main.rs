@@ -646,7 +646,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <h3>All cases pass? Push it</h3>
 <pre><code>{commit}
 git push</code></pre>
-<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved.</p>
+<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved. Is there no such job? Then a case fails there, and the page of the pipeline says which one.</p>
 </div>
 <div class="by-fork" role="status"></div>
 <p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
@@ -734,7 +734,7 @@ ana
 <li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the next day opens.</li>
 </ol>
-<p class="note">The jobs of the days that you did not solve yet are red. So GitHub shows the full pipeline as failed, and that is normal. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
+<p class="note">A day that you did not solve yet has no job, so the pipeline is red only when something broke. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
 <details id="alone"><summary>Play without a fork</summary>
 <p>You need no account for this. Nobody runs the cases for you, so you mark each day yourself. This browser remembers it, and nobody else sees it.</p>
 <pre><code>git clone https://github.com/typebox/chips-play.git chips-play</code></pre>

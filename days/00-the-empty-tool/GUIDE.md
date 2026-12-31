@@ -155,8 +155,7 @@ git push
 ```
 
 **You see:** in your fork, at **Actions**, a new pipeline. When it is finished, the job "Day 0" is
-green. The other days are red until you solve them. So GitHub shows the full pipeline as failed, and
-that is normal.
+green. A day that you did not solve yet has no job. The page of the pipeline says which day is next.
 
 Now open the website, and give the name of your fork at "Play in your fork". It reads the pipeline,
 and opens day 1. Do you have no website yet? The page **Actions** says the same. The file

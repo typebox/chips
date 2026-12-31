@@ -38,8 +38,8 @@ git clone https://github.com/YOUR-NAME/chips-play.git chips-play
 cd chips-play
 ```
 
-4. Commit and push after each day. The pipeline has one job for each day. The jobs of the days that
-   you did not solve yet are red. So GitHub shows the full pipeline as failed, and that is normal.
+4. Commit and push after each day. The pipeline has one job for each day that you solved, and it
+   says which day is next. It is red only when something broke, such as the build or an earlier day.
 5. Give the name of your fork on the front page of [the website](#the-website). When the job of a
    day is green, the website opens the next day.
 

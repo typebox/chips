@@ -13,9 +13,9 @@ to anybody, until you give the name of your fork.
 ## Your fork keeps the score
 
 A player solves the days in a fork of chips-play, on the branch `main`. The pipeline of the fork has
-one job for each day. The page asks GitHub for the last finished pipeline, and shows each day that
-passed. So the fork is the source of truth, and there is no database, no login and no server of
-ours.
+one job for each day that passes. The page asks GitHub for the last finished pipeline, and shows
+each day that passed. So the fork is the source of truth, and there is no database, no login and no
+server of ours.
 
 - The page also compares the fingerprints of the days, of `days/run.rs` and of `.github` with ours.
   A changed day does not count. A player can still cheat, because it is their fork.
