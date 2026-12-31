@@ -1,0 +1,1 @@
+mkfifo src/a.rs
