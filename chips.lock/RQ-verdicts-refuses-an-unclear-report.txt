@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-verdicts-refuses-an-unclear-report
+requirement-sha256: baefc93f671c81001b2b0a33330573dfa965f5abb4272adb1b633955dfce09f1
+build-sha256: c6a5d0c82414dfd5b4327fa7f76d3ee7b49355cd134e64ece09407e906d89dbc
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

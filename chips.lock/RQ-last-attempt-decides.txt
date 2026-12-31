@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-last-attempt-decides
+requirement-sha256: f2ca611292d7cfd70483542bb9d02a28fc3230ad23ebc0cd96693f7143682f98
+build-sha256: c6a5d0c82414dfd5b4327fa7f76d3ee7b49355cd134e64ece09407e906d89dbc
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

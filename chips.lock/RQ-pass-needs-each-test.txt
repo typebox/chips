@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-pass-needs-each-test
+requirement-sha256: 702efd6e104081f941ca594915e9f32307002c68f0964afefa2441a99b860ea2
+build-sha256: c6a5d0c82414dfd5b4327fa7f76d3ee7b49355cd134e64ece09407e906d89dbc
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

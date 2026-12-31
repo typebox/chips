@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-verdict-has-the-word-of-the-tool
+requirement-sha256: 6e52d5ff848be16dc0a0e89bcc048de1da2b4e6ede316d8d1a7ced8072ce95de
+build-sha256: c6a5d0c82414dfd5b4327fa7f76d3ee7b49355cd134e64ece09407e906d89dbc
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

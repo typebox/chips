@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-verdict-is-for-the-tests-of-today
+requirement-sha256: b9cc3cae3261b34a900c4772f77a6f98e7c13fee573b8898e696e8ae1f727a88
+build-sha256: c6a5d0c82414dfd5b4327fa7f76d3ee7b49355cd134e64ece09407e906d89dbc
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
