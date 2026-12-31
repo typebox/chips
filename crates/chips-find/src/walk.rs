@@ -1,10 +1,10 @@
 //! Walks the folder `docs` of one folder. Each document has a place that says what it is. The
 //! list has the requirements, and only when no file is wrong.
 
-use chips_core::{MAX_LEN, file_bytes, read_requirement, refusal_message};
+use chips_core::{
+    MAX_LEN, Tree, entry_named, file_bytes, read_requirement, refusal_message, walk_tree,
+};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, DirEntry};
-use std::io;
 use std::path::{Path, PathBuf};
 
 /// What a document is. The nearest folder above it with one of these names decides.
@@ -26,14 +26,6 @@ struct Doc {
     kind: Kind,
 }
 
-/// What the walk has found: the documents, and each wrong file or folder with its line.
-#[derive(Default)]
-struct Walk {
-    docs: Vec<Doc>,
-    /// Each line for standard error, with the path of its file or folder first.
-    wrong: Vec<(String, String)>,
-}
-
 /// Finds the requirements below the folder `docs` of `folder`. It returns the id and the path of
 /// each requirement, in the order of the bytes of the ids.
 ///
@@ -45,30 +37,47 @@ struct Walk {
 /// The lines for standard error, when chips cannot give a list.
 pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
     let shown = folder.display();
-    let entries =
-        read_entries(folder).map_err(|e| vec![format!("{shown}: cannot read the folder: {e}")])?;
-    let docs = entries
-        .iter()
-        .find(|e| e.file_name().as_os_str() == "docs")
-        .map(DirEntry::path)
-        .filter(|p| p.is_dir())
-        .ok_or_else(|| vec![format!("{shown}: there is no folder docs")])?;
-    let mut walk = Walk::default();
-    visit(&docs, "docs", None, &mut walk);
-    let Walk { docs, mut wrong } = walk;
+    let docs = match entry_named(folder, "docs") {
+        Ok(Some(path)) if path.is_dir() => path,
+        Ok(_) => return Err(vec![format!("{shown}: there is no folder docs")]),
+        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
+    };
+    let Tree { files, mut wrong } = walk_tree(&docs, "docs");
+    let mut list = Vec::new();
+    for file in files {
+        if !file.name.ends_with(".md") {
+            continue;
+        }
+        match kind_of(&file.rel) {
+            Some(kind) => list.push(Doc {
+                rel: file.rel,
+                disk: file.disk,
+                name: file.name,
+                kind,
+            }),
+            None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
+                let line = format!(
+                    "{}: no folder requirements, decisions or lenses above it",
+                    file.rel
+                );
+                wrong.push((file.rel, line));
+            }
+            None => {}
+        }
+    }
 
     // A lens needs a requirement or a decision with the same file name, wrong or not.
-    let names: HashSet<&str> = docs
+    let names: HashSet<&str> = list
         .iter()
         .filter(|d| d.kind != Kind::Lens)
         .map(|d| d.name.as_str())
         .collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
-    for doc in docs.iter().filter(|d| d.kind != Kind::Lens) {
+    for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
         *ids.entry(stem(&doc.name)).or_default() += 1;
     }
     let mut rows = Vec::new();
-    for doc in &docs {
+    for doc in &list {
         let shared = doc.kind != Kind::Lens && ids.get(stem(&doc.name)).is_some_and(|n| *n > 1);
         match check(doc, &names) {
             Err(line) => wrong.push((doc.rel.clone(), line)),
@@ -93,81 +102,10 @@ pub fn find(folder: &Path) -> Result<Vec<(String, String)>, Vec<String>> {
     Ok(rows)
 }
 
-/// The entries of `dir`. One entry that cannot be read is an error for the whole folder.
-fn read_entries(dir: &Path) -> io::Result<Vec<DirEntry>> {
-    fs::read_dir(dir).and_then(|entries| entries.collect())
-}
-
-/// Looks at each entry of `dir`, which has the path `rel` in the list. `kind` is the kind that the
-/// nearest folder above `dir` with a kind name gives. A name that starts with a dot is skipped.
-fn visit(dir: &Path, rel: &str, kind: Option<Kind>, walk: &mut Walk) {
-    let entries = match read_entries(dir) {
-        Ok(entries) => entries,
-        Err(e) => {
-            walk.wrong.push((
-                rel.to_string(),
-                format!("{rel}: cannot read the folder: {e}"),
-            ));
-            return;
-        }
-    };
-    let mut children = Vec::new();
-    // A folder with a name that is not clear gets one line, and its names are not used.
-    let mut unclear = None;
-    for entry in entries {
-        let name = entry.file_name();
-        if name.as_encoded_bytes().first() == Some(&b'.') {
-            continue;
-        }
-        match name.to_str() {
-            Some(text) if !text.chars().any(char::is_control) => {
-                children.push((text.to_string(), entry));
-            }
-            Some(_) => {
-                unclear.get_or_insert("a name in this folder has a control character");
-            }
-            None => unclear = Some("a name in this folder is not UTF-8"),
-        }
-    }
-    if let Some(reason) = unclear {
-        walk.wrong
-            .push((rel.to_string(), format!("{rel}: {reason}")));
-    }
-    for (name, entry) in children {
-        let child = format!("{rel}/{name}");
-        let meta = match entry.metadata() {
-            Ok(meta) => meta,
-            Err(e) => {
-                walk.wrong
-                    .push((child.clone(), format!("{child}: cannot read: {e}")));
-                continue;
-            }
-        };
-        if meta.file_type().is_symlink() {
-            walk.wrong.push((
-                child.clone(),
-                format!("{child}: is a link, and chips does not follow a link"),
-            ));
-        } else if meta.is_dir() {
-            visit(&entry.path(), &child, folder_kind(&name).or(kind), walk);
-        } else if name.ends_with(".md") {
-            match kind {
-                Some(kind) => walk.docs.push(Doc {
-                    rel: child,
-                    disk: entry.path(),
-                    name,
-                    kind,
-                }),
-                None if name.starts_with("RQ-") || name.starts_with("DD-") => {
-                    walk.wrong.push((
-                        child.clone(),
-                        format!("{child}: no folder requirements, decisions or lenses above it"),
-                    ));
-                }
-                None => {}
-            }
-        }
-    }
+/// The kind that the nearest folder above a file gives it, among the folders below `docs`. `rel`
+/// is the path of the file in the list.
+fn kind_of(rel: &str) -> Option<Kind> {
+    rel.split('/').rev().skip(1).find_map(folder_kind)
 }
 
 /// The kind that a folder with this name gives to the files below it.

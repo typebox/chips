@@ -11,7 +11,9 @@
 //! one back, with [`evidence_value`]. Day 8 adds the comparison of a receipt with today,
 //! [`agreement`]. Day 9 moves the opening of a file, [`open_regular`] and [`file_bytes`], here from
 //! the crate `chips`, and adds the message for a refused document, [`refusal_message`]. Day 10
-//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`.
+//! moves the reading of a receipt, [`read_receipt`], here from the crate `chips`. Day 11 moves
+//! the walk of a folder, [`walk_tree`], and the lookup of one entry by its name, [`entry_named`],
+//! here from the crate `chips-find`.
 //! `docs/plan.md` has the order.
 
 mod agreement;
@@ -23,6 +25,7 @@ mod requirement;
 mod signature;
 mod signers;
 mod ssh;
+mod tree;
 
 pub use agreement::{Agreement, Points, agreement};
 pub use evidence::{evidence_line, evidence_value};
@@ -34,6 +37,7 @@ pub use requirement::{
 };
 pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};
+pub use tree::{Tree, TreeFile, entry_named, walk_tree};
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};

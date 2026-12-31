@@ -25,6 +25,7 @@ dependencies = [
  "chips-find",
  "chips-lock",
  "chips-plugin",
+ "chips-tests",
  "sha2",
 ]
 
@@ -56,6 +57,15 @@ dependencies = [
 [[package]]
 name = "chips-plugin"
 version = "0.0.0"
+
+[[package]]
+name = "chips-tests"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
+ "chips-plugin",
+]
 
 [[package]]
 name = "cpufeatures"
