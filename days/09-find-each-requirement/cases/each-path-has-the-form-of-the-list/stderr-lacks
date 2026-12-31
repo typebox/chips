@@ -1,0 +1,6 @@
+work
+./docs
+chips: docs/a/requirements/RQ-one.md
+chips: docs/b/requirements/RQ-one.md
+chips: docs/lenses/RQ-gone.md
+chips: docs/RQ-loose.md

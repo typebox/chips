@@ -1,0 +1,5 @@
+RQ-two-documents-never-share-an-id
+RQ-lens-needs-its-document
+RQ-find-knows-a-document-by-its-place
+RQ-find-names-each-wrong-file
+RQ-errors-keep-stdout-empty

@@ -1,0 +1,4 @@
+RQ-lens-needs-its-document
+RQ-document-has-its-id-as-its-name
+RQ-find-names-each-wrong-file
+RQ-errors-keep-stdout-empty
