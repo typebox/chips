@@ -1441,3 +1441,473 @@ index 2efc28f..46560ee 100644
 -- 
 2.45.1.windows.1
 
+From 9ec9e3103b7d6dc1b183302089f10c7ae08542e4 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 07:37:54 +1100
+Subject: [PATCH] Day 14, try 3: passes
+
+Walk each text once. The phrases are read from their last word to
+their first, so one walk of the trie over the text finds, for each
+word, the longest term or wrong word that starts there. The scan after
+that goes on after each word that ends a match, as before, and is
+linear. The trie keeps its edges in sorted lists with failure links,
+and has no HashMap for each node. The recursion is none.
+
+Standard error had no buffer, so each line of the answer was one write.
+With 200000 lines that took more than 30 s. The lines are buffered now,
+and the bytes are the same.
+
+Times, wall clock, cargo build --release. Texts are 512 KiB or 1 MiB.
+- long-512, one wrong word of 1000 words: 11.2 s before, 0.28 s after
+- long-1m: 1.13 s after
+- prefix-1m, a a and a 1000 word one: 0.88 s after
+- alt-1m, a c a c text: 0.80 s after
+- many-1m, 1000 wrong words of each length: 1.01 s after
+- distinct-1m, 150000 wrong words in 900 KB: over 30 s before,
+  2.42 s after (1.1 s of it reads the dictionary)
+
+Memory, peak working set, a 1 MiB text with no match and the same
+150000 word dictionary: 125.1 MiB before, 123.0 MiB after. Most of it
+is the tokens of the text, not the trie.
+
+The unit test compares the trie with the plain walk on 2000 random
+inputs, with words a, b and c, from a fixed seed. It passes.
+
+Nothing failed in this try.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-words/src/dictionary.rs | 333 +++++++++++++++++++++++----
+ crates/chips-words/src/lib.rs        |  14 +-
+ 2 files changed, 299 insertions(+), 48 deletions(-)
+
+diff --git a/crates/chips-words/src/dictionary.rs b/crates/chips-words/src/dictionary.rs
+index fc831c4..e1b164f 100644
+--- a/crates/chips-words/src/dictionary.rs
++++ b/crates/chips-words/src/dictionary.rs
+@@ -146,75 +146,225 @@ pub fn read_term(text: &str) -> Result<Term, Refusal> {
+     Ok(Term { term, wrong })
+ }
+ 
+-/// A trie of words: the path of the folded words of each term and wrong word leads to its hit.
+-/// The nodes sit in one list and refer to each other by their index, so that a deep trie is not a
+-/// deep recursion, also when it is dropped.
+-#[derive(Default)]
+-pub struct Trie {
+-    nodes: Vec<Node>,
+-}
++/// The symbol of a space between two words of a phrase.
++const SPACE: u32 = 0;
++/// The symbol of a word that no phrase has. No edge of the trie has it.
++const UNKNOWN: u32 = u32::MAX;
++/// The symbol of any other token of a paragraph. No edge of the trie has it.
++const OTHER: u32 = u32::MAX - 1;
+ 
+-/// A node of the trie: its children by word, and the hit of the phrase that ends here.
+-#[derive(Default)]
+-struct Node {
+-    next: HashMap<String, usize>,
+-    hit: Option<Hit>,
++/// Builds a [`Trie`]. Each phrase is read from its last word to its first, so that the trie of
++/// the phrases finds, at each token of a text, the longest phrase that ends there.
++pub struct TrieBuilder {
++    /// The symbol of each word, from 1 on.
++    vocab: HashMap<String, u32>,
++    /// The child of each node, by its parent and its symbol.
++    children: HashMap<(u32, u32), u32>,
++    /// For each node: its depth in symbols, and the hit of the phrase that ends there.
++    nodes: Vec<(u32, Option<u32>)>,
++    /// The hits, each one for one term or wrong word.
++    hits: Vec<Hit>,
+ }
+ 
+-impl Trie {
+-    /// Adds a phrase with its meaning.
++impl TrieBuilder {
++    /// An empty builder, with only the root.
++    pub fn new() -> Self {
++        Self {
++            vocab: HashMap::new(),
++            children: HashMap::new(),
++            nodes: vec![(0, None)],
++            hits: Vec::new(),
++        }
++    }
++
++    /// Adds a phrase with its meaning. A phrase is one or more words, and a space goes between
++    /// two words of it.
+     pub fn insert(&mut self, key: &[String], hit: Hit) {
+-        if self.nodes.is_empty() {
+-            self.nodes.push(Node::default());
++        let mut symbols = Vec::with_capacity(2 * key.len());
++        for (i, word) in key.iter().enumerate() {
++            if i > 0 {
++                symbols.push(SPACE);
++            }
++            let next = self.vocab.len() as u32 + 1;
++            let sym = match self.vocab.get(word) {
++                Some(&sym) => sym,
++                None => {
++                    self.vocab.insert(word.clone(), next);
++                    next
++                }
++            };
++            symbols.push(sym);
+         }
+-        let mut at = 0;
+-        for word in key {
+-            at = match self.nodes[at].next.get(word) {
++        let mut node = 0;
++        for &sym in symbols.iter().rev() {
++            node = match self.children.get(&(node, sym)) {
+                 Some(&child) => child,
+                 None => {
+-                    self.nodes.push(Node::default());
+-                    let child = self.nodes.len() - 1;
+-                    self.nodes[at].next.insert(word.clone(), child);
++                    let child = self.nodes.len() as u32;
++                    let depth = self.nodes[node as usize].0 + 1;
++                    self.nodes.push((depth, None));
++                    self.children.insert((node, sym), child);
+                     child
+                 }
+             };
+         }
+-        self.nodes[at].hit = Some(hit);
++        self.nodes[node as usize].1 = Some(self.hits.len() as u32);
++        self.hits.push(hit);
++    }
++
++    /// Freezes the trie. Its edges are sorted, and each node gets the link to the longest suffix
++    /// of it that is a node too, so that a text is read in one walk.
++    pub fn build(self) -> Trie {
++        let n = self.nodes.len();
++        let mut edges: Vec<(u32, u32, u32)> = self
++            .children
++            .into_iter()
++            .map(|((parent, sym), child)| (parent, sym, child))
++            .collect();
++        edges.sort_unstable();
++        let mut first = vec![0u32; n + 1];
++        for &(parent, _, _) in &edges {
++            first[parent as usize + 1] += 1;
++        }
++        for i in 0..n {
++            first[i + 1] += first[i];
++        }
++        let edges = edges
++            .into_iter()
++            .map(|(_, sym, child)| (sym, child))
++            .collect();
++        let best = self
++            .nodes
++            .iter()
++            .map(|&(depth, hit)| hit.map(|hit| (depth, hit)))
++            .collect();
++        let mut trie = Trie {
++            vocab: self.vocab,
++            first,
++            edges,
++            fail: vec![0; n],
++            best,
++            hits: self.hits,
++        };
++        // Breadth first, so that the link of a node is final before the node itself is read.
++        let mut queue = vec![0u32];
++        let mut head = 0;
++        while head < queue.len() {
++            let parent = queue[head];
++            head += 1;
++            for k in trie.first[parent as usize]..trie.first[parent as usize + 1] {
++                let (sym, child) = trie.edges[k as usize];
++                let link = if parent == 0 {
++                    0
++                } else {
++                    let mut f = trie.fail[parent as usize];
++                    loop {
++                        if let Some(next) = trie.goto(f, sym) {
++                            break next;
++                        }
++                        if f == 0 {
++                            break 0;
++                        }
++                        f = trie.fail[f as usize];
++                    }
++                };
++                trie.fail[child as usize] = link;
++                if trie.best[child as usize].is_none() {
++                    trie.best[child as usize] = trie.best[link as usize];
++                }
++                queue.push(child);
++            }
++        }
++        trie
++    }
++}
++
++impl Default for TrieBuilder {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++/// The phrases of the dictionary, as a trie that reads each token of a text once. The phrases are
++/// read from their last word to their first, so at each token it knows the phrases that start
++/// there. The nodes sit in lists and refer to each other by their index, so a long phrase is no
++/// deep recursion, also when the trie is dropped.
++pub struct Trie {
++    /// The symbol of each word of a phrase.
++    vocab: HashMap<String, u32>,
++    /// The edges of each node: the node `n` has `edges[first[n]..first[n + 1]]`, sorted by symbol.
++    first: Vec<u32>,
++    /// Each edge: its symbol and the child that it leads to.
++    edges: Vec<(u32, u32)>,
++    /// The longest proper suffix of each node that is a node too.
++    fail: Vec<u32>,
++    /// For each node: the depth and the hit of the longest phrase that ends at it or at a node on
++    /// its links.
++    best: Vec<Option<(u32, u32)>>,
++    /// The hits, by their index.
++    hits: Vec<Hit>,
++}
++
++impl Trie {
++    /// The child of `node` by `sym`, when there is one.
++    fn goto(&self, node: u32, sym: u32) -> Option<u32> {
++        let (lo, hi) = (
++            self.first[node as usize] as usize,
++            self.first[node as usize + 1] as usize,
++        );
++        let edges = &self.edges[lo..hi];
++        edges
++            .binary_search_by_key(&sym, |edge| edge.0)
++            .ok()
++            .map(|i| edges[i].1)
+     }
+ 
+-    /// The longest phrase that starts at the token `start`, with the index of its last token and
+-    /// its hit. The words of a phrase are separated by spaces only.
+-    pub fn longest(&self, toks: &[Tok], start: usize) -> Option<(usize, &Hit)> {
+-        if self.nodes.is_empty() {
+-            return None;
++    /// The symbol of a token. A word that no phrase has is `UNKNOWN`.
++    fn symbol(&self, tok: &Tok) -> u32 {
++        match tok {
++            Tok::Word { key, .. } => self.vocab.get(key).copied().unwrap_or(UNKNOWN),
++            Tok::Space => SPACE,
++            Tok::Other => OTHER,
+         }
++    }
++
++    /// For each token, the longest phrase that starts at it: the index of the token where the
++    /// phrase ends, and its hit. A token that starts no phrase has `None`.
++    pub fn longest_starts(&self, toks: &[Tok]) -> Vec<Option<(usize, &Hit)>> {
++        let n = toks.len();
++        let mut starts = vec![None; n];
+         let mut node = 0;
+-        let mut best = None;
+-        let mut at = start;
+-        while let Some(Tok::Word { key, .. }) = toks.get(at) {
+-            let Some(&child) = self.nodes[node].next.get(key) else {
+-                break;
+-            };
+-            node = child;
+-            if let Some(hit) = &self.nodes[node].hit {
+-                best = Some((at, hit));
++        // The walk goes from the last token to the first, so the node after a token is the
++        // longest phrase that starts at the token.
++        for s in (0..n).rev() {
++            let sym = self.symbol(&toks[s]);
++            loop {
++                if let Some(next) = self.goto(node, sym) {
++                    node = next;
++                    break;
++                }
++                if node == 0 {
++                    break;
++                }
++                node = self.fail[node as usize];
+             }
+-            match (toks.get(at + 1), toks.get(at + 2)) {
+-                (Some(Tok::Space), Some(Tok::Word { .. })) => at += 2,
+-                _ => break,
++            if let Some((depth, hit)) = self.best[node as usize] {
++                starts[s] = Some((s + depth as usize - 1, &self.hits[hit as usize]));
+             }
+         }
+-        best
++        starts
+     }
+ }
+ 
+ /// Each wrong word in the tokens of a paragraph, from left to right, with its line, the wrong word
+-/// and its term. A longer term or wrong word that starts at the same word wins.
++/// and its term. A longer term or wrong word that starts at the same word wins, and the walk goes
++/// on after the word that ends it.
+ pub fn wrong_words(toks: &[Tok], trie: &Trie) -> Vec<(usize, String, String)> {
++    let starts = trie.longest_starts(toks);
+     let mut found = Vec::new();
+     let mut t = 0;
+     while t < toks.len() {
+-        match (&toks[t], trie.longest(toks, t)) {
++        match (&toks[t], starts[t]) {
+             (Tok::Word { line, .. }, Some((end, hit))) => {
+                 if let Some(wrong) = &hit.wrong {
+                     found.push((*line, wrong.clone(), hit.term.clone()));
+@@ -226,3 +376,100 @@ pub fn wrong_words(toks: &[Tok], trie: &Trie) -> Vec<(usize, String, String)> {
+     }
+     found
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::text::{Item, tokens};
++
++    /// A random number generator with a fixed start, so that each run has the same inputs.
++    struct Lcg(u64);
++
++    impl Lcg {
++        /// A number from 0 to `n - 1`.
++        fn below(&mut self, n: usize) -> usize {
++            self.0 = self
++                .0
++                .wrapping_mul(6364136223846793005)
++                .wrapping_add(1442695040888963407);
++            ((self.0 >> 33) % n as u64) as usize
++        }
++    }
++
++    /// Whether the phrase `key` is at token `t`, with a space token between two of its words.
++    fn matches_at(toks: &[Tok], t: usize, key: &[String]) -> bool {
++        key.iter().enumerate().all(|(i, word)| {
++            let at = t + 2 * i;
++            matches!(toks.get(at), Some(Tok::Word { key, .. }) if key == word)
++                && (i + 1 == key.len() || matches!(toks.get(at + 1), Some(Tok::Space)))
++        })
++    }
++
++    /// The slow way: at each word, test each phrase, and take the longest one that matches.
++    fn plain(toks: &[Tok], phrases: &[(Vec<String>, Hit)]) -> Vec<(usize, String, String)> {
++        let mut found = Vec::new();
++        let mut t = 0;
++        while t < toks.len() {
++            let mut best: Option<(usize, &Hit)> = None;
++            if matches!(toks[t], Tok::Word { .. }) {
++                for (key, hit) in phrases {
++                    let end = t + 2 * key.len() - 2;
++                    if matches_at(toks, t, key) && best.is_none_or(|(e, _)| end > e) {
++                        best = Some((end, hit));
++                    }
++                }
++            }
++            match best {
++                Some((end, hit)) => {
++                    if let (Tok::Word { line, .. }, Some(wrong)) = (&toks[t], &hit.wrong) {
++                        found.push((*line, wrong.clone(), hit.term.clone()));
++                    }
++                    t = end + 1;
++                }
++                None => t += 1,
++            }
++        }
++        found
++    }
++
++    #[test]
++    fn the_trie_finds_what_the_plain_way_finds() {
++        let mut rng = Lcg(14);
++        let letters = ['a', 'b', 'c'];
++        for _ in 0..2000 {
++            let mut builder = TrieBuilder::new();
++            let mut phrases: Vec<(Vec<String>, Hit)> = Vec::new();
++            for i in 0..1 + rng.below(30) {
++                let key: Vec<String> = (0..1 + rng.below(4))
++                    .map(|_| letters[rng.below(3)].to_string())
++                    .collect();
++                if phrases.iter().any(|(k, _)| *k == key) {
++                    continue;
++                }
++                let wrong = (rng.below(2) == 0).then(|| key.join(" "));
++                let hit = Hit {
++                    wrong,
++                    term: format!("T{i}"),
++                };
++                builder.insert(&key, hit.clone());
++                phrases.push((key, hit));
++            }
++            let trie = builder.build();
++            let chars = [
++                'a', 'b', 'c', 'a', 'b', 'c', ' ', ' ', '\t', '\n', ',', '-', 'A',
++            ];
++            let mut line = 1;
++            let items: Vec<Item> = (0..rng.below(80))
++                .map(|_| {
++                    let c = chars[rng.below(chars.len())];
++                    if c == '\n' {
++                        line += 1;
++                    }
++                    Some((c, line))
++                })
++                .collect();
++            let toks = tokens(&items);
++            assert_eq!(wrong_words(&toks, &trie), plain(&toks, &phrases));
++        }
++    }
++}
+diff --git a/crates/chips-words/src/lib.rs b/crates/chips-words/src/lib.rs
+index 11ce1cb..1421128 100644
+--- a/crates/chips-words/src/lib.rs
++++ b/crates/chips-words/src/lib.rs
+@@ -9,7 +9,7 @@ mod text;
+ 
+ use chips_core::{MAX_LEN, Refusal, entry_named, file_bytes, refusal_message, text_of, walk_tree};
+ use chips_plugin::{Exit, Plugin, report};
+-use dictionary::{Hit, Term, Trie};
++use dictionary::{Hit, Term, TrieBuilder};
+ use std::collections::{BTreeMap, HashMap};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -49,9 +49,12 @@ impl Plugin for Words {
+                 Ok(Exit::Pass)
+             }
+             Ok(found) => {
++                // Standard error has no buffer, so one line each is one write each.
++                let mut buffered = io::BufWriter::new(err);
+                 for line in &found.lines {
+-                    writeln!(err, "{line}")?;
++                    writeln!(buffered, "{line}")?;
+                 }
++                buffered.flush()?;
+                 Ok(Exit::Fail)
+             }
+         }
+@@ -91,21 +94,22 @@ fn check(folder: &Path) -> Result<Found, Vec<String>> {
+         return Err(refused.into_values().collect());
+     }
+ 
+-    let mut trie = Trie::default();
++    let mut builder = TrieBuilder::new();
+     for term in &terms {
+         let hit = Hit {
+             wrong: None,
+             term: term.term.display.clone(),
+         };
+-        trie.insert(&term.term.key, hit);
++        builder.insert(&term.term.key, hit);
+         for wrong in &term.wrong {
+             let hit = Hit {
+                 wrong: Some(wrong.display.clone()),
+                 term: term.term.display.clone(),
+             };
+-            trie.insert(&wrong.key, hit);
++            builder.insert(&wrong.key, hit);
+         }
+     }
++    let trie = builder.build();
+     let mut lines = Vec::new();
+     for (path, body) in &texts {
+         for paragraph in text::paragraphs(body) {
+-- 
+2.45.1.windows.1
+
