@@ -27,6 +27,7 @@ chips-dotnet-tests = { path = "../chips-dotnet-tests" }
 chips-python-tests = { path = "../chips-python-tests" }
 chips-words = { path = "../chips-words" }
 chips-verdicts = { path = "../chips-verdicts" }
+chips-ask = { path = "../chips-ask" }
 
 [dev-dependencies]
 sha2 = { version = "0.11.3", default-features = false }

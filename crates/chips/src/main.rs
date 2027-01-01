@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 23] = [
+    let plugins: [&dyn Plugin; 25] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -55,6 +55,8 @@ fn main() -> ExitCode {
         &trace,
         &check_trace,
         &graph,
+        &chips_ask::Ask,
+        &chips_ask::Reply,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }

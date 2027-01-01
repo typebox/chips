@@ -1,0 +1,16 @@
+[package]
+name = "chips-ask"
+description = "The commands chips ask and chips reply: one call of a model, kept as a record, and the text of the record again"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-plugin = { path = "../chips-plugin" }
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
