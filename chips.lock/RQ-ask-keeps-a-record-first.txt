@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-ask-keeps-a-record-first
+requirement-sha256: 75a7f146fb127a1ef10dc051f04df31ae5bf3538a0a1a61d8e7a61e8f9cbefab
+build-sha256: 1a4ab0e41932d0d1d25ade924f1f8af050bf2f24f1486d85acc5d869f4592119
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-ask-sends-to-a-clear-address
+requirement-sha256: c41f53546c779df974bc2473ebb6779153a9cfe92fd288372d39cb9e123f461a
+build-sha256: 1a4ab0e41932d0d1d25ade924f1f8af050bf2f24f1486d85acc5d869f4592119
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

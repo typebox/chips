@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-ask-takes-only-a-complete-text
+requirement-sha256: 07a6948a842b1c83e695fe36d0ef46a0bdec21938915baf9e2074091ea347c5d
+build-sha256: 1a4ab0e41932d0d1d25ade924f1f8af050bf2f24f1486d85acc5d869f4592119
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

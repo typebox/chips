@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-ask-record-has-one-form
+requirement-sha256: bad0ebe1aaab89c7e6853ac662edbf5d2574c5944dfc3dba9fe9bfd1194ffe7f
+build-sha256: 1a4ab0e41932d0d1d25ade924f1f8af050bf2f24f1486d85acc5d869f4592119
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

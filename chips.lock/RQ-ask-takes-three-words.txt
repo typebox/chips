@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-ask-takes-three-words
+requirement-sha256: c105977abbceffe905986780f6e687442d0b08d843628259821f52634020bfda
+build-sha256: 1a4ab0e41932d0d1d25ade924f1f8af050bf2f24f1486d85acc5d869f4592119
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
