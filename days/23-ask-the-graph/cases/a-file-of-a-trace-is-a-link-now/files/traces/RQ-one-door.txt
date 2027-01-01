@@ -1,0 +1,9 @@
+trace: 1
+requirement: RQ-one-door
+tests-sha256: aae90bad1e2bd87c1567269ce0e94aa21096a4dbf4acdf6a755eabf581f55b03
+file: src/door.rs
+file-sha256: 6229a6d1be19dcc320b64dbd64e431d5743af52fa2a147729d9b990a2130c68a
+lines: 5
+file: web/key.js
+file-sha256: 87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7
+lines: 1

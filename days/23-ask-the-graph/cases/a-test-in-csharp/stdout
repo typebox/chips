@@ -1,0 +1,1 @@
+{"graph":1,"file":"src/door.rs","line":5,"unknown":[],"requirements":[{"id":"RQ-one-door","because":["code"],"document":"docs/requirements/RQ-one-door.md","tests":[{"file":"tests/Door.cs","line":3}],"code":[{"file":"src/door.rs","lines":[[4,6],[9,9]]}]}]}

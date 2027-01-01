@@ -1,0 +1,1 @@
+{"graph":1,"file":"docs/requirements/RQ-key.md","line":1,"unknown":[],"requirements":[{"id":"RQ-key","because":["document"],"document":"docs/requirements/RQ-key.md","tests":[],"code":[{"file":"src/door.rs","lines":[[5,5]]}]}]}

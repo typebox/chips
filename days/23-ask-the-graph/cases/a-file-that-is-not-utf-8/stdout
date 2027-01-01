@@ -1,0 +1,1 @@
+{"graph":1,"file":"x.bin","line":2,"unknown":[{"id":"RQ-back-door","why":"missing"}],"requirements":[{"id":"RQ-one-door","because":["code"],"document":"docs/requirements/RQ-one-door.md","tests":[{"file":"features/door.feature","line":4}],"code":[{"file":"x.bin","lines":[[2,2]]}]}]}
