@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-reads-a-folder-of-traces
+requirement-sha256: 5c630060cc3952c3eaf47abeda4f94746b972e15d61098d7029edd798f24a90e
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

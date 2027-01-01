@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-has-a-line-for-each-requirement
+requirement-sha256: 3a56829feee12862bba0e67d78fb87079eee18eb2261b1bea2fe5cd4e0df9cb6
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-refuses-an-unclear-diff
+requirement-sha256: f0241ed5e3bc2da6cf9508355a37f9cac78cc4692e95c924a3f4cccdfd5dc27a
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

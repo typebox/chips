@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-needs-the-folder-before-the-change
+requirement-sha256: fbee6e714b7dfd14247e8c235854f87afcb03d6f3cec5534fb9252481e02df88
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

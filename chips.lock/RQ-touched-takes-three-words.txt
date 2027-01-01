@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-takes-three-words
+requirement-sha256: 471a658500f92ff54fb777278a17b5d0e6e4bb8c444facbb5130f26d1e8104bb
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

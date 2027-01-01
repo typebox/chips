@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-has-no-answer-for-unclear-files
+requirement-sha256: 82e3c1a3e8d8caa2fc466d76550e16131e134c2672b713f3e4161cc82d8157ae
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-counts-the-lines-that-change
+requirement-sha256: f6d22ae25d6de81f5c6bd7bb1750d70242827cff09f981501f55d80ac8fb17a8
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

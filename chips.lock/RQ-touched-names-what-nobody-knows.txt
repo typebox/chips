@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-touched-names-what-nobody-knows
+requirement-sha256: dccf4369d10133708e8ad6db6c9b28d1793c071d6322344f3c840e7b50359742
+build-sha256: 051a382ea8c0ce9c815949255766d36fcf8de2769ef6b639e238d0073eb286c3
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
