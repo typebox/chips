@@ -12,8 +12,8 @@ use answer::Entry;
 use chips_approvals::read_tests;
 use chips_plugin::{Exit, Plugin, report};
 use chips_tests::Finder;
-use chips_trace::{Look, Today, compare, file_of, read_folder};
-use std::collections::{BTreeSet, HashSet};
+use chips_trace::{Look, Today, compare, file_of, read_folder, unclear_lines};
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::Path;
@@ -123,16 +123,7 @@ fn graph(
         .iter()
         .filter_map(|row| found.get(&row.id).map(|trace| (row, trace)))
         .collect();
-    let paths: BTreeSet<&str> = listed
-        .iter()
-        .flat_map(|(_, trace)| trace.files.iter().map(|file| file.path.as_str()))
-        .collect();
-    let mut unclear = Vec::new();
-    for path in paths {
-        if let Look::Unclear(words) = today.look(path) {
-            unclear.push(format!("{path}: {words}"));
-        }
-    }
+    let unclear = unclear_lines(&mut today, listed.iter().map(|(_, trace)| *trace));
     if !unclear.is_empty() {
         return report(err, &unclear);
     }

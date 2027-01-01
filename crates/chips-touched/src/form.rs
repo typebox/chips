@@ -178,6 +178,12 @@ fn read_file<'a>(
 ) -> Result<(File<'a>, usize), Wrong> {
     let minus = at + 1;
     let old = side(&lines[at][4..], b"a/").map_err(|reason| Wrong::at(minus, reason))?;
+    // A second copy is wrong at its `--- ` line, whatever the lines after it say.
+    if let Some(path) = &old
+        && seen.contains(path)
+    {
+        return Err(Wrong::at(minus, "the file is in the diff two times"));
+    }
     let plus_at = at + 1;
     let Some(&plus_line) = lines.get(plus_at).filter(|line| line.starts_with(b"+++ ")) else {
         return Err(Wrong::at(plus_at + 1, "the line after --- is not +++"));
@@ -441,16 +447,39 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_a_hunk_that_is_a_mark_after_it_is_part_of_the_hunk() {
-        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n";
+    fn a_mark_after_the_last_line_of_a_hunk_belongs_to_that_hunk() {
+        // The mark after `+b` is part of the first hunk. Without it, the next hunk would follow a
+        // line of text, and chips would refuse the diff.
+        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n@@ -5 +5 @@\n-c\n+d\n";
         let files = read(diff).ok().unwrap();
+        assert_eq!(files[0].hunks.len(), 2);
         assert_eq!(files[0].hunks[0].body.len(), 2);
     }
-}
 
-#[cfg(test)]
-mod more_tests {
-    use super::*;
+    #[test]
+    fn a_second_copy_of_a_changed_file_is_wrong_at_its_first_line_whatever_follows() {
+        // The second `--- ` of a.txt is line 6, and each line after it is wrong in another way.
+        let first = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n";
+        for tail in [
+            "",
+            "text\n",
+            "+++ b/a.txt\n",
+            "+++ b/\n",
+            "+++ b/other.txt\n@@ -1 +1 @@\n-a\n+b\n",
+        ] {
+            let diff = format!("{first}--- a/a.txt\n{tail}");
+            let wrong = read(diff.as_bytes()).err().unwrap();
+            assert_eq!(wrong.line, 6, "{tail:?}: {}", wrong.reason);
+        }
+    }
+
+    #[test]
+    fn a_second_copy_of_a_new_file_is_wrong_at_its_plus_line() {
+        // A new file has its path on the `+++ ` line, so that is the line that is wrong.
+        let first = "--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+x\n";
+        let diff = format!("{first}--- /dev/null\n+++ b/\n");
+        assert_eq!(read(diff.as_bytes()).err().unwrap().line, 6);
+    }
 
     #[test]
     fn a_byte_order_mark_and_one_return_at_each_line_end_do_not_count() {

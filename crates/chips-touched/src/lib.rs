@@ -12,7 +12,7 @@ use chips_core::file_bytes;
 use chips_find::Row;
 use chips_plugin::{Exit, Plugin, report};
 use chips_tests::Finder;
-use chips_trace::{Look, ReadTrace, Today, compare, read_folder};
+use chips_trace::{ReadTrace, Today, compare, read_folder, unclear_lines};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -119,17 +119,7 @@ fn touched(
     };
     // Each file of a trace is looked at one time, however many traces name it.
     let mut today = Today::new(folder);
-    let listed: BTreeSet<&str> = rows
-        .iter()
-        .filter_map(|row| found.get(&row.id))
-        .flat_map(|trace| trace.files.iter().map(|file| file.path.as_str()))
-        .collect();
-    let mut unclear = Vec::new();
-    for path in listed {
-        if let Look::Unclear(words) = today.look(path) {
-            unclear.push(format!("{path}: {words}"));
-        }
-    }
+    let unclear = unclear_lines(&mut today, rows.iter().filter_map(|row| found.get(&row.id)));
     if !unclear.is_empty() {
         return report(err, &unclear);
     }
@@ -211,17 +201,18 @@ fn trace_word(trace: &ReadTrace, touched: &BTreeMap<&str, BTreeSet<u64>>) -> Opt
             continue;
         };
         file = true;
-        let ran = |line: &u64| {
-            trace_file
-                .lines
-                .iter()
-                .any(|(first, last)| first <= line && line <= last)
-        };
-        if lines.iter().any(ran) {
+        if lines.iter().any(|line| ran(&trace_file.lines, *line)) {
             return Some("code");
         }
     }
     file.then_some("file")
+}
+
+/// Whether a line is in one of the runs of a trace. The runs are in order and do not overlap, so
+/// the first run that ends at or after the line is the only one that can hold it.
+fn ran(runs: &[(u64, u64)], line: u64) -> bool {
+    let next = runs.partition_point(|(_, last)| *last < line);
+    runs.get(next).is_some_and(|(first, _)| *first <= line)
 }
 
 #[cfg(test)]
@@ -229,7 +220,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_usage_names_the_three_words() {
-        assert_eq!(USAGE, "chips touched <folder> <traces> <diff>");
+    fn a_line_is_in_a_run_only_between_its_first_and_last_number() {
+        let runs = [(4, 6), (9, 9), (12, 20)];
+        let ran_at: Vec<u64> = (1..=21).filter(|line| ran(&runs, *line)).collect();
+        assert_eq!(ran_at, [4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+        assert!(!ran(&[], 1));
     }
 }

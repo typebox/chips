@@ -13,7 +13,7 @@ mod today;
 mod trace_file;
 
 pub use folder::read_folder;
-pub use today::{Difference, Look, Today, compare};
+pub use today::{Difference, Look, Today, compare, unclear_lines};
 pub use trace_file::{ReadTrace, TraceFile, number};
 
 use chips_approvals::{Tests, read_tests};

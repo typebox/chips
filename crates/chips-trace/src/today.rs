@@ -1,11 +1,11 @@
-//! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`
-//! and `chips graph` both ask these questions, so each one is answered here, and each file is read
-//! one time however many traces name it.
+//! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`,
+//! `chips graph` and `chips touched` all ask these questions, so each one is answered here, and each
+//! file is read one time however many traces name it.
 
 use crate::paths::{Disk, Missing, read_counted};
 use crate::trace_file::ReadTrace;
 use chips_approvals::Tests;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::Path;
 
@@ -65,6 +65,25 @@ impl Today {
     }
 }
 
+/// The lines for the files of the traces that chips cannot read: `<path>: <words>`, one for each
+/// path, in the order of the bytes of the paths. An empty list means that each file can be read.
+pub fn unclear_lines<'t>(
+    today: &mut Today,
+    traces: impl IntoIterator<Item = &'t ReadTrace>,
+) -> Vec<String> {
+    let paths: BTreeSet<&str> = traces
+        .into_iter()
+        .flat_map(|trace| trace.files.iter().map(|file| file.path.as_str()))
+        .collect();
+    let mut unclear = Vec::new();
+    for path in paths {
+        if let Look::Unclear(words) = today.look(path) {
+            unclear.push(format!("{path}: {words}"));
+        }
+    }
+    unclear
+}
+
 /// How a trace differs from today. `lines` are the reasons that it is not current, in the words of
 /// `chips check-trace`. `unclear` are the files that chips cannot read, and then there is no answer.
 #[derive(Debug, Default)]
@@ -106,4 +125,41 @@ pub fn compare(
         }
     }
     Ok(diff)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::trace_file::TraceFile;
+    use std::fs;
+
+    /// A trace of `requirement` that names each of `paths` with one line that ran.
+    fn trace(paths: &[&str]) -> ReadTrace {
+        ReadTrace {
+            requirement: "RQ-one-door".to_string(),
+            tests_sha256: String::new(),
+            files: paths
+                .iter()
+                .map(|path| TraceFile {
+                    path: path.to_string(),
+                    sha256: String::new(),
+                    lines: vec![(1, 1)],
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_missing_file_of_a_trace_is_no_unclear_line_and_a_readable_one_is_none_either() {
+        // A missing file is `Gone`, which the commands report as a difference, and not as a file
+        // that chips cannot read. So the unclear lines are empty here.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/today-tests/unclear");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("src/a.rs"), b"x\n").unwrap();
+        let mut today = Today::new(&root);
+        let first = trace(&["src/b.rs", "src/a.rs"]);
+        let second = trace(&["src/b.rs", "src/c.rs"]);
+        assert!(unclear_lines(&mut today, [&first, &second]).is_empty());
+    }
 }

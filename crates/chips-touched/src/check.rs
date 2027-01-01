@@ -5,9 +5,7 @@
 use crate::form::{File, Kind, Sign, Wrong, cursor, lines_of};
 use chips_core::open_regular;
 use chips_trace::{Disk, Missing};
-use std::ffi::OsStr;
-use std::fs;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::Path;
 
 /// Checks each file of the diff against the folder, and gives the bytes of each file before the
@@ -22,7 +20,8 @@ pub fn check(folder: &Path, files: &[File<'_>]) -> Result<Vec<Vec<u8>>, Wrong> {
     for file in files {
         let bytes = match file.kind {
             Kind::New => {
-                name_is_free(folder, &file.path).map_err(|reason| Wrong::at(file.plus, reason))?;
+                name_is_free(&mut disk, &file.path)
+                    .map_err(|reason| Wrong::at(file.plus, reason))?;
                 Vec::new()
             }
             Kind::Changed | Kind::Removed => read_before(&mut disk, &file.path)
@@ -90,50 +89,25 @@ fn read_before(disk: &mut Disk, rel: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Whether nothing of the folder has the path of a new file. Each part that is there must be a
-/// folder, and the last part must not be there at all. A name with other capitals is another name.
-fn name_is_free(folder: &Path, rel: &str) -> Result<(), String> {
-    let parts: Vec<&str> = rel.split('/').collect();
-    let mut at = folder.to_path_buf();
-    for (index, part) in parts.iter().enumerate() {
-        let last = index + 1 == parts.len();
-        let entries = match fs::read_dir(&at) {
-            Ok(entries) => entries,
-            // A folder that is not there has no part of the path in it.
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(format!("the disk does not say what is there: {e}")),
-        };
-        let mut found = false;
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("the disk does not say what is there: {e}"))?;
-            if entry.file_name() == OsStr::new(part) {
-                found = true;
-                break;
-            }
+/// Whether nothing of the folder has the path of a new file. The disk answers for the whole path:
+/// a part that is not there, or a name with other capitals, means that the rest is free. Each
+/// other answer is a reason why the name is taken.
+fn name_is_free(disk: &mut Disk, rel: &str) -> Result<(), String> {
+    match disk.locate(rel) {
+        Err(Missing::NotThere | Missing::OtherCapitals) => Ok(()),
+        Ok(_) => Err("something of this name is there".to_string()),
+        Err(Missing::Link) => Err("a link is in the way of this path".to_string()),
+        Err(Missing::NotRegular) => {
+            Err("a folder of this name is there, or a part of the path is not a folder".to_string())
         }
-        if !found {
-            return Ok(());
-        }
-        let next = at.join(part);
-        let meta = fs::symlink_metadata(&next)
-            .map_err(|e| format!("the disk does not say what is there: {e}"))?;
-        if meta.file_type().is_symlink() {
-            return Err("a link of this name is there".to_string());
-        }
-        if last {
-            return Err("something of this name is there".to_string());
-        }
-        if !meta.is_dir() {
-            return Err("a part of its path is not a folder".to_string());
-        }
-        at = next;
+        Err(Missing::Unreadable(e)) => Err(format!("the disk does not say what is there: {e}")),
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// A folder for one test, below the target folder of this build. It is made empty first.
     fn test_folder(name: &str) -> std::path::PathBuf {
@@ -149,12 +123,13 @@ mod tests {
     #[test]
     fn a_new_file_needs_a_name_that_is_not_there_and_parts_that_are_folders() {
         let root = test_folder("new-name");
-        assert!(name_is_free(&root, "src/key.rs").is_ok());
-        assert!(name_is_free(&root, "docs/new/key.rs").is_ok());
-        assert!(name_is_free(&root, "src/door.rs").is_err());
-        assert!(name_is_free(&root, "src").is_err());
-        assert!(name_is_free(&root, "src/door.rs/x").is_err());
+        let mut disk = Disk::new(&root);
+        assert!(name_is_free(&mut disk, "src/key.rs").is_ok());
+        assert!(name_is_free(&mut disk, "docs/new/key.rs").is_ok());
+        assert!(name_is_free(&mut disk, "src/door.rs").is_err());
+        assert!(name_is_free(&mut disk, "src").is_err());
+        assert!(name_is_free(&mut disk, "src/door.rs/x").is_err());
         // A name with other capitals is another name, as the puzzle says.
-        assert!(name_is_free(&root, "src/Door.rs").is_ok());
+        assert!(name_is_free(&mut disk, "src/Door.rs").is_ok());
     }
 }
