@@ -133,6 +133,9 @@ direction only. Read its lenses, and look for this difference on each later day.
 **New words:** [key](../../docs/dictionary/key.md), [purpose](../../docs/dictionary/purpose.md),
 [signature](../../docs/dictionary/signature.md), [signer](../../docs/dictionary/signer.md)
 
+**The ideas behind it:** [yes, no and unknown](../../docs/concepts/yes-no-unknown.md), [public key
+signature](../../docs/concepts/public-key-signature.md)
+
 **Requirements of this day**
 
 - [chips Never Takes a Private

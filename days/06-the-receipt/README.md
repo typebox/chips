@@ -105,6 +105,9 @@ they stop reading its messages.
 
 **New words:** [receipt](../../docs/dictionary/receipt.md)
 
+**The ideas behind it:** [proof and test](../../docs/concepts/proof-and-test.md),
+[invariant](../../docs/concepts/invariant.md)
+
 **Requirements of this day**
 
 - [Evidence Reads Back the

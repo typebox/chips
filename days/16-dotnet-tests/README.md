@@ -201,6 +201,9 @@ not need the code.
 
 **The word that grows today:** [tag](../../docs/dictionary/tag.md)
 
+**The ideas behind it:** [state machine](../../docs/concepts/state-machine.md), [table of
+names](../../docs/concepts/table-of-names.md)
+
 **Requirements of this day**
 
 - [.NET Tests Are in Three

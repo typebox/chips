@@ -54,6 +54,9 @@ We also keep our sentences short and simple. The decision below says which stand
 **New words:** [fingerprint](../../docs/dictionary/fingerprint.md),
 [hash](../../docs/dictionary/hash.md), [line end](../../docs/dictionary/line-end.md)
 
+**The ideas behind it:** [interface](../../docs/concepts/interface.md), [hash
+function](../../docs/concepts/hash-function.md), [stream](../../docs/concepts/stream.md)
+
 **Requirements of this day**
 
 - [Lost Output Is No

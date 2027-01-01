@@ -158,6 +158,8 @@ is good. And nobody ran the test yet: that is day 12.
 
 **New words:** [scenario](../../docs/dictionary/scenario.md), [tag](../../docs/dictionary/tag.md)
 
+**The idea behind it:** [tree of parts](../../docs/concepts/tree-of-parts.md)
+
 **Requirements of this day**
 
 - [Examples Have No Tag of a

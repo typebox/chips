@@ -155,6 +155,8 @@ no receipt, and nobody signed the others. When will it say yes? The plan has tha
 
 **New words:** [finding](../../docs/dictionary/finding.md), [gate](../../docs/dictionary/gate.md)
 
+**The idea behind it:** [pure function](../../docs/concepts/pure-function.md)
+
 **Requirements of this day**
 
 - [Common Tools Agree With the

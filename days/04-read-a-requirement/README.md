@@ -110,6 +110,9 @@ first question.
 
 **New words:** [header](../../docs/dictionary/header.md), [id](../../docs/dictionary/id.md)
 
+**The ideas behind it:** [proof and test](../../docs/concepts/proof-and-test.md),
+[grammar](../../docs/concepts/grammar.md)
+
 **Requirements of this day**
 
 - [The Header Has One Id and One

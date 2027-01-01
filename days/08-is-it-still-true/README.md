@@ -102,6 +102,9 @@ purpose, because each later day stands on it.
 
 **New words:** [current](../../docs/dictionary/current.md)
 
+**The ideas behind it:** [proof and test](../../docs/concepts/proof-and-test.md), [check and
+use](../../docs/concepts/check-and-use.md), [old copy](../../docs/concepts/old-copy.md)
+
 **Requirements of this day**
 
 - [Common Tools Agree With Each

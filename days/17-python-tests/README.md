@@ -207,6 +207,9 @@ always the same, and so is the idea: the person who writes the test says which p
 
 **The word that grows today:** [tag](../../docs/dictionary/tag.md)
 
+**The ideas behind it:** [tree of parts](../../docs/concepts/tree-of-parts.md),
+[stack](../../docs/concepts/stack.md)
+
 **Requirements of this day**
 
 - [A Python Statement Has Its

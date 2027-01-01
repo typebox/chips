@@ -44,6 +44,8 @@ itself with them.
 The documents of one subject are together in a folder, an **epic**. [The list of
 epics](../../docs/epics/README.md) is short today and grows with the days.
 
+**The idea behind it:** [yes, no and unknown](../../docs/concepts/yes-no-unknown.md)
+
 **Requirements of this day**
 
 - [An Error Keeps Standard Output

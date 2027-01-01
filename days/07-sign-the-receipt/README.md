@@ -119,6 +119,9 @@ You saw such lines before, for the memory and for the private key. A requirement
 not a weak one. It is one where you must say who checks it. If nobody can say that, nobody checks
 it.
 
+**The ideas behind it:** [check and use](../../docs/concepts/check-and-use.md), [domain
+separation](../../docs/concepts/domain-separation.md)
+
 **Requirements of this day**
 
 - [A Signed Receipt Has One

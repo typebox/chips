@@ -179,6 +179,8 @@ Talk with your team about the word `skipped`. Who can skip a test, and who hears
 **New words:** [attempt](../../docs/dictionary/attempt.md),
 [report](../../docs/dictionary/report.md)
 
+**The idea behind it:** [log of events](../../docs/concepts/log-of-events.md)
+
 **Requirements of this day**
 
 - [The Last Attempt Decides](../../docs/epics/take-verdicts/requirements/RQ-last-attempt-decides.md)

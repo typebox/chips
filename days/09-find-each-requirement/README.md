@@ -96,6 +96,8 @@ read the message. Then change the letter back.
 Ask it about your own project too. Make the folders `docs/requirements` and `docs/lenses`, and write
 your first promise.
 
+**The idea behind it:** [walk of a tree](../../docs/concepts/tree-walk.md)
+
 **Requirements of this day**
 
 - [A Document Has Its Id as Its

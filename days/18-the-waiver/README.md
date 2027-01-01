@@ -162,6 +162,8 @@ right.
 
 **New words:** [waiver](../../docs/dictionary/waiver.md)
 
+**The idea behind it:** [hidden input](../../docs/concepts/hidden-input.md)
+
 **Requirements of this day**
 
 - [A Date Is in the Calendar](../../docs/epics/waiver/requirements/RQ-date-is-in-the-calendar.md)

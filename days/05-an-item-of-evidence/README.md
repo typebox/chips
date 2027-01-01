@@ -94,6 +94,9 @@ a small change? chips will ask for it on day 8, because it cannot know which cha
 
 **New words:** [evidence](../../docs/dictionary/evidence.md)
 
+**The ideas behind it:** [proof and test](../../docs/concepts/proof-and-test.md),
+[injection](../../docs/concepts/injection.md)
+
 **Requirements of this day**
 
 - [The Values Are Checked Before a File Is

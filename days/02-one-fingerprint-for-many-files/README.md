@@ -86,6 +86,9 @@ The documents of days 0 and 1 have lenses too. Go back and read some of them.
 **New words:** [lens](../../docs/dictionary/lens.md), [proof](../../docs/dictionary/proof.md),
 [proof tool](../../docs/dictionary/proof-tool.md)
 
+**The ideas behind it:** [canonical form](../../docs/concepts/canonical-form.md), [proof and
+test](../../docs/concepts/proof-and-test.md), [oracle](../../docs/concepts/oracle.md)
+
 **Requirements of this day**
 
 - [All Names Are Checked Before a File Is

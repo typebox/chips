@@ -130,6 +130,8 @@ two things with one right word. It knows only the words that a person wrote in t
 
 **New words:** [term](../../docs/dictionary/term.md)
 
+**The idea behind it:** [growth of time](../../docs/concepts/growth-of-time.md)
+
 **Requirements of this day**
 
 - [A Term Has One Form](../../docs/epics/words/requirements/RQ-term-has-one-form.md)

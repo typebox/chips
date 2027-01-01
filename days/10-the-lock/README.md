@@ -116,6 +116,8 @@ Three things to know:
 
 **New words:** [lock](../../docs/dictionary/lock.md)
 
+**The idea behind it:** [atomic step](../../docs/concepts/atomic-step.md)
+
 **Requirements of this day**
 
 - [A File in the Lock Needs Its

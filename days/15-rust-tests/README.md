@@ -162,6 +162,8 @@ customer needs a scenario, and a detail of the lock can have a test in Rust.
 
 **The word that grows today:** [tag](../../docs/dictionary/tag.md)
 
+**The idea behind it:** [state machine](../../docs/concepts/state-machine.md)
+
 **Requirements of this day**
 
 - [A Rust Parser Reads the Same

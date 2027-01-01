@@ -42,6 +42,9 @@ lenses explain each one to three readers: a person who asks why, an engineer and
 [The dictionary](docs/dictionary/README.md) has the words with a special meaning. From day 4 on,
 chips learns to read them, and at the end it checks itself with them.
 
+[The concepts](docs/concepts/README.md) are the ideas of computer science behind the days. Each page has
+one idea, a small example, and other places where you meet it.
+
 ## A small core, and plugins
 
 - `chips-core` is the part that you must trust. It is small enough to read in full.
