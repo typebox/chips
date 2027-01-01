@@ -82,7 +82,7 @@
       const done = solved.has(day), before = Array.from({ length: day }, (_, i) => i);
       const locked = !done && before.some(d => !solved.has(d)), e = briefing.querySelector('.state');
       const s = done ? word() : locked ? 'locked' : 'open';
-      e.textContent = s; e.className = 'state ' + s;
+      e.textContent = s === 'open' ? 'now serving' : s; e.className = 'state ' + s;
       lock.hidden = !locked || broken;
       briefing.querySelector('.peek').hidden = !locked || !broken;
       document.querySelectorAll('.open:not(.state)').forEach(x => { x.hidden = locked && !broken; });

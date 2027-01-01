@@ -45,9 +45,9 @@ cd chips-play
    says which day is next. It is red only when something broke, such as the build or an earlier day.
    A day that you solved keeps its job, also when it is the last one. So you see it when a later
    change breaks that day, or when an update brings a new case that your program does not pass.
-5. Give the name of your fork on the front page of [the
-   website](https://typebox.github.io/chips/#play). When the job of a day is green, the website
-   opens the next day.
+5. Give the name of your fork on the page [How to
+   play](https://typebox.github.io/chips/how-to-play.html#in-your-fork) of the website. When the job
+   of a day is green, the website opens the next day.
 
 Each commit shows your name and your address to everybody. GitHub has a private address for you, in
 Settings, at "Emails".

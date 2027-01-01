@@ -58,7 +58,8 @@ server of ours.
 | File | What it is |
 |---|---|
 | `src/main.rs` | Reads the documents and writes the pages. It stops at a link that goes nowhere. |
-| `static/style.css` | The look |
+| `static/style.css` | The look: a chip shop. The colours and their rules are at the top. |
+| `static/fonts/` | Space Grotesk and Space Mono, each with its licence. The site asks no other server for them. |
 | `static/fork.js` | Asks GitHub how far a fork is. `node site/tests/fork.js` tests it. |
 | `static/card.png` | The picture that a chat shows next to a link |
 | `static/site.js` | The terminal, the form for the fork and the list of solved missions. Each page works without it. |

@@ -54,8 +54,10 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     for name in ["style.css", "fork.js", "site.js"] {
         write(out, name, &read(&root.join("site/static").join(name))?)?;
     }
-    fs::copy(root.join("site/static/card.png"), out.join("card.png"))
-        .map_err(|e| format!("card.png: {e}"))?;
+    copy(root, out, "card.png")?;
+    for font in entries(&root.join("site/static/fonts"))? {
+        copy(root, out, &format!("fonts/{}", name_of(&font)))?;
+    }
     let mut lost = Vec::new();
     for day in &days {
         let path = plain(day.number);
@@ -148,6 +150,15 @@ fn write(out: &Path, name: &str, text: &str) -> Result<(), String> {
     fs::create_dir_all(folder)
         .and_then(|()| fs::write(&path, text))
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Copies a file of the folder `static` as it is.
+fn copy(root: &Path, out: &Path, name: &str) -> Result<(), String> {
+    let to = out.join(name);
+    fs::create_dir_all(to.parent().unwrap_or(out))
+        .and_then(|()| fs::copy(root.join("site/static").join(name), to))
+        .map(|_| ())
+        .map_err(|e| format!("{name}: {e}"))
 }
 
 /// Reads each Markdown file below `folder`. It leaves out the files of the cases, which can be
@@ -490,15 +501,25 @@ fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
 /// What chips is, for a search engine and for a link in a chat.
 const DESCRIPTION: &str = "chips ties a promise, its test and a program together, and tells you when the promise or the program changes. Build it yourself, one mission at a time, or follow along without coding.";
 
+/// A paper cone with three chips. It is the mark of the front page and the icon of each page.
+const CONE: &str = r##"<svg class="cone" viewBox="0 0 48 57" aria-hidden="true"><g stroke="#10204A" stroke-width="2.5" stroke-linejoin="round"><g fill="#F2A900"><rect x="11" y="6" width="8" height="26" rx="1.5" transform="rotate(-13 15 19)"/><rect x="29" y="6" width="8" height="26" rx="1.5" transform="rotate(13 33 19)"/><rect x="20" y="2" width="8" height="28" rx="1.5"/></g><path fill="#FFFFFF" d="M5 22H43L24 55Z"/></g><path fill="#C81E1E" d="M12.5 23.3h6.5L23 51ZM29 23.3h6.5L25 51Z"/></svg>"##;
+
 /// One page, with the parts that all pages share.
 fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
+    let icon = CONE
+        .replace("<svg ", "<svg xmlns='http://www.w3.org/2000/svg' ")
+        .replace('"', "'")
+        .replace('#', "%23")
+        .replace('<', "%3C")
+        .replace('>', "%3E");
     format!(
         r##"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#C81E1E">
 <title>{title}</title>
 <meta name="description" content="{DESCRIPTION}">
 <meta property="og:type" content="website">
@@ -508,7 +529,7 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <meta property="og:image" content="https://typebox.github.io/chips/card.png">
 <meta property="og:image:alt" content="One byte changed. Would you know?">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23040a06'/%3E%3Cpath d='M3 4l4 4-4 4M8 12h5' stroke='%2346ff8a' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,{icon}">
 <link rel="stylesheet" href="{up}style.css">
 </head>
 <body class="{class}" data-up="{up}">
@@ -1098,6 +1119,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
     let main = format!(
         r##"<section class="hero">
 <div class="pitch">
+<p class="brand">{CONE}<span><span>Fresh checks daily</span> <span>Open from day 0</span></span></p>
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
 <p class="promise">chips ties a promise, its test and a program together, and tells you when the promise or the program changes.</p>
 <p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
