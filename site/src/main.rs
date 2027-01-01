@@ -46,6 +46,7 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
         "CONTRIBUTING.md".into(),
         read(&root.join("CONTRIBUTING.md"))?,
     );
+    docs.insert("SECURITY.md".into(), read(&root.join("SECURITY.md"))?);
     let days = days(root, &docs)?;
     if out.exists() {
         fs::remove_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -1306,6 +1307,7 @@ fn docs_index() -> String {
 <li><a href="plan.html">The plan of days</a></li>
 <li><a href="architecture.html">The architecture</a></li>
 <li><a href="../CONTRIBUTING.html">How to help</a></li>
+<li><a href="../SECURITY.html">How to report a security hole</a></li>
 </ul>"#;
     shell("../", "Docs", "text", main)
 }
