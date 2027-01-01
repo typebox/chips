@@ -214,11 +214,14 @@ You learn to read code where the space at the start of a line has a meaning.
 
 ### Day 18. The waiver
 You learn to say "we know, and we accept it until this date".
-- **Requirement:** a waiver names one requirement, a reason and a last day. It ends when that day is
-  past, or when the requirement changes.
-- **Cases:** a good one; the last day itself; the day after; a changed requirement; no reason.
+- **Requirement:** a waiver names one requirement, a reason and a last date, and a person signs it.
+  It ends when that date is past, or when the requirement changes. The gate of day 13 does not
+  change: a second gate takes waivers too.
+- **Cases:** a good one; the last date itself; the date after; a changed requirement; no reason; a
+  signature of a receipt under a waiver.
+- **Judge:** `sha256sum`, `ssh-keygen` and the calendar of Python, on random repositories.
 - **New words:** waiver.
-- **Needs:** day 13.
+- **Needs:** days 10 and 13.
 
 ### Day 19. The debt
 You learn the difference between "we did not check" and "we shipped less than we promised".

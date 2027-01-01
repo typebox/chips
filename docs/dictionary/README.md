@@ -14,14 +14,14 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
-| [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. |
+| [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. A waiver is current when the requirement, the signature and the last date agree. |
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
 | [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
 | [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
-| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? |
+| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |
@@ -45,3 +45,4 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [tag](tag.md) | 11 | A mark on a test that names the requirement that the test shows. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. In Python it is the marker `@pytest.mark.requirement("RQ-one-door")`. |
 | [term](term.md) | 14 | A word with a special meaning, with its own file in the dictionary. The file has the meaning and the words that we do not write for it. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
+| [waiver](waiver.md) | 18 | A file in which a person accepts that a requirement has no current receipt. It names the requirement, a reason and a last date, and it has a signature. |
