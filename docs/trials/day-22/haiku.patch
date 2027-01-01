@@ -1,0 +1,1633 @@
+From 309295bb9b94022ee8c19b3ecd0d56de71e9b514 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 05:20:03 +1100
+Subject: [PATCH 1/2] Day 22, try 1: chips touched says which requirements a
+ diff touches
+
+chips touched <folder> <traces> <diff> reads the diff, checks it against
+the folder before the change, and prints for each requirement the words
+document, test, missing, old, code, file or untouched. It runs no test.
+
+The folder reader of day 23 moved from chips-graph to chips-trace
+(read_folder), so both days read the traces with the same rules. chips-trace
+also exports Disk, Missing and clear_form for the new crate.
+
+Checks run:
+- cargo test --offline -q -p chips --test days: all days pass (Windows).
+- cargo test --offline -q --workspace: all unit tests pass.
+- cargo fmt --check: pass.
+- cargo clippy --offline --all-targets -- -D warnings: pass.
+Cases with linux.sh were not run here; they were read by hand.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                                    |  13 +
+ crates/chips-graph/src/lib.rs                 |   5 +-
+ crates/chips-touched/Cargo.toml               |  18 +
+ crates/chips-touched/src/check.rs             | 160 ++++++
+ crates/chips-touched/src/form.rs              | 462 ++++++++++++++++++
+ crates/chips-touched/src/lib.rs               | 235 +++++++++
+ crates/chips-touched/src/touch.rs             | 110 +++++
+ .../traces.rs => chips-trace/src/folder.rs}   |  10 +-
+ crates/chips-trace/src/lib.rs                 |   5 +-
+ crates/chips/Cargo.toml                       |   1 +
+ crates/chips/src/main.rs                      |   4 +-
+ 11 files changed, 1013 insertions(+), 10 deletions(-)
+ create mode 100644 crates/chips-touched/Cargo.toml
+ create mode 100644 crates/chips-touched/src/check.rs
+ create mode 100644 crates/chips-touched/src/form.rs
+ create mode 100644 crates/chips-touched/src/lib.rs
+ create mode 100644 crates/chips-touched/src/touch.rs
+ rename crates/{chips-graph/src/traces.rs => chips-trace/src/folder.rs} (88%)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 7d19cbfa..4ca0c0dc 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -81,6 +81,7 @@ dependencies = [
+  "chips-python-tests",
+  "chips-rust-tests",
+  "chips-tests",
++ "chips-touched",
+  "chips-trace",
+  "chips-verdicts",
+  "chips-waivers",
+@@ -220,6 +221,18 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-touched"
++version = "0.0.0"
++dependencies = [
++ "chips-approvals",
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++ "chips-tests",
++ "chips-trace",
++]
++
+ [[package]]
+ name = "chips-trace"
+ version = "0.0.0"
+diff --git a/crates/chips-graph/src/lib.rs b/crates/chips-graph/src/lib.rs
+index 94f8ae52..0af7d99d 100644
+--- a/crates/chips-graph/src/lib.rs
++++ b/crates/chips-graph/src/lib.rs
+@@ -7,13 +7,12 @@
+ //! not ask the clock.
+ 
+ mod answer;
+-mod traces;
+ 
+ use answer::Entry;
+ use chips_approvals::read_tests;
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_tests::Finder;
+-use chips_trace::{Look, Today, compare, file_of};
++use chips_trace::{Look, Today, compare, file_of, read_folder};
+ use std::collections::{BTreeSet, HashSet};
+ use std::ffi::{OsStr, OsString};
+ use std::io::{self, Write};
+@@ -94,7 +93,7 @@ fn graph(
+         Ok(tests) => tests,
+         Err(lines) => return report(err, &lines),
+     };
+-    let found = match traces::read(traces) {
++    let found = match read_folder(traces) {
+         Ok(found) => found,
+         Err(lines) => return report(err, &lines),
+     };
+diff --git a/crates/chips-touched/Cargo.toml b/crates/chips-touched/Cargo.toml
+new file mode 100644
+index 00000000..a5af37fc
+--- /dev/null
++++ b/crates/chips-touched/Cargo.toml
+@@ -0,0 +1,18 @@
++[package]
++name = "chips-touched"
++description = "The command chips touched: which requirements a diff touches, from the traces of the tests, without running a test"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-approvals = { path = "../chips-approvals" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
++chips-trace = { path = "../chips-trace" }
+diff --git a/crates/chips-touched/src/check.rs b/crates/chips-touched/src/check.rs
+new file mode 100644
+index 00000000..9f2a59d3
+--- /dev/null
++++ b/crates/chips-touched/src/check.rs
+@@ -0,0 +1,160 @@
++//! Compares the diff with the folder before the change. Each file is looked at in the order of the
++//! diff, and each old line is compared with the file, so a change that does not fit the folder is
++//! refused before any answer. The bytes of each file are kept, for the lines that the change touches.
++
++use crate::form::{File, Kind, Sign, Wrong, cursor, lines_of};
++use chips_core::open_regular;
++use chips_trace::{Disk, Missing};
++use std::ffi::OsStr;
++use std::fs;
++use std::io::{self, Read};
++use std::path::Path;
++
++/// Checks each file of the diff against the folder, and gives the bytes of each file before the
++/// change, in the order of the diff. A new file has no bytes before the change.
++///
++/// # Errors
++///
++/// The first line of the diff that does not fit the folder, with its number.
++pub fn check(folder: &Path, files: &[File<'_>]) -> Result<Vec<Vec<u8>>, Wrong> {
++    let mut disk = Disk::new(folder);
++    let mut befores = Vec::with_capacity(files.len());
++    for file in files {
++        let bytes = match file.kind {
++            Kind::New => {
++                name_is_free(folder, &file.path).map_err(|reason| Wrong::at(file.plus, reason))?;
++                Vec::new()
++            }
++            Kind::Changed | Kind::Removed => read_before(&mut disk, &file.path)
++                .map_err(|reason| Wrong::at(file.minus, reason))?,
++        };
++        check_file(file, &lines_of(&bytes))?;
++        befores.push(bytes);
++    }
++    Ok(befores)
++}
++
++/// Compares the old lines of one file with its lines before the change. A removed file must have
++/// each of its lines in the diff.
++fn check_file(file: &File<'_>, lines: &[&[u8]]) -> Result<(), Wrong> {
++    let len = lines.len() as u64;
++    let mut covered = 0;
++    for hunk in &file.hunks {
++        if hunk.old_count == 0 && hunk.old_first > len {
++            return Err(Wrong::at(
++                hunk.line,
++                "the hunk starts after the end of the file",
++            ));
++        }
++        let mut old = cursor(hunk);
++        for body in &hunk.body {
++            if body.sign == Sign::New {
++                continue;
++            }
++            if old > len {
++                return Err(Wrong::at(
++                    body.line,
++                    "the line is after the end of the file",
++                ));
++            }
++            if lines[(old - 1) as usize] != body.text {
++                return Err(Wrong::at(
++                    body.line,
++                    "the line is not the same as in the file",
++                ));
++            }
++            old += 1;
++            covered += 1;
++        }
++    }
++    if file.kind == Kind::Removed && covered < len {
++        return Err(Wrong::at(
++            file.minus,
++            "the file has a line that is not in the diff",
++        ));
++    }
++    Ok(())
++}
++
++/// Reads a file of the folder that the change changes or removes. It must be a regular file with
++/// exactly this path, and it must be readable.
++fn read_before(disk: &mut Disk, rel: &str) -> Result<Vec<u8>, String> {
++    let path = disk.locate(rel).map_err(|missing| match missing {
++        Missing::Unreadable(e) => format!("the disk does not say what is there: {e}"),
++        other => other.words().to_string(),
++    })?;
++    let mut file = open_regular(&path).map_err(|e| format!("cannot read the file: {e}"))?;
++    let mut bytes = Vec::new();
++    file.read_to_end(&mut bytes)
++        .map_err(|e| format!("cannot read the file: {e}"))?;
++    Ok(bytes)
++}
++
++/// Whether nothing of the folder has the path of a new file. Each part that is there must be a
++/// folder, and the last part must not be there at all. A name with other capitals is another name.
++fn name_is_free(folder: &Path, rel: &str) -> Result<(), String> {
++    let parts: Vec<&str> = rel.split('/').collect();
++    let mut at = folder.to_path_buf();
++    for (index, part) in parts.iter().enumerate() {
++        let last = index + 1 == parts.len();
++        let entries = match fs::read_dir(&at) {
++            Ok(entries) => entries,
++            // A folder that is not there has no part of the path in it.
++            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
++            Err(e) => return Err(format!("the disk does not say what is there: {e}")),
++        };
++        let mut found = false;
++        for entry in entries {
++            let entry = entry.map_err(|e| format!("the disk does not say what is there: {e}"))?;
++            if entry.file_name() == OsStr::new(part) {
++                found = true;
++                break;
++            }
++        }
++        if !found {
++            return Ok(());
++        }
++        let next = at.join(part);
++        let meta = fs::symlink_metadata(&next)
++            .map_err(|e| format!("the disk does not say what is there: {e}"))?;
++        if meta.file_type().is_symlink() {
++            return Err("a link of this name is there".to_string());
++        }
++        if last {
++            return Err("something of this name is there".to_string());
++        }
++        if !meta.is_dir() {
++            return Err("a part of its path is not a folder".to_string());
++        }
++        at = next;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> std::path::PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
++            .join("../../target/touched-tests")
++            .join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(folder.join("src")).unwrap();
++        fs::write(folder.join("src/door.rs"), b"x\n").unwrap();
++        folder
++    }
++
++    #[test]
++    fn a_new_file_needs_a_name_that_is_not_there_and_parts_that_are_folders() {
++        let root = test_folder("new-name");
++        assert!(name_is_free(&root, "src/key.rs").is_ok());
++        assert!(name_is_free(&root, "docs/new/key.rs").is_ok());
++        assert!(name_is_free(&root, "src/door.rs").is_err());
++        assert!(name_is_free(&root, "src").is_err());
++        assert!(name_is_free(&root, "src/door.rs/x").is_err());
++        // A name with other capitals is another name, as the puzzle says.
++        assert!(name_is_free(&root, "src/Door.rs").is_ok());
++    }
++}
+diff --git a/crates/chips-touched/src/form.rs b/crates/chips-touched/src/form.rs
+new file mode 100644
+index 00000000..e5b73b19
+--- /dev/null
++++ b/crates/chips-touched/src/form.rs
+@@ -0,0 +1,462 @@
++//! The form of `git diff` that `chips touched` reads. The whole diff is read first, and the first
++//! line that is not of the form is the answer, with its number. Text outside of a file, such as
++//! a message, is not looked at, except for the starts that chips cannot read: a change with one of
++//! them would look as if it touched nothing.
++
++use chips_trace::clear_form;
++use std::collections::HashSet;
++
++/// The byte order mark that an editor can put at the start of a file. It does not count.
++const BOM: &[u8] = b"\xEF\xBB\xBF";
++
++/// The starts of the lines outside of a hunk that chips refuses. Each one is a change that chips
++/// cannot read, such as a binary file or a submodule, so it is refused rather than left out.
++const REFUSED: &[&[u8]] = &[
++    b"rename from ",
++    b"copy from ",
++    b"Binary files ",
++    b"GIT binary patch",
++    b"diff --cc ",
++    b"diff --combined ",
++    b"* Unmerged path ",
++    b"Submodule ",
++    b"+++ ",
++    b"@@",
++];
++
++/// A line that is wrong: its number from 1, or the number after the last line when the diff ends
++/// too early, and what is wrong with it.
++#[derive(Debug)]
++pub struct Wrong {
++    /// The number of the line.
++    pub line: usize,
++    /// What is wrong, in words.
++    pub reason: String,
++}
++
++impl Wrong {
++    /// A wrong line with its number and its reason.
++    pub fn at(line: usize, reason: impl Into<String>) -> Wrong {
++        Wrong {
++            line,
++            reason: reason.into(),
++        }
++    }
++}
++
++/// How a file changes. A new file has `/dev/null` before, and a removed file has it after.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Kind {
++    /// The file is there before and after the change.
++    Changed,
++    /// The file is new.
++    New,
++    /// The file is removed.
++    Removed,
++}
++
++/// What a line of a hunk does to the lines of the file.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Sign {
++    /// A line on both sides, which starts with a space or is empty.
++    Same,
++    /// A line that the change removes, which starts with `-`. It has a number before the change.
++    Old,
++    /// A line that the change adds, which starts with `+`.
++    New,
++}
++
++/// One file of the diff, with its hunks.
++#[derive(Debug)]
++pub struct File<'a> {
++    /// The path in the folder, with `/` between its parts. It is the old path, or the new one for a
++    /// new file.
++    pub path: String,
++    /// How the file changes.
++    pub kind: Kind,
++    /// The number of the line `--- `.
++    pub minus: usize,
++    /// The number of the line `+++ `.
++    pub plus: usize,
++    /// The hunks, in the order of their old lines.
++    pub hunks: Vec<Hunk<'a>>,
++}
++
++/// One hunk: the old lines it starts at, and its lines.
++#[derive(Debug)]
++pub struct Hunk<'a> {
++    /// The number of the line `@@`.
++    pub line: usize,
++    /// The first number of the old lines, as the header says it.
++    pub old_first: u64,
++    /// The count of the old lines, as the header says it.
++    pub old_count: u64,
++    /// The lines of the hunk, without the `\` lines that mean nothing.
++    pub body: Vec<Body<'a>>,
++}
++
++/// One line of a hunk.
++#[derive(Debug)]
++pub struct Body<'a> {
++    /// The number of the line in the diff.
++    pub line: usize,
++    /// What the line does.
++    pub sign: Sign,
++    /// The text after the sign, with no `\r` at its end.
++    pub text: &'a [u8],
++}
++
++impl Hunk<'_> {
++    /// The last old line of the hunk. With no old line, it is the line before the new lines.
++    fn end(&self) -> u64 {
++        if self.old_count > 0 {
++            self.old_first + self.old_count - 1
++        } else {
++            self.old_first
++        }
++    }
++}
++
++/// The number of the first old line of a hunk in the file. With no old line, the new lines come
++/// after `old_first`, so the next old line is the one after it.
++pub fn cursor(hunk: &Hunk<'_>) -> u64 {
++    if hunk.old_count > 0 {
++        hunk.old_first
++    } else {
++        hunk.old_first + 1
++    }
++}
++
++/// The lines of a text, each without its `\n` and without one `\r` before it. A text that ends
++/// with a `\n` has no line after it, and an empty text has no line.
++pub fn lines_of(text: &[u8]) -> Vec<&[u8]> {
++    let mut lines: Vec<&[u8]> = text.split(|byte| *byte == b'\n').collect();
++    if text.is_empty() || text.ends_with(b"\n") {
++        lines.pop();
++    }
++    lines
++        .into_iter()
++        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
++        .collect()
++}
++
++/// Reads the whole diff in its form. The files are in the order of the diff.
++///
++/// # Errors
++///
++/// The first line that is not of the form, with its number and its reason.
++pub fn read(bytes: &[u8]) -> Result<Vec<File<'_>>, Wrong> {
++    let text = bytes.strip_prefix(BOM).unwrap_or(bytes);
++    let lines = lines_of(text);
++    let mut files = Vec::new();
++    let mut seen = HashSet::new();
++    let mut at = 0;
++    while let Some(&line) = lines.get(at) {
++        if line.starts_with(b"--- ") {
++            let (file, next) = read_file(&lines, at, &mut seen)?;
++            files.push(file);
++            at = next;
++        } else {
++            if REFUSED.iter().any(|start| line.starts_with(start)) {
++                return Err(Wrong::at(
++                    at + 1,
++                    "chips cannot read this kind of change, or a hunk or +++ is not after ---",
++                ));
++            }
++            at += 1;
++        }
++    }
++    Ok(files)
++}
++
++/// Reads one file that starts with the line `--- ` at `at`. It gives the file and the index of the
++/// line after its last hunk.
++fn read_file<'a>(
++    lines: &[&'a [u8]],
++    at: usize,
++    seen: &mut HashSet<String>,
++) -> Result<(File<'a>, usize), Wrong> {
++    let minus = at + 1;
++    let old = side(&lines[at][4..], b"a/").map_err(|reason| Wrong::at(minus, reason))?;
++    let plus_at = at + 1;
++    let Some(&plus_line) = lines.get(plus_at).filter(|line| line.starts_with(b"+++ ")) else {
++        return Err(Wrong::at(plus_at + 1, "the line after --- is not +++"));
++    };
++    let new = side(&plus_line[4..], b"b/").map_err(|reason| Wrong::at(plus_at + 1, reason))?;
++    let (kind, path) = match (old, new) {
++        (Some(a), Some(b)) if a == b => (Kind::Changed, a),
++        (Some(_), Some(_)) => {
++            return Err(Wrong::at(
++                plus_at + 1,
++                "the paths of --- and +++ are not the same",
++            ));
++        }
++        (None, Some(b)) => (Kind::New, b),
++        (Some(a), None) => (Kind::Removed, a),
++        (None, None) => return Err(Wrong::at(plus_at + 1, "both paths are /dev/null")),
++    };
++    // The first line with a path of the file is the one that a second copy is wrong at.
++    let first_path_line = if kind == Kind::New {
++        plus_at + 1
++    } else {
++        minus
++    };
++    if !seen.insert(path.clone()) {
++        return Err(Wrong::at(
++            first_path_line,
++            "the file is in the diff two times",
++        ));
++    }
++    let mut hunks: Vec<Hunk<'a>> = Vec::new();
++    let mut at = plus_at + 1;
++    loop {
++        match lines.get(at) {
++            Some(&line) if line.starts_with(b"@@") => {
++                let (hunk, next) = read_hunk(lines, at, kind, hunks.last())?;
++                hunks.push(hunk);
++                at = next;
++            }
++            Some(&line) if !hunks.is_empty() && may_follow_a_hunk(line) => break,
++            None if !hunks.is_empty() => break,
++            _ => return Err(Wrong::at(at + 1, "the paths are not followed by a hunk")),
++        }
++    }
++    let file = File {
++        path,
++        kind,
++        minus,
++        plus: plus_at + 1,
++        hunks,
++    };
++    Ok((file, at))
++}
++
++/// Whether a line that is not a hunk line can come after a hunk: the start of the next file, the
++/// line `-- ` at the end of a patch, or a line of text that is not a hunk line. A line with a
++/// space, a `+` or a `-` at the start is not one of them.
++fn may_follow_a_hunk(line: &[u8]) -> bool {
++    // An empty line is text here, unlike in a hunk, where it is a line with a space.
++    line.starts_with(b"--- ") || line == b"-- " || !matches!(line.first(), Some(b' ' | b'+' | b'-'))
++}
++
++/// The path of one side of a file, after `---` or `+++`. `/dev/null` is no path, and a tab after
++/// the path starts text that means nothing.
++fn side(text: &[u8], prefix: &[u8]) -> Result<Option<String>, String> {
++    let head = text.split(|byte| *byte == b'\t').next().unwrap_or(&[]);
++    if head == b"/dev/null" {
++        return Ok(None);
++    }
++    let path = head
++        .strip_prefix(prefix)
++        .ok_or("the path does not start with a/ or b/")?;
++    let path = std::str::from_utf8(path).map_err(|_| "the path is not UTF-8")?;
++    if !clear_form(path) {
++        return Err("the path is not in the form of a path in the folder".to_string());
++    }
++    Ok(Some(path.to_string()))
++}
++
++/// Reads the hunk whose header is the line `at`, and gives it with the index of the line after it.
++/// The hunk has as many lines as its counts say, then any `\` lines that belong to it.
++fn read_hunk<'a>(
++    lines: &[&'a [u8]],
++    at: usize,
++    kind: Kind,
++    prev: Option<&Hunk<'a>>,
++) -> Result<(Hunk<'a>, usize), Wrong> {
++    let line = at + 1;
++    let (old_first, old_count, new_count) =
++        header(lines[at]).ok_or_else(|| Wrong::at(line, "the line is not a hunk header"))?;
++    if old_count == 0 && new_count == 0 {
++        return Err(Wrong::at(line, "both counts of the hunk are 0"));
++    }
++    if old_count > 0 && old_first == 0 {
++        return Err(Wrong::at(line, "the first old line of the hunk is 0"));
++    }
++    match kind {
++        Kind::New if (old_first, old_count) != (0, 0) => {
++            return Err(Wrong::at(line, "a new file has old lines"));
++        }
++        Kind::Removed if new_count != 0 => {
++            return Err(Wrong::at(line, "a removed file has new lines"));
++        }
++        _ => {}
++    }
++    if let Some(prev) = prev {
++        // A hunk with no old line is after the line before it, so it may follow the last old line of
++        // the hunk before it. Two hunks on one old line are not allowed.
++        let after = old_first > prev.end() || (old_first == prev.end() && old_count == 0);
++        if !after {
++            return Err(Wrong::at(
++                line,
++                "the hunks are not in the order of their old lines",
++            ));
++        }
++    }
++    let mut body = Vec::new();
++    let mut old_left = old_count;
++    let mut new_left = new_count;
++    let mut at = at + 1;
++    while old_left > 0 || new_left > 0 {
++        let Some(&text) = lines.get(at) else {
++            return Err(Wrong::at(lines.len() + 1, "the diff ends inside a hunk"));
++        };
++        let number = at + 1;
++        let (sign, rest) = match text.first().copied() {
++            Some(b'\\') => {
++                if body.is_empty() {
++                    return Err(Wrong::at(number, "a hunk starts with a line that is \\"));
++                }
++                at += 1;
++                continue;
++            }
++            None => (Sign::Same, &text[..0]),
++            Some(b' ') => (Sign::Same, &text[1..]),
++            Some(b'-') => (Sign::Old, &text[1..]),
++            Some(b'+') => (Sign::New, &text[1..]),
++            Some(_) => {
++                return Err(Wrong::at(
++                    number,
++                    "a line of a hunk does not start with a space, - or +",
++                ));
++            }
++        };
++        let fits = match sign {
++            Sign::Same => old_left > 0 && new_left > 0,
++            Sign::Old => old_left > 0,
++            Sign::New => new_left > 0,
++        };
++        if !fits {
++            return Err(Wrong::at(
++                number,
++                "the hunk has more lines than its counts say",
++            ));
++        }
++        if sign != Sign::New {
++            old_left -= 1;
++        }
++        if sign != Sign::Old {
++            new_left -= 1;
++        }
++        body.push(Body {
++            line: number,
++            sign,
++            text: rest,
++        });
++        at += 1;
++    }
++    while lines
++        .get(at)
++        .is_some_and(|line| line.first() == Some(&b'\\'))
++    {
++        at += 1;
++    }
++    let hunk = Hunk {
++        line,
++        old_first,
++        old_count,
++        body,
++    };
++    Ok((hunk, at))
++}
++
++/// Reads a hunk header `@@ -<first>,<count> +<first>,<count> @@`, where a count without `,` is 1 and
++/// a text after the `@@` is allowed after a space. It gives the first and the count of the old
++/// lines, and the count of the new lines.
++fn header(line: &[u8]) -> Option<(u64, u64, u64)> {
++    let rest = line.strip_prefix(b"@@ -")?;
++    let (old_first, rest) = number(rest)?;
++    let (old_count, rest) = count(rest)?;
++    let rest = rest.strip_prefix(b" +")?;
++    let (_, rest) = number(rest)?;
++    let (new_count, rest) = count(rest)?;
++    let rest = rest.strip_prefix(b" @@")?;
++    (rest.is_empty() || rest.starts_with(b" ")).then_some((old_first, old_count, new_count))
++}
++
++/// A count of a header: `,<number>`, or 1 when there is no comma.
++fn count(text: &[u8]) -> Option<(u64, &[u8])> {
++    match text.strip_prefix(b",") {
++        Some(after) => number(after),
++        None => Some((1, text)),
++    }
++}
++
++/// A number of a header: 0, or digits with no 0 at the start and at most 18 digits. It gives the
++/// number and the text after it.
++fn number(text: &[u8]) -> Option<(u64, &[u8])> {
++    let len = text.iter().take_while(|byte| byte.is_ascii_digit()).count();
++    let digits = &text[..len];
++    if len == 0 || len > 18 || (digits[0] == b'0' && len > 1) {
++        return None;
++    }
++    let value = digits
++        .iter()
++        .fold(0u64, |value, byte| value * 10 + u64::from(byte - b'0'));
++    Some((value, &text[len..]))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_header_has_counts_that_default_to_one_and_no_0_before_a_number() {
++        assert_eq!(header(b"@@ -2 +3,0 @@"), Some((2, 1, 0)));
++        assert_eq!(header(b"@@ -0,0 +1,2 @@ fn x()"), Some((0, 0, 2)));
++        assert_eq!(header(b"@@ -01 +1 @@"), None);
++        assert_eq!(header(b"@@ -1,1 +1,1 @@x"), None);
++        assert_eq!(header(b"@@ -1,1 +1,1@@"), None);
++        let nineteen = format!("@@ -{} +1 @@", "9".repeat(19));
++        assert_eq!(header(nineteen.as_bytes()), None);
++        let eighteen = format!("@@ -{} +1 @@", "9".repeat(18));
++        assert!(header(eighteen.as_bytes()).is_some());
++    }
++
++    #[test]
++    fn the_lines_of_a_text_drop_the_last_line_end_and_one_return() {
++        assert!(lines_of(b"").is_empty());
++        assert_eq!(lines_of(b"a\r\nb"), [b"a".as_slice(), b"b".as_slice()]);
++        assert_eq!(lines_of(b"a\n\n"), [b"a".as_slice(), b"".as_slice()]);
++        assert_eq!(lines_of(b"a\r\r\n"), [b"a\r".as_slice()]);
++    }
++
++    #[test]
++    fn a_line_of_sql_with_dashes_is_a_removed_line_and_not_a_new_file() {
++        // `--- a/` inside a hunk is a line that the change removes, because the counts say so.
++        let diff = b"--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,1 @@\n--- a/x\n-select 1;\n+select 2;\n";
++        let files = read(diff).ok().unwrap();
++        assert_eq!(files.len(), 1);
++        assert_eq!(files[0].hunks[0].body[0].sign, Sign::Old);
++        assert_eq!(files[0].hunks[0].body[0].text, b"-- a/x");
++    }
++
++    #[test]
++    fn a_blank_line_in_a_hunk_is_a_line_on_both_sides() {
++        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n x\n\n-y\n+z\n";
++        let files = read(diff).ok().unwrap();
++        let body = &files[0].hunks[0].body;
++        assert_eq!(body[1].sign, Sign::Same);
++        assert_eq!(body[1].text, b"");
++    }
++
++    #[test]
++    fn a_line_of_a_hunk_that_is_a_mark_after_it_is_part_of_the_hunk() {
++        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n";
++        let files = read(diff).ok().unwrap();
++        assert_eq!(files[0].hunks[0].body.len(), 2);
++    }
++}
++
++#[cfg(test)]
++mod more_tests {
++    use super::*;
++
++    #[test]
++    fn a_byte_order_mark_and_one_return_at_each_line_end_do_not_count() {
++        let diff = b"\xEF\xBB\xBF--- a/a.txt\r\n+++ b/a.txt\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n";
++        let files = read(diff).ok().unwrap();
++        assert_eq!(files[0].path, "a.txt");
++        assert_eq!(files[0].hunks[0].body[0].text, b"a");
++    }
++}
+diff --git a/crates/chips-touched/src/lib.rs b/crates/chips-touched/src/lib.rs
+new file mode 100644
+index 00000000..59330d39
+--- /dev/null
++++ b/crates/chips-touched/src/lib.rs
+@@ -0,0 +1,235 @@
++//! The command `chips touched <folder> <traces> <diff>`: which requirements a change touches, from the
++//! traces of day 21 and the lines of the change. It runs no test and writes no file. A requirement
++//! with no current trace gets the word `missing` or `old`, and never a word that says it is
++//! untouched, because nobody knows which lines its tests ran.
++
++mod check;
++mod form;
++mod touch;
++
++use chips_approvals::read_tests;
++use chips_core::file_bytes;
++use chips_find::Row;
++use chips_plugin::{Exit, Plugin, report};
++use chips_tests::Finder;
++use chips_trace::{Look, ReadTrace, Today, compare, read_folder};
++use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips touched <folder> <traces> <diff>";
++
++/// The largest diff that chips reads, in bytes: 64 MiB.
++const LARGEST: usize = 64 << 20;
++
++/// The plugin of `chips touched`. It holds the finders of the build, which are the second parts of
++/// the commands that find tests.
++pub struct Touched<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl Plugin for Touched<'_> {
++    fn name(&self) -> &'static str {
++        "touched"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Say which requirements a diff touches, from the traces of the tests, without running a test"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, traces, diff] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        touched(
++            Path::new(folder),
++            Path::new(traces),
++            Path::new(diff),
++            self.finders,
++            out,
++            err,
++        )
++    }
++}
++
++/// Reads the diff as bytes, with the refusals of the file: it must be a regular file of at most 64
++/// MiB. `shown` is the path as the command line has it, and it starts the line.
++fn read_diff(path: &Path, shown: &str) -> Result<Vec<u8>, String> {
++    let bytes = file_bytes(path, LARGEST).map_err(|e| format!("{shown}: {e}"))?;
++    if bytes.len() > LARGEST {
++        return Err(format!("{shown}: larger than 64 MiB"));
++    }
++    Ok(bytes)
++}
++
++/// Answers the question. Each step stops the command with its lines when it has something to say,
++/// in this order: the requirements, the tests, the folder of the traces, the form of the diff, the
++/// diff against the folder, and then the files of the traces.
++fn touched(
++    folder: &Path,
++    traces: &Path,
++    diff_path: &Path,
++    finders: &[Finder],
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let tests = match read_tests(folder, &ids, finders) {
++        Ok(tests) => tests,
++        Err(lines) => return report(err, &lines),
++    };
++    let found = match read_folder(traces) {
++        Ok(found) => found,
++        Err(lines) => return report(err, &lines),
++    };
++    let shown = diff_path.display().to_string();
++    let bytes = match read_diff(diff_path, &shown) {
++        Ok(bytes) => bytes,
++        Err(line) => return report(err, &[line]),
++    };
++    let files = match form::read(&bytes) {
++        Ok(files) => files,
++        Err(wrong) => return report(err, &[format!("{shown}:{}: {}", wrong.line, wrong.reason)]),
++    };
++    let changes = files
++        .iter()
++        .flat_map(|file| &file.hunks)
++        .flat_map(|hunk| &hunk.body)
++        .any(|body| body.sign != form::Sign::Same);
++    if !changes {
++        return report(err, &[format!("{shown}: no line of the diff changes")]);
++    }
++    let before = match check::check(folder, &files) {
++        Ok(before) => before,
++        Err(wrong) => return report(err, &[format!("{shown}:{}: {}", wrong.line, wrong.reason)]),
++    };
++    // Each file of a trace is looked at one time, however many traces name it.
++    let mut today = Today::new(folder);
++    let listed: BTreeSet<&str> = rows
++        .iter()
++        .filter_map(|row| found.get(&row.id))
++        .flat_map(|trace| trace.files.iter().map(|file| file.path.as_str()))
++        .collect();
++    let mut unclear = Vec::new();
++    for path in listed {
++        if let Look::Unclear(words) = today.look(path) {
++            unclear.push(format!("{path}: {words}"));
++        }
++    }
++    if !unclear.is_empty() {
++        return report(err, &unclear);
++    }
++    let answer = Answer {
++        rows: &rows,
++        found: &found,
++        files: &files,
++        before: &before,
++    };
++    answer.write(&tests, &mut today, out)
++}
++
++/// What the answer needs of the command: the requirements, the traces, the files of the diff and
++/// the bytes of each file before the change.
++struct Answer<'a, 'b> {
++    /// The requirements, in the order of `chips find`.
++    rows: &'a [Row],
++    /// The traces of the folder, by the id of their requirement.
++    found: &'a HashMap<String, ReadTrace>,
++    /// The files of the diff, in its order.
++    files: &'a [form::File<'b>],
++    /// The bytes of each file before the change, in the order of `files`.
++    before: &'a [Vec<u8>],
++}
++
++impl Answer<'_, '_> {
++    /// Writes one line for each requirement: its id, two spaces, and the words that say how the
++    /// diff touches it. A requirement with no word at all is `untouched`.
++    fn write(
++        &self,
++        tests: &chips_approvals::Tests,
++        today: &mut Today,
++        out: &mut dyn Write,
++    ) -> io::Result<Exit> {
++        let diff_paths: HashSet<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
++        let mut touched: BTreeMap<&str, BTreeSet<u64>> = BTreeMap::new();
++        for (file, bytes) in self.files.iter().zip(self.before) {
++            let len = form::lines_of(bytes).len() as u64;
++            touched.insert(file.path.as_str(), touch::touched(file, len));
++        }
++        for row in self.rows {
++            let mut words = Vec::new();
++            if diff_paths.contains(row.path.as_str()) {
++                words.push("document");
++            }
++            if tests
++                .places(&row.id)
++                .iter()
++                .any(|(path, _)| diff_paths.contains(path))
++            {
++                words.push("test");
++            }
++            match self.found.get(&row.id) {
++                None => words.push("missing"),
++                Some(trace) => {
++                    let diff = compare(trace, true, tests, today)?;
++                    if !diff.lines.is_empty() {
++                        words.push("old");
++                    } else if let Some(word) = trace_word(trace, &touched) {
++                        words.push(word);
++                    }
++                }
++            }
++            if words.is_empty() {
++                words.push("untouched");
++            }
++            writeln!(out, "{}  {}", row.id, words.join(" "))?;
++        }
++        Ok(Exit::Pass)
++    }
++}
++
++/// The word of a current trace: `code` when the change touches a line that the tests ran, `file`
++/// when the change has a file of the trace and touches none of its lines, and nothing otherwise.
++fn trace_word(trace: &ReadTrace, touched: &BTreeMap<&str, BTreeSet<u64>>) -> Option<&'static str> {
++    let mut file = false;
++    for trace_file in &trace.files {
++        let Some(lines) = touched.get(trace_file.path.as_str()) else {
++            continue;
++        };
++        file = true;
++        let ran = |line: &u64| {
++            trace_file
++                .lines
++                .iter()
++                .any(|(first, last)| first <= line && line <= last)
++        };
++        if lines.iter().any(ran) {
++            return Some("code");
++        }
++    }
++    file.then_some("file")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_usage_names_the_three_words() {
++        assert_eq!(USAGE, "chips touched <folder> <traces> <diff>");
++    }
++}
+diff --git a/crates/chips-touched/src/touch.rs b/crates/chips-touched/src/touch.rs
+new file mode 100644
+index 00000000..e1dd89e5
+--- /dev/null
++++ b/crates/chips-touched/src/touch.rs
+@@ -0,0 +1,110 @@
++//! The lines of the folder before the change that a diff touches. A trace has only the numbers of
++//! old lines, so a new line touches its old neighbours: the line before it and the line after it.
++//! This is a choice, and it is wrong sometimes. See DD-touched-counts-new-lines-by-their-neighbours.
++
++use crate::form::{File, Sign, cursor};
++use std::collections::BTreeSet;
++
++/// The lines of the old file that a change touches. `len` is the number of lines of the file before
++/// the change. A new file has `len` 0, so it touches no line.
++pub fn touched(file: &File<'_>, len: u64) -> BTreeSet<u64> {
++    let mut set = BTreeSet::new();
++    for hunk in &file.hunks {
++        let mut old = cursor(hunk);
++        let mut block = Block::default();
++        for body in &hunk.body {
++            match body.sign {
++                Sign::Same => {
++                    block.flush(&mut set, len);
++                    old += 1;
++                }
++                Sign::Old => {
++                    block.start_if_empty(old);
++                    block.removes.push(old);
++                    old += 1;
++                }
++                Sign::New => {
++                    block.start_if_empty(old);
++                    block.adds += 1;
++                }
++            }
++        }
++        block.flush(&mut set, len);
++    }
++    set
++}
++
++/// The lines of the hunk that follow each other and are not the same on both sides.
++#[derive(Default)]
++struct Block {
++    /// The old lines that the block removes.
++    removes: Vec<u64>,
++    /// How many lines the block adds.
++    adds: u64,
++    /// The number of the old line where the block starts.
++    start: u64,
++}
++
++impl Block {
++    /// Remembers where the block starts, when it has no line yet.
++    fn start_if_empty(&mut self, old: u64) {
++        if self.removes.is_empty() && self.adds == 0 {
++            self.start = old;
++        }
++    }
++
++    /// Adds the lines that the block touches to `set`, and makes the block empty. A block with a
++    /// removed line touches only the removed lines. A block with only new lines touches the old
++    /// line before it and the old line after it, when there are such lines.
++    fn flush(&mut self, set: &mut BTreeSet<u64>, len: u64) {
++        if !self.removes.is_empty() {
++            set.extend(self.removes.iter().copied());
++        } else if self.adds > 0 {
++            if self.start > 1 {
++                set.insert(self.start - 1);
++            }
++            if self.start <= len {
++                set.insert(self.start);
++            }
++        }
++        *self = Block::default();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::form;
++
++    /// The touched lines of the only file of `diff`, where `len` lines are there before the change.
++    fn lines_touched(diff: &[u8], len: u64) -> Vec<u64> {
++        let files = form::read(diff).ok().unwrap();
++        touched(&files[0], len).into_iter().collect()
++    }
++
++    #[test]
++    fn a_new_line_at_the_start_or_the_end_touches_one_old_line() {
++        let start = b"--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+new\n";
++        assert_eq!(lines_touched(start, 3), [1]);
++        let end = b"--- a/a\n+++ b/a\n@@ -3,0 +4 @@\n+new\n";
++        assert_eq!(lines_touched(end, 3), [3]);
++    }
++
++    #[test]
++    fn a_new_line_in_the_middle_touches_its_two_neighbours() {
++        let middle = b"--- a/a\n+++ b/a\n@@ -4,0 +5 @@\n+new\n";
++        assert_eq!(lines_touched(middle, 9), [4, 5]);
++    }
++
++    #[test]
++    fn a_block_with_a_removed_line_touches_only_the_removed_lines() {
++        let diff = b"--- a/a\n+++ b/a\n@@ -2,3 +2,3 @@\n x\n-old\n+new\n y\n";
++        assert_eq!(lines_touched(diff, 9), [3]);
++    }
++
++    #[test]
++    fn a_new_file_touches_no_line() {
++        let diff = b"--- /dev/null\n+++ b/a\n@@ -0,0 +1,2 @@\n+x\n+y\n";
++        assert!(lines_touched(diff, 0).is_empty());
++    }
++}
+diff --git a/crates/chips-graph/src/traces.rs b/crates/chips-trace/src/folder.rs
+similarity index 88%
+rename from crates/chips-graph/src/traces.rs
+rename to crates/chips-trace/src/folder.rs
+index 8e2ff6cf..329fb6c7 100644
+--- a/crates/chips-graph/src/traces.rs
++++ b/crates/chips-trace/src/folder.rs
+@@ -1,9 +1,9 @@
+-//! The folder of the traces that `chips graph` reads. Each name in it is `<id>.txt`, and it is a
+-//! trace for that id. A name that breaks this is one line for standard error, and chips answers
+-//! nothing.
++//! The folder of the traces of day 21, read as a whole. `chips graph` and `chips touched` both read
++//! it, so the rules are here once. Each name in it is `<id>.txt`, and it is a trace for that id. A
++//! name that breaks this is one line for standard error, and the reader gives no answer.
+ 
++use crate::{ReadTrace, read_trace_file};
+ use chips_core::is_id;
+-use chips_trace::{ReadTrace, read_trace_file};
+ use std::collections::HashMap;
+ use std::ffi::OsString;
+ use std::fs;
+@@ -17,7 +17,7 @@ use std::path::Path;
+ /// # Errors
+ ///
+ /// The lines for standard error, when a name is wrong or the folder cannot be listed.
+-pub fn read(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
++pub fn read_folder(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
+     let shown = traces.to_string_lossy().into_owned();
+     let names = match list(traces) {
+         Ok(names) => names,
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+index f0f0db80..85848024 100644
+--- a/crates/chips-trace/src/lib.rs
++++ b/crates/chips-trace/src/lib.rs
+@@ -7,10 +7,12 @@
+ //! clock.
+ 
+ mod coverage;
++mod folder;
+ mod paths;
+ mod today;
+ mod trace_file;
+ 
++pub use folder::read_folder;
+ pub use today::{Difference, Look, Today, compare};
+ pub use trace_file::{ReadTrace, TraceFile, number};
+ 
+@@ -19,7 +21,8 @@ use chips_core::{file_bytes, is_id};
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_tests::Finder;
+ use coverage::{Record, read_report};
+-use paths::{Disk, Missing, clear_form, folder_forms, full_rest, is_full, read_counted, slashes};
++pub use paths::{Disk, Missing, clear_form};
++use paths::{folder_forms, full_rest, is_full, read_counted, slashes};
+ use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index a7a76890..4650b88d 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -20,6 +20,7 @@ chips-debts = { path = "../chips-debts" }
+ chips-approvals = { path = "../chips-approvals" }
+ chips-trace = { path = "../chips-trace" }
+ chips-graph = { path = "../chips-graph" }
++chips-touched = { path = "../chips-touched" }
+ chips-full-gate = { path = "../chips-full-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-rust-tests = { path = "../chips-rust-tests" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 456ec237..ca81ff99 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -26,12 +26,13 @@ fn main() -> ExitCode {
+     let trace = chips_trace::Trace { finders: &finders };
+     let check_trace = chips_trace::CheckTrace { finders: &finders };
+     let graph = chips_graph::Graph { finders: &finders };
++    let touched = chips_touched::Touched { finders: &finders };
+     // The gate questions of this build. The full gate asks each one before it answers.
+     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 25] = [
++    let plugins: [&dyn Plugin; 26] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -55,6 +56,7 @@ fn main() -> ExitCode {
+         &trace,
+         &check_trace,
+         &graph,
++        &touched,
+         &chips_ask::Ask,
+         &chips_ask::Reply,
+     ];
+-- 
+2.45.1.windows.1
+
+
+From 17598937de21ba933c4d74c2af843de9bd33d8ad Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 06:01:39 +1100
+Subject: [PATCH 2/2] Day 22, try 2: repair the review points of chips touched
+
+- form.rs: a second copy of a file is wrong at its --- line, whatever the
+  lines after it say. Unit tests cover a missing +++, a text line, a bad
+  path and another path; a new file stays at its +++ line.
+- check.rs: a new file's name is checked with the Disk that check() has,
+  not with a copy of its walk. NotThere and OtherCapitals are free names.
+- chips-trace today.rs: unclear_lines, shared by chips graph and chips
+  touched. chips graph output is unchanged (all cases pass).
+- lib.rs: trace_word finds a line in a run by binary search.
+- today.rs: the header names chips touched too.
+- form.rs: a test shows that a mark after the last line of a hunk belongs
+  to it; the test module is one module; the usage test that compared a
+  constant with itself is gone.
+
+Each new unit test was shown to fail with its error planted: P1 early
+duplicate check, P2 other capitals taken, P3 unclear lines listing gone
+files, P4 run search on the first number, P5 mark loop removed.
+
+Checks run:
+- cargo test --offline -q -p chips --test days: all days pass (Windows).
+- cargo test --offline -q --workspace: all unit tests pass.
+- cargo fmt --check: pass.
+- cargo clippy --offline --all-targets -- -D warnings: pass.
+Linux-only cases were not run on this machine.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-graph/src/lib.rs     | 15 ++-----
+ crates/chips-touched/src/check.rs | 69 ++++++++++---------------------
+ crates/chips-touched/src/form.rs  | 41 +++++++++++++++---
+ crates/chips-touched/src/lib.rs   | 36 +++++++---------
+ crates/chips-trace/src/lib.rs     |  2 +-
+ crates/chips-trace/src/today.rs   | 64 ++++++++++++++++++++++++++--
+ 6 files changed, 136 insertions(+), 91 deletions(-)
+
+diff --git a/crates/chips-graph/src/lib.rs b/crates/chips-graph/src/lib.rs
+index 0af7d99d..bfc71a3d 100644
+--- a/crates/chips-graph/src/lib.rs
++++ b/crates/chips-graph/src/lib.rs
+@@ -12,8 +12,8 @@ use answer::Entry;
+ use chips_approvals::read_tests;
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_tests::Finder;
+-use chips_trace::{Look, Today, compare, file_of, read_folder};
+-use std::collections::{BTreeSet, HashSet};
++use chips_trace::{Look, Today, compare, file_of, read_folder, unclear_lines};
++use std::collections::HashSet;
+ use std::ffi::{OsStr, OsString};
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -123,16 +123,7 @@ fn graph(
+         .iter()
+         .filter_map(|row| found.get(&row.id).map(|trace| (row, trace)))
+         .collect();
+-    let paths: BTreeSet<&str> = listed
+-        .iter()
+-        .flat_map(|(_, trace)| trace.files.iter().map(|file| file.path.as_str()))
+-        .collect();
+-    let mut unclear = Vec::new();
+-    for path in paths {
+-        if let Look::Unclear(words) = today.look(path) {
+-            unclear.push(format!("{path}: {words}"));
+-        }
+-    }
++    let unclear = unclear_lines(&mut today, listed.iter().map(|(_, trace)| *trace));
+     if !unclear.is_empty() {
+         return report(err, &unclear);
+     }
+diff --git a/crates/chips-touched/src/check.rs b/crates/chips-touched/src/check.rs
+index 9f2a59d3..776a38b3 100644
+--- a/crates/chips-touched/src/check.rs
++++ b/crates/chips-touched/src/check.rs
+@@ -5,9 +5,7 @@
+ use crate::form::{File, Kind, Sign, Wrong, cursor, lines_of};
+ use chips_core::open_regular;
+ use chips_trace::{Disk, Missing};
+-use std::ffi::OsStr;
+-use std::fs;
+-use std::io::{self, Read};
++use std::io::Read;
+ use std::path::Path;
+ 
+ /// Checks each file of the diff against the folder, and gives the bytes of each file before the
+@@ -22,7 +20,8 @@ pub fn check(folder: &Path, files: &[File<'_>]) -> Result<Vec<Vec<u8>>, Wrong> {
+     for file in files {
+         let bytes = match file.kind {
+             Kind::New => {
+-                name_is_free(folder, &file.path).map_err(|reason| Wrong::at(file.plus, reason))?;
++                name_is_free(&mut disk, &file.path)
++                    .map_err(|reason| Wrong::at(file.plus, reason))?;
+                 Vec::new()
+             }
+             Kind::Changed | Kind::Removed => read_before(&mut disk, &file.path)
+@@ -90,50 +89,25 @@ fn read_before(disk: &mut Disk, rel: &str) -> Result<Vec<u8>, String> {
+     Ok(bytes)
+ }
+ 
+-/// Whether nothing of the folder has the path of a new file. Each part that is there must be a
+-/// folder, and the last part must not be there at all. A name with other capitals is another name.
+-fn name_is_free(folder: &Path, rel: &str) -> Result<(), String> {
+-    let parts: Vec<&str> = rel.split('/').collect();
+-    let mut at = folder.to_path_buf();
+-    for (index, part) in parts.iter().enumerate() {
+-        let last = index + 1 == parts.len();
+-        let entries = match fs::read_dir(&at) {
+-            Ok(entries) => entries,
+-            // A folder that is not there has no part of the path in it.
+-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+-            Err(e) => return Err(format!("the disk does not say what is there: {e}")),
+-        };
+-        let mut found = false;
+-        for entry in entries {
+-            let entry = entry.map_err(|e| format!("the disk does not say what is there: {e}"))?;
+-            if entry.file_name() == OsStr::new(part) {
+-                found = true;
+-                break;
+-            }
+-        }
+-        if !found {
+-            return Ok(());
+-        }
+-        let next = at.join(part);
+-        let meta = fs::symlink_metadata(&next)
+-            .map_err(|e| format!("the disk does not say what is there: {e}"))?;
+-        if meta.file_type().is_symlink() {
+-            return Err("a link of this name is there".to_string());
++/// Whether nothing of the folder has the path of a new file. The disk answers for the whole path:
++/// a part that is not there, or a name with other capitals, means that the rest is free. Each
++/// other answer is a reason why the name is taken.
++fn name_is_free(disk: &mut Disk, rel: &str) -> Result<(), String> {
++    match disk.locate(rel) {
++        Err(Missing::NotThere | Missing::OtherCapitals) => Ok(()),
++        Ok(_) => Err("something of this name is there".to_string()),
++        Err(Missing::Link) => Err("a link is in the way of this path".to_string()),
++        Err(Missing::NotRegular) => {
++            Err("a folder of this name is there, or a part of the path is not a folder".to_string())
+         }
+-        if last {
+-            return Err("something of this name is there".to_string());
+-        }
+-        if !meta.is_dir() {
+-            return Err("a part of its path is not a folder".to_string());
+-        }
+-        at = next;
++        Err(Missing::Unreadable(e)) => Err(format!("the disk does not say what is there: {e}")),
+     }
+-    Ok(())
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use std::fs;
+ 
+     /// A folder for one test, below the target folder of this build. It is made empty first.
+     fn test_folder(name: &str) -> std::path::PathBuf {
+@@ -149,12 +123,13 @@ mod tests {
+     #[test]
+     fn a_new_file_needs_a_name_that_is_not_there_and_parts_that_are_folders() {
+         let root = test_folder("new-name");
+-        assert!(name_is_free(&root, "src/key.rs").is_ok());
+-        assert!(name_is_free(&root, "docs/new/key.rs").is_ok());
+-        assert!(name_is_free(&root, "src/door.rs").is_err());
+-        assert!(name_is_free(&root, "src").is_err());
+-        assert!(name_is_free(&root, "src/door.rs/x").is_err());
++        let mut disk = Disk::new(&root);
++        assert!(name_is_free(&mut disk, "src/key.rs").is_ok());
++        assert!(name_is_free(&mut disk, "docs/new/key.rs").is_ok());
++        assert!(name_is_free(&mut disk, "src/door.rs").is_err());
++        assert!(name_is_free(&mut disk, "src").is_err());
++        assert!(name_is_free(&mut disk, "src/door.rs/x").is_err());
+         // A name with other capitals is another name, as the puzzle says.
+-        assert!(name_is_free(&root, "src/Door.rs").is_ok());
++        assert!(name_is_free(&mut disk, "src/Door.rs").is_ok());
+     }
+ }
+diff --git a/crates/chips-touched/src/form.rs b/crates/chips-touched/src/form.rs
+index e5b73b19..32e4fbee 100644
+--- a/crates/chips-touched/src/form.rs
++++ b/crates/chips-touched/src/form.rs
+@@ -178,6 +178,12 @@ fn read_file<'a>(
+ ) -> Result<(File<'a>, usize), Wrong> {
+     let minus = at + 1;
+     let old = side(&lines[at][4..], b"a/").map_err(|reason| Wrong::at(minus, reason))?;
++    // A second copy is wrong at its `--- ` line, whatever the lines after it say.
++    if let Some(path) = &old
++        && seen.contains(path)
++    {
++        return Err(Wrong::at(minus, "the file is in the diff two times"));
++    }
+     let plus_at = at + 1;
+     let Some(&plus_line) = lines.get(plus_at).filter(|line| line.starts_with(b"+++ ")) else {
+         return Err(Wrong::at(plus_at + 1, "the line after --- is not +++"));
+@@ -441,16 +447,39 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_line_of_a_hunk_that_is_a_mark_after_it_is_part_of_the_hunk() {
+-        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n";
++    fn a_mark_after_the_last_line_of_a_hunk_belongs_to_that_hunk() {
++        // The mark after `+b` is part of the first hunk. Without it, the next hunk would follow a
++        // line of text, and chips would refuse the diff.
++        let diff = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n@@ -5 +5 @@\n-c\n+d\n";
+         let files = read(diff).ok().unwrap();
++        assert_eq!(files[0].hunks.len(), 2);
+         assert_eq!(files[0].hunks[0].body.len(), 2);
+     }
+-}
+ 
+-#[cfg(test)]
+-mod more_tests {
+-    use super::*;
++    #[test]
++    fn a_second_copy_of_a_changed_file_is_wrong_at_its_first_line_whatever_follows() {
++        // The second `--- ` of a.txt is line 6, and each line after it is wrong in another way.
++        let first = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n";
++        for tail in [
++            "",
++            "text\n",
++            "+++ b/a.txt\n",
++            "+++ b/\n",
++            "+++ b/other.txt\n@@ -1 +1 @@\n-a\n+b\n",
++        ] {
++            let diff = format!("{first}--- a/a.txt\n{tail}");
++            let wrong = read(diff.as_bytes()).err().unwrap();
++            assert_eq!(wrong.line, 6, "{tail:?}: {}", wrong.reason);
++        }
++    }
++
++    #[test]
++    fn a_second_copy_of_a_new_file_is_wrong_at_its_plus_line() {
++        // A new file has its path on the `+++ ` line, so that is the line that is wrong.
++        let first = "--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+x\n";
++        let diff = format!("{first}--- /dev/null\n+++ b/\n");
++        assert_eq!(read(diff.as_bytes()).err().unwrap().line, 6);
++    }
+ 
+     #[test]
+     fn a_byte_order_mark_and_one_return_at_each_line_end_do_not_count() {
+diff --git a/crates/chips-touched/src/lib.rs b/crates/chips-touched/src/lib.rs
+index 59330d39..f02eb581 100644
+--- a/crates/chips-touched/src/lib.rs
++++ b/crates/chips-touched/src/lib.rs
+@@ -12,7 +12,7 @@ use chips_core::file_bytes;
+ use chips_find::Row;
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_tests::Finder;
+-use chips_trace::{Look, ReadTrace, Today, compare, read_folder};
++use chips_trace::{ReadTrace, Today, compare, read_folder, unclear_lines};
+ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -119,17 +119,7 @@ fn touched(
+     };
+     // Each file of a trace is looked at one time, however many traces name it.
+     let mut today = Today::new(folder);
+-    let listed: BTreeSet<&str> = rows
+-        .iter()
+-        .filter_map(|row| found.get(&row.id))
+-        .flat_map(|trace| trace.files.iter().map(|file| file.path.as_str()))
+-        .collect();
+-    let mut unclear = Vec::new();
+-    for path in listed {
+-        if let Look::Unclear(words) = today.look(path) {
+-            unclear.push(format!("{path}: {words}"));
+-        }
+-    }
++    let unclear = unclear_lines(&mut today, rows.iter().filter_map(|row| found.get(&row.id)));
+     if !unclear.is_empty() {
+         return report(err, &unclear);
+     }
+@@ -211,25 +201,29 @@ fn trace_word(trace: &ReadTrace, touched: &BTreeMap<&str, BTreeSet<u64>>) -> Opt
+             continue;
+         };
+         file = true;
+-        let ran = |line: &u64| {
+-            trace_file
+-                .lines
+-                .iter()
+-                .any(|(first, last)| first <= line && line <= last)
+-        };
+-        if lines.iter().any(ran) {
++        if lines.iter().any(|line| ran(&trace_file.lines, *line)) {
+             return Some("code");
+         }
+     }
+     file.then_some("file")
+ }
+ 
++/// Whether a line is in one of the runs of a trace. The runs are in order and do not overlap, so
++/// the first run that ends at or after the line is the only one that can hold it.
++fn ran(runs: &[(u64, u64)], line: u64) -> bool {
++    let next = runs.partition_point(|(_, last)| *last < line);
++    runs.get(next).is_some_and(|(first, _)| *first <= line)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn the_usage_names_the_three_words() {
+-        assert_eq!(USAGE, "chips touched <folder> <traces> <diff>");
++    fn a_line_is_in_a_run_only_between_its_first_and_last_number() {
++        let runs = [(4, 6), (9, 9), (12, 20)];
++        let ran_at: Vec<u64> = (1..=21).filter(|line| ran(&runs, *line)).collect();
++        assert_eq!(ran_at, [4, 5, 6, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
++        assert!(!ran(&[], 1));
+     }
+ }
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+index 85848024..aaa2b693 100644
+--- a/crates/chips-trace/src/lib.rs
++++ b/crates/chips-trace/src/lib.rs
+@@ -13,7 +13,7 @@ mod today;
+ mod trace_file;
+ 
+ pub use folder::read_folder;
+-pub use today::{Difference, Look, Today, compare};
++pub use today::{Difference, Look, Today, compare, unclear_lines};
+ pub use trace_file::{ReadTrace, TraceFile, number};
+ 
+ use chips_approvals::{Tests, read_tests};
+diff --git a/crates/chips-trace/src/today.rs b/crates/chips-trace/src/today.rs
+index 9767469b..57b59c2d 100644
+--- a/crates/chips-trace/src/today.rs
++++ b/crates/chips-trace/src/today.rs
+@@ -1,11 +1,11 @@
+-//! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`
+-//! and `chips graph` both ask these questions, so each one is answered here, and each file is read
+-//! one time however many traces name it.
++//! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`,
++//! `chips graph` and `chips touched` all ask these questions, so each one is answered here, and each
++//! file is read one time however many traces name it.
+ 
+ use crate::paths::{Disk, Missing, read_counted};
+ use crate::trace_file::ReadTrace;
+ use chips_approvals::Tests;
+-use std::collections::HashMap;
++use std::collections::{BTreeSet, HashMap};
+ use std::io;
+ use std::path::Path;
+ 
+@@ -65,6 +65,25 @@ impl Today {
+     }
+ }
+ 
++/// The lines for the files of the traces that chips cannot read: `<path>: <words>`, one for each
++/// path, in the order of the bytes of the paths. An empty list means that each file can be read.
++pub fn unclear_lines<'t>(
++    today: &mut Today,
++    traces: impl IntoIterator<Item = &'t ReadTrace>,
++) -> Vec<String> {
++    let paths: BTreeSet<&str> = traces
++        .into_iter()
++        .flat_map(|trace| trace.files.iter().map(|file| file.path.as_str()))
++        .collect();
++    let mut unclear = Vec::new();
++    for path in paths {
++        if let Look::Unclear(words) = today.look(path) {
++            unclear.push(format!("{path}: {words}"));
++        }
++    }
++    unclear
++}
++
+ /// How a trace differs from today. `lines` are the reasons that it is not current, in the words of
+ /// `chips check-trace`. `unclear` are the files that chips cannot read, and then there is no answer.
+ #[derive(Debug, Default)]
+@@ -107,3 +126,40 @@ pub fn compare(
+     }
+     Ok(diff)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::trace_file::TraceFile;
++    use std::fs;
++
++    /// A trace of `requirement` that names each of `paths` with one line that ran.
++    fn trace(paths: &[&str]) -> ReadTrace {
++        ReadTrace {
++            requirement: "RQ-one-door".to_string(),
++            tests_sha256: String::new(),
++            files: paths
++                .iter()
++                .map(|path| TraceFile {
++                    path: path.to_string(),
++                    sha256: String::new(),
++                    lines: vec![(1, 1)],
++                })
++                .collect(),
++        }
++    }
++
++    #[test]
++    fn a_missing_file_of_a_trace_is_no_unclear_line_and_a_readable_one_is_none_either() {
++        // A missing file is `Gone`, which the commands report as a difference, and not as a file
++        // that chips cannot read. So the unclear lines are empty here.
++        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/today-tests/unclear");
++        let _ = fs::remove_dir_all(&root);
++        fs::create_dir_all(root.join("src")).unwrap();
++        fs::write(root.join("src/a.rs"), b"x\n").unwrap();
++        let mut today = Today::new(&root);
++        let first = trace(&["src/b.rs", "src/a.rs"]);
++        let second = trace(&["src/b.rs", "src/c.rs"]);
++        assert!(unclear_lines(&mut today, [&first, &second]).is_empty());
++    }
++}
+-- 
+2.45.1.windows.1
+
