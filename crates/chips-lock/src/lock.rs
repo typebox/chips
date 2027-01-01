@@ -1,6 +1,7 @@
 //! Reads a folder that holds one file for each requirement: the lock `chips.lock` of the receipts,
-//! the folder `chips.waivers` of the waivers, and the folder `chips.debts` of the debts. `chips save`
-//! reads the lock and writes one receipt into it. The gates only read.
+//! the folder `chips.waivers` of the waivers, the folder `chips.debts` of the debts, and the folder
+//! `chips.approvals` of the approvals. `chips save` reads the lock and writes one receipt into it.
+//! The gates only read.
 
 use chips_core::{
     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
@@ -62,6 +63,11 @@ pub struct Folder<T> {
     /// of the document. `read_folder` does not open these: [`read_signatures`] does. A kind with no
     /// signatures has none.
     pub signatures: BTreeMap<String, PathBuf>,
+    /// Whether `<folder>` has a name of this kind, in any capitals or as a link or a file, or when
+    /// chips cannot list `<folder>` to tell. Then there is a problem or a folder of this kind, and a
+    /// question reads it. When this is false, the folder is not there, and the question has no
+    /// line to give.
+    pub present: bool,
 }
 
 /// A document of a folder, with its bytes and its values.
@@ -87,6 +93,7 @@ pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Fol
         problems: Vec::new(),
         docs: BTreeMap::new(),
         signatures: BTreeMap::new(),
+        present: false,
     };
     fill(folder, kind, ids, &mut read);
     // Every way that `fill` ends comes here, so the problems are in one order for each one.
@@ -99,13 +106,23 @@ pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Fol
 fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, dir: &mut Folder<T>) {
     let name = kind.name;
     // When the folder cannot be read, chips does not know whether there is a folder of this name.
-    let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
+    let listed = fs::read_dir(folder).and_then(|listing| {
         listing
             .map(|entry| entry.map(|entry| entry.file_name()))
-            .collect()
-    }) {
-        Ok(entries) => entries,
+            .collect::<io::Result<Vec<OsString>>>()
+    });
+    let entries: Vec<OsString> = match listed {
+        Ok(entries) => {
+            dir.present = entries.iter().any(|entry| {
+                entry
+                    .to_str()
+                    .is_some_and(|text| text.eq_ignore_ascii_case(name))
+            });
+            entries
+        }
         Err(e) => {
+            // A folder that cannot be listed may be a folder of this kind, so it counts as present.
+            dir.present = true;
             let line = format!("{name}: cannot read the folder {}: {e}", folder.display());
             dir.problems.push((name.into(), line));
             return;

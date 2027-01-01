@@ -182,14 +182,31 @@ pub fn compare_receipt<'a>(
 /// after the lines that are there already. It returns the inputs when `wrong` is still empty, and
 /// nothing when there is one or more lines.
 pub fn read_inputs(build: &Path, signers: &Path, wrong: &mut Vec<String>) -> Option<Inputs> {
-    let build_sha256 = read_build(build).map_err(|line| wrong.push(line));
-    let signers = read_list(signers).map_err(|line| wrong.push(line));
-    match (build_sha256, signers, wrong.is_empty()) {
-        (Ok(build_sha256), Ok(signers), true) => Some(Inputs {
+    read_inputs_from(build, signers, read_signer_bytes(signers), wrong)
+}
+
+/// The same as [`read_inputs`], when the bytes of the list of signers are read already, by
+/// [`read_signer_bytes`]. The full gate reads them once, before its gate questions, and gives the
+/// same bytes to each question and to this function. The lines are the same as [`read_inputs`]
+/// gives: the build first, then the list.
+pub fn read_inputs_from(
+    build: &Path,
+    signers: &Path,
+    signer_bytes: Result<Vec<u8>, String>,
+    wrong: &mut Vec<String>,
+) -> Option<Inputs> {
+    let build_sha256 = read_build(build);
+    let signers = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
+    match (build_sha256, signers) {
+        (Ok(build_sha256), Ok(signers)) if wrong.is_empty() => Some(Inputs {
             build_sha256,
             signers,
         }),
-        _ => None,
+        (build_sha256, signers) => {
+            wrong.extend(build_sha256.err());
+            wrong.extend(signers.err());
+            None
+        }
     }
 }
 
@@ -220,7 +237,7 @@ pub fn write_answer(
 
 /// Reads the build, which is a file of any size: it is read in parts, and the answer is its
 /// fingerprint. The error is the line for standard error, which starts with the path as typed.
-pub fn read_build(build: &Path) -> Result<String, String> {
+fn read_build(build: &Path) -> Result<String, String> {
     open_regular(build)
         .and_then(sha256_hex)
         .map_err(|e| format!("{}: {e}", build.display()))
@@ -242,20 +259,13 @@ pub fn read_signer_bytes(signers: &Path) -> Result<Vec<u8>, String> {
 /// # Errors
 ///
 /// The line for standard error, when the bytes are not a list of signers of the form chips reads.
-pub fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
+fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
     parse_signers(text).ok_or_else(|| {
         format!(
             "{}: not a list of signers of the form chips reads",
             signers.display()
         )
     })
-}
-
-/// Reads the list of signers. The error is the line for standard error, which starts with the name
-/// of the file as typed.
-fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
-    let text = read_signer_bytes(signers)?;
-    parse_signer_list(signers, &text)
 }
 
 /// Gives the answer of the gate. The requirements come first, as `chips find` reads them, and when

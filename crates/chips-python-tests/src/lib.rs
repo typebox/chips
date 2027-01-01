@@ -44,7 +44,7 @@ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
     chips_tests::from_find(folder, tests_for)
 }
 
-/// The second part of [`list`]: the tests in Python of the requirements `ids`. Each file with a name
+/// The second part of `list`: the tests in Python of the requirements `ids`. Each file with a name
 /// that ends with `.py` below `src`, `test` or `tests` is read once.
 ///
 /// # Errors

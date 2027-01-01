@@ -45,6 +45,7 @@ version = "0.0.0"
 dependencies = [
  "chips-core",
  "chips-find",
+ "chips-gate",
  "chips-lock",
  "chips-plugin",
  "chips-tests",

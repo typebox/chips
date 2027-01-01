@@ -6,15 +6,15 @@
 //! tests come from the parts of the four commands that find them, which the build gives here.
 
 use chips_core::{
-    APPROVAL_MAX, APPROVAL_PURPOSE, Check, Refusal, check_signature, is_id, list_of, parse_signers,
-    read_approval, sha256_hex,
+    APPROVAL_MAX, APPROVAL_PURPOSE, Refusal, is_id, list_of, parse_signers, read_approval,
+    sha256_hex,
 };
+use chips_gate::check_signed;
 use chips_lock::{Kind, read_folder, read_signatures};
 use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
 use chips_tests::{Finder, Wrong};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
-use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -138,20 +138,6 @@ fn read_tests(
     Ok(tests)
 }
 
-/// Whether `folder` has an entry whose name is `chips.approvals` in any capitals. Such an entry,
-/// as a link or a file, counts as the folder here, so that the question reads it and says why it is
-/// wrong.
-fn folder_named(folder: &Path) -> bool {
-    fs::read_dir(folder).is_ok_and(|listing| {
-        listing.flatten().any(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case(APPROVALS.name))
-        })
-    })
-}
-
 /// The plugin of `chips approval`. It holds the finders of the build, which are the second parts of
 /// the commands that find tests.
 pub struct Approval<'a> {
@@ -225,18 +211,20 @@ impl GateQuestion for Approvals<'_> {
     }
 
     /// Reads the folder, then the tests, and compares each approval with today. The tests are read
-    /// only when the folder is there. A finding has the word of its point and its reason, and a yes
-    /// has the name of the signer.
+    /// only when the folder is there, and `read_folder` says whether it is, from the one listing that
+    /// it makes. A folder that cannot be listed is a line in `unclear`, never a folder with no
+    /// approval. A finding has the word of its point and its reason, and a yes has the name of the
+    /// signer.
     fn ask(&self, input: &Input<'_>) -> Answer {
-        if !folder_named(input.folder) {
-            return Answer::default();
-        }
         let ids: HashSet<&str> = input
             .requirements
             .iter()
             .map(|req| req.id.as_str())
             .collect();
         let mut folder = read_folder(input.folder, &APPROVALS, &ids);
+        if !folder.present {
+            return Answer::default();
+        }
         let signatures = read_signatures(&mut folder);
         let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
         let tests = match read_tests(input.folder, &ids, self.finders) {
@@ -278,26 +266,19 @@ impl GateQuestion for Approvals<'_> {
                         )),
                         Err(e) => points.push(("approval-tests", format!("cannot read them: {e}"))),
                     }
-                    match signatures.get(id) {
-                        None => points.push((
+                    match check_signed(
+                        signatures.get(id),
+                        &signers,
+                        APPROVAL_PURPOSE,
+                        &stored.bytes,
+                        "approval",
+                    ) {
+                        Ok(Ok(name)) => approved = Some(name.to_string()),
+                        Ok(Err(reason)) => points.push(("approval-signature", reason)),
+                        Err(e) => points.push((
                             "approval-signature",
-                            "there is no signature next to the approval".into(),
+                            format!("cannot read the approval: {e}"),
                         )),
-                        Some(signature) => match check_signature(
-                            signature,
-                            &signers,
-                            APPROVAL_PURPOSE,
-                            &stored.bytes[..],
-                        ) {
-                            Ok(Check::Yes(name)) => approved = Some(name.to_string()),
-                            Ok(Check::No(reason)) => {
-                                points.push(("approval-signature", reason.why().into()));
-                            }
-                            Err(e) => points.push((
-                                "approval-signature",
-                                format!("cannot read the approval: {e}"),
-                            )),
-                        },
                     }
                 }
             }
@@ -329,7 +310,27 @@ mod tests {
     use super::*;
     use chips_plugin::{Line, Requirement};
     use chips_tests::{Listing, Test};
+    use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_an_unclear_line_and_never_no_approval() {
+        // The folder does not exist, so its listing fails. The question must not say that no one
+        // approved the requirement, and it must give a line that starts with the folder's name.
+        let folder = test_folder("not-listed").join("no-such-folder");
+        let finders: [Finder; 1] = [no_tests];
+        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+        let answer = Approvals { finders: &finders }.ask(&input(&folder, &requirements));
+        assert!(
+            answer.findings.is_empty() && answer.yes.is_empty(),
+            "{answer:?}"
+        );
+        assert_eq!(answer.unclear.len(), 1, "{answer:?}");
+        assert!(
+            answer.unclear[0].starts_with("chips.approvals: cannot read the folder "),
+            "{answer:?}"
+        );
+    }
 
     /// The fingerprint of `text`, as `sha256sum` prints it.
     fn fp(text: &[u8]) -> String {

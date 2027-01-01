@@ -59,8 +59,16 @@ pub struct Line {
 pub struct Answer {
     /// The lines for the files that the question refuses. Each line has the form of standard
     /// error: the path, `: ` and the reason, or `<path>:<line>: ` and the reason when a line is to
-    /// blame. They are in the order of the bytes of the paths. A line here means that the full gate
-    /// has no answer: it ends with 3, and it shows no finding.
+    /// blame. A line here means that the full gate has no answer: it ends with 3, and it shows no
+    /// finding.
+    ///
+    /// The full gate does not sort these lines. It puts the lines of each question after those of
+    /// the question before, in the order of the list of the build, and it keeps the order that each
+    /// question gives. So a question gives its lines in the order that its output needs. The
+    /// debts and the folder of the approvals sort their lines by the bytes of the path, because
+    /// `read_folder` does. The tests of the approvals come in the order of the commands that find
+    /// them, each command in the order of its own lines, and the lines that chips adds for a `\`
+    /// in a path come last, in the order of the bytes of the paths.
     pub unclear: Vec<String>,
     /// Each point that makes the answer no, by the id of its requirement.
     pub findings: Vec<Line>,
@@ -86,8 +94,13 @@ pub struct Input<'a> {
     pub folder: &'a Path,
     /// Each requirement of the list, in the order of the bytes of the ids.
     pub requirements: &'a [Requirement],
-    /// The bytes of `<signers>`. They are empty when chips cannot read the file, and then the full
-    /// gate has no answer anyway.
+    /// The bytes of `<signers>`, as the full gate read them one time. They are empty when chips
+    /// cannot read the file.
+    ///
+    /// A question reads them with `chips_core::parse_signers`. When the list has another form, or
+    /// when the bytes are empty, that gives no list, and the question must then treat it as a list
+    /// with no one in it. It must not give a line for the list, because the full gate has one
+    /// already and then gives no answer at all.
     pub signers: &'a [u8],
     /// The date of the command, as `YYYY-MM-DD`.
     pub today: &'a [u8],
@@ -105,10 +118,19 @@ pub trait GateQuestion {
     /// Asks the question about the folder of `input`.
     ///
     /// The question reads its own folder, and it must handle these cases itself, because the full
-    /// gate leaves them to it. `chips_lock::read_folder` does all of them:
+    /// gate leaves them to it. `chips_lock::read_folder` does them all, and it lists the folder one
+    /// time, so a question asks it first and does not list the folder again:
     /// - when the folder is a link, a file, or has a capital in its name, it is a line in `unclear`;
-    /// - a folder that is not there gives [`Answer::default`];
-    /// - a file that cannot be read is a line in `unclear`.
+    /// - a folder that is not there has `present` false, and then the question gives
+    ///   [`Answer::default`];
+    /// - a folder that cannot be listed is a line in `unclear`, and the question never reads it as
+    ///   a folder with no approval;
+    /// - a file that cannot be read, or that has the wrong form, is a line in `unclear`.
+    ///
+    /// A folder with signatures is read in two steps. `read_folder` names each signature and does
+    /// not open it, and `chips_lock::read_signatures` opens each one and gives its problems too.
+    /// A question that checks a signature uses `chips_gate::check_signed`, as the receipts and the
+    /// waivers do.
     ///
     /// `today` is already a date of the calendar. Compare dates with `chips_core::is_past`, and
     /// never ask the clock.
