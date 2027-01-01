@@ -285,12 +285,14 @@ You learn to join what you have, and to say what you do not know.
 ## Part 6: a second reader
 
 ### Day 24. Ask a model
-You learn to call an AI model and keep an exact record of what was asked and answered. The cases use
-a false server, so they cost nothing.
-- **Requirement:** chips does not use an answer that has no record.
-- **Cases:** a good answer; a refused call; a record that cannot be written; an answer that is not
-  in the asked form.
-- **Needs:** day 0.
+You learn to call an AI model and keep an exact record of what was asked and what came back. The
+cases use a false server, so they cost nothing.
+- **Requirement:** chips does not show a reply that has no record.
+- **Cases:** a good reply; a refused call; a record that cannot be written; a reply that is not in
+  the asked form.
+- **Judge:** the false server, `sha256sum`, and a second program on random calls.
+- **New words:** record, reply, API key.
+- **Needs:** day 1.
 
 ### Day 25. The audit
 You learn to use a model as a reader that raises questions. It never opens the gate.

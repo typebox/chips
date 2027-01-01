@@ -46,11 +46,12 @@ later one use it. Then the core stays small.
 | `sha2` | 0.11 | Day 1 | Our own SHA-256 code would be more to trust, not less |
 | `ed25519-dalek` | 3.0 | Day 3 | We do not write our own cryptography, and its strict check agrees with `ssh-keygen` |
 
-A plugin can have a dependency too, and then the core does not get it. There is one:
+A plugin can have a dependency too, and then the core does not get it. These are they:
 
 | Crate | Version | Since | Who uses it | Why |
 |---|---|---|---|---|
 | `serde_json` | 1.0 | Day 12 | The plugins `chips verdicts` and, since day 23, `chips graph` | [It reads the report of a test tool](epics/take-verdicts/decisions/DD-serde-json-reads-the-report.md), and [it writes the strings of an answer](epics/graph/decisions/DD-graph-answer-is-json.md) |
+| `ureq` | 3 | Day 24 | The plugin `chips ask` | [It speaks HTTPS](epics/ask/decisions/DD-ask-uses-a-library-for-https.md) |
 
 A crate can have optional parts, which Cargo calls features. The core turns the default features of
 each dependency off, and turns on only what it uses. Code that is not in the build is code that
