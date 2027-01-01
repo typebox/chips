@@ -7,7 +7,8 @@ The full gate asks each **gate question** in the build. A gate question has one 
 finding, and it does not see the findings of others. The debt is the first gate question.
 
 A finding is the id of a requirement and a text, and the full gate writes the line. A finding with
-an id that is not in the list still makes the answer no. Its line comes after all others.
+an id that is not in the list still makes the answer no. Its line comes after all others. A line for
+a yes with such an id is wrong, so it becomes a finding too.
 
 The name of its folder is `chips.` and then one or more small letters from `a` to `z`. The folder
 has the rules of the lock for its own name: the gate question refuses a link, a file, and the same
