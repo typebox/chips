@@ -8,7 +8,11 @@
 
 mod coverage;
 mod paths;
+mod today;
 mod trace_file;
+
+pub use today::{Difference, Look, Today, compare};
+pub use trace_file::{ReadTrace, TraceFile};
 
 use chips_approvals::{Tests, read_tests};
 use chips_core::{file_bytes, is_id};
@@ -146,9 +150,8 @@ fn wrong(shown: &str, bad: &Bad) -> String {
 }
 
 /// Reads a report or a trace as text. A file that cannot be read, is not UTF-8 or is larger than
-/// 64 MiB gives its line, which has no line number.
-fn read_text(path: &Path) -> Result<String, String> {
-    let shown = path.display();
+/// 64 MiB gives its line, which has no line number. `shown` is the path as the command line has it.
+fn read_text(path: &Path, shown: &str) -> Result<String, String> {
     let bytes = file_bytes(path, LARGEST).map_err(|e| format!("{shown}: {e}"))?;
     if bytes.len() > LARGEST {
         return Err(format!("{shown}: larger than 64 MiB"));
@@ -156,9 +159,20 @@ fn read_text(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{shown}: not UTF-8"))
 }
 
+/// Reads the trace at `path` in its one form, and gives each refusal as its line for standard
+/// error. `shown` is the path as the command line has it, and it starts each line.
+///
+/// # Errors
+///
+/// The line for standard error: the file cannot be read, or a line of it is not of the form.
+pub fn read_trace_file(path: &Path, shown: &str) -> Result<ReadTrace, String> {
+    let text = read_text(path, shown)?;
+    read_trace(&text).map_err(|bad| wrong(shown, &bad))
+}
+
 /// The path of a record of the report, as a path in the folder with `/` between its parts. A full
 /// path must start with the folder, in one of the forms that the folder has.
-fn file_of(
+pub fn file_of(
     folder: &Path,
     path: &str,
     forms: &mut Option<Vec<String>>,
@@ -213,7 +227,7 @@ fn trace(
         Err(lines) => return report(err, &lines),
     };
     let shown = report_path.display().to_string();
-    let text = match read_text(report_path) {
+    let text = match read_text(report_path, &shown) {
         Ok(text) => text,
         Err(line) => return report(err, &[line]),
     };
@@ -329,43 +343,20 @@ fn check(
         Err(lines) => return report(err, &lines),
     };
     let shown = trace_path.display().to_string();
-    let text = match read_text(trace_path) {
-        Ok(text) => text,
+    let trace = match read_trace_file(trace_path, &shown) {
+        Ok(trace) => trace,
         Err(line) => return report(err, &[line]),
     };
-    let trace = match read_trace(&text) {
-        Ok(trace) => trace,
-        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
-    };
-    let mut disk = Disk::new(folder);
-    let mut lines = Vec::new();
-    let mut unclear = Vec::new();
-    if !rows.iter().any(|row| row.id == trace.requirement) {
-        lines.push("requirement: the requirement is not in the list any more".to_string());
-    } else if tests.fingerprint(&trace.requirement)? != trace.tests_sha256 {
-        lines.push("tests: they changed after the trace".to_string());
+    let listed = rows.iter().any(|row| row.id == trace.requirement);
+    let diff = compare(&trace, listed, &tests, &mut Today::new(folder))?;
+    if !diff.unclear.is_empty() {
+        return report(err, &diff.unclear);
     }
-    for file in &trace.files {
-        match disk.locate(&file.path) {
-            Err(Missing::Unreadable(e)) => {
-                unclear.push(format!("{}: cannot read the file: {e}", file.path));
-            }
-            Err(missing) => lines.push(format!("file: {}: {}", file.path, missing.words())),
-            Ok(path) => match read_counted(&path) {
-                Ok((sha256, _)) if sha256 == file.sha256 => {}
-                Ok(_) => lines.push(format!("file: {}: it changed after the trace", file.path)),
-                Err(e) => unclear.push(format!("{}: cannot read the file: {e}", file.path)),
-            },
-        }
-    }
-    if !unclear.is_empty() {
-        return report(err, &unclear);
-    }
-    if lines.is_empty() {
+    if diff.lines.is_empty() {
         writeln!(out, "{}  current", trace.requirement)?;
         return Ok(Exit::Pass);
     }
-    for line in &lines {
+    for line in &diff.lines {
         writeln!(err, "{line}")?;
     }
     Ok(Exit::Fail)
@@ -387,6 +378,33 @@ mod tests {
 
     fn forms(list: &[&str]) -> Vec<String> {
         list.iter().map(|text| text.to_string()).collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_full_path_with_the_drive_letter_in_either_case_is_a_path_in_the_folder() {
+        // No case can give a full path on Windows, so this test gives one. The folder is given as
+        // the system has it, and the same path with the other case of its drive letter is the same
+        // file. Both are written with `\`, as a person types them on Windows.
+        let folder = test_folder("drive-letter");
+        let given = std::path::absolute(&folder).unwrap();
+        let given = given.to_str().unwrap();
+        let mut chars = given.chars();
+        let first = chars.next().unwrap();
+        let other = if first.is_ascii_uppercase() {
+            first.to_ascii_lowercase()
+        } else {
+            first.to_ascii_uppercase()
+        };
+        for drive in [first.to_string(), other.to_string()] {
+            let full = format!("{drive}{}\\src\\door.rs", chars.as_str());
+            let mut forms = None;
+            assert_eq!(
+                file_of(&folder, &full, &mut forms).as_deref(),
+                Ok("src/door.rs"),
+                "{full}"
+            );
+        }
     }
 
     #[test]
@@ -541,11 +559,11 @@ mod tests {
         let folder = test_folder("large");
         let large = folder.join("large.info");
         std::fs::write(&large, vec![b'a'; LARGEST + 1]).unwrap();
-        let line = read_text(&large).err().unwrap();
+        let line = read_text(&large, "large.info").err().unwrap();
         assert!(line.ends_with(": larger than 64 MiB"), "{line}");
         let bad = folder.join("bad.info");
         std::fs::write(&bad, [0xff, b'\n']).unwrap();
-        let line = read_text(&bad).err().unwrap();
+        let line = read_text(&bad, "bad.info").err().unwrap();
         assert!(line.ends_with(": not UTF-8"), "{line}");
     }
 

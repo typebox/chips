@@ -25,12 +25,13 @@ fn main() -> ExitCode {
     let approval = chips_approvals::Approval { finders: &finders };
     let trace = chips_trace::Trace { finders: &finders };
     let check_trace = chips_trace::CheckTrace { finders: &finders };
+    let graph = chips_graph::Graph { finders: &finders };
     // The gate questions of this build. The full gate asks each one before it answers.
     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 22] = [
+    let plugins: [&dyn Plugin; 23] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -53,6 +54,7 @@ fn main() -> ExitCode {
         &approval,
         &trace,
         &check_trace,
+        &graph,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }

@@ -58,12 +58,26 @@ pub struct Tests {
     files: BTreeMap<String, Vec<u8>>,
     /// The paths of the files with a test of each requirement, in the order of the bytes.
     by_id: BTreeMap<String, BTreeSet<String>>,
+    /// The path and the line of each test of each requirement. The graph needs the lines, and the
+    /// fingerprint does not, so the lines are kept apart from `by_id`.
+    places: BTreeMap<String, BTreeSet<(String, usize)>>,
 }
 
 impl Tests {
     /// Whether some test has the tag of the requirement `id`.
     pub fn has_test(&self, id: &str) -> bool {
         self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
+    }
+
+    /// Each test of the requirement `id`, as its path and its line, in the order of the bytes of the
+    /// paths, then of the lines. A requirement with no test gives nothing.
+    pub fn places(&self, id: &str) -> Vec<(&str, usize)> {
+        self.places
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|(path, line)| (path.as_str(), *line))
+            .collect()
     }
 
     /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
@@ -123,11 +137,16 @@ pub fn read_tests(
     let mut tests = Tests {
         files: BTreeMap::new(),
         by_id: BTreeMap::new(),
+        places: BTreeMap::new(),
     };
     for listing in listings {
         for requirement in listing.requirements {
-            let paths = tests.by_id.entry(requirement.id).or_default();
-            paths.extend(requirement.tests.into_iter().map(|test| test.path));
+            let paths = tests.by_id.entry(requirement.id.clone()).or_default();
+            let places = tests.places.entry(requirement.id).or_default();
+            for test in requirement.tests {
+                paths.insert(test.path.clone());
+                places.insert((test.path, test.line));
+            }
         }
         tests.files.extend(listing.files);
     }
@@ -449,6 +468,7 @@ mod tests {
         let tests = Tests {
             files: BTreeMap::new(),
             by_id: BTreeMap::new(),
+            places: BTreeMap::new(),
         };
         assert_eq!(
             tests.fingerprint("RQ-one-door").unwrap(),

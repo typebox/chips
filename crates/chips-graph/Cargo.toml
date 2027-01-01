@@ -1,0 +1,19 @@
+[package]
+name = "chips-graph"
+description = "The command chips graph: the requirements behind one line of a file, with their tests and the lines that ran, as JSON"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-find = { path = "../chips-find" }
+chips-approvals = { path = "../chips-approvals" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }
+chips-trace = { path = "../chips-trace" }
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }

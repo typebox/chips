@@ -6,8 +6,8 @@ use crate::paths::clear_form;
 use chips_core::{is_fingerprint, is_id};
 use std::collections::BTreeSet;
 
-/// A trace that is read: its requirement, the fingerprint of its tests, and each file.
-pub struct Trace {
+/// A trace as its form says it: its requirement, the fingerprint of its tests, and each file.
+pub struct ReadTrace {
     /// The id of the requirement.
     pub requirement: String,
     /// The SHA-256 of the list of the tests of the requirement.
@@ -22,6 +22,9 @@ pub struct TraceFile {
     pub path: String,
     /// The SHA-256 of the file when the trace was made.
     pub sha256: String,
+    /// The runs of lines that ran, each as its first and its last number, in the order of the file.
+    /// A single line `n` is `(n, n)`.
+    pub lines: Vec<(u64, u64)>,
 }
 
 /// The lines of a text, with their numbers. A last line that has no line end is wrong at its own
@@ -71,7 +74,7 @@ impl<'a> Cursor<'a> {
 ///
 /// The first line that is not of the form, with its number. A last line with no line end is wrong
 /// at its own number.
-pub fn read_trace(text: &str) -> Result<Trace, Bad> {
+pub fn read_trace(text: &str) -> Result<ReadTrace, Bad> {
     let mut cursor = Cursor::new(text);
     let (n, line) = cursor.take_line()?;
     if line != "trace: 1" {
@@ -101,13 +104,14 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
         let (n, line) = cursor.take_line()?;
         let sha256 = sha_field(n, line, "file-sha256: ")?;
         let (n, line) = cursor.take_line()?;
-        check_lines(n, line)?;
+        let lines = lines_of(n, line)?;
         files.push(TraceFile {
             path: path.to_string(),
             sha256,
+            lines,
         });
     }
-    Ok(Trace {
+    Ok(ReadTrace {
         requirement,
         tests_sha256,
         files,
@@ -125,10 +129,10 @@ fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
     }
 }
 
-/// Checks the `lines:` line. Its numbers go from small to large, with one space between them. A
+/// Reads the `lines:` line. Its numbers go from small to large, with one space between them. A
 /// part `a-b` has `a` below `b`, and two parts must not follow each other, because they would be
 /// one part.
-fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
+fn lines_of(n: usize, line: &str) -> Result<Vec<(u64, u64)>, Bad> {
     let wrong = || {
         Bad::at(
             n,
@@ -137,6 +141,7 @@ fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
     };
     let parts = line.strip_prefix("lines: ").ok_or_else(wrong)?;
     let mut last: Option<u64> = None;
+    let mut runs = Vec::new();
     for token in parts.split(' ') {
         let (first, end) = match token.split_once('-') {
             Some((a, b)) => match (number(a), number(b)) {
@@ -152,8 +157,9 @@ fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
             return Err(wrong());
         }
         last = Some(end);
+        runs.push((first, end));
     }
-    Ok(())
+    Ok(runs)
 }
 
 /// A number of a trace: digits with no 0 before them, at most 18 digits, and not 0.

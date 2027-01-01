@@ -28,6 +28,7 @@ dependencies = [
  "chips-find",
  "chips-full-gate",
  "chips-gate",
+ "chips-graph",
  "chips-lock",
  "chips-plugin",
  "chips-python-tests",
@@ -103,6 +104,19 @@ dependencies = [
  "chips-find",
  "chips-lock",
  "chips-plugin",
+]
+
+[[package]]
+name = "chips-graph"
+version = "0.0.0"
+dependencies = [
+ "chips-approvals",
+ "chips-core",
+ "chips-find",
+ "chips-plugin",
+ "chips-tests",
+ "chips-trace",
+ "serde_json",
 ]
 
 [[package]]
