@@ -22,8 +22,9 @@ use std::path::Path;
 /// The words of the command line, as the help and the usage show them.
 const USAGE: &str = "chips graph <folder> <traces> <file> <line>";
 
-/// The largest line number that chips reads: 18 digits, so that it fits in a number of 64 bits.
-const LINE_DIGITS: usize = 18;
+/// The most digits that the line on the command line can have. It is the rule of
+/// [`chips_trace::number`], which the traces use as well.
+const MAX_DIGITS: usize = 18;
 
 /// The plugin of `chips graph`. It holds the finders of the build, which are the second parts of
 /// the commands that find tests.
@@ -53,10 +54,10 @@ impl Plugin for Graph<'_> {
             return Ok(Exit::Usage);
         };
         // The line is checked before any file is read, so a wrong line is the answer of the command.
-        let Some(line) = number(line) else {
+        let Some(line) = line.to_str().and_then(chips_trace::number) else {
             writeln!(
                 err,
-                "line: the word is not a number from 1, with no 0 before it and at most {LINE_DIGITS} digits"
+                "line: the word is not a number from 1, with no 0 before it and at most {MAX_DIGITS} digits"
             )?;
             return Ok(Exit::Usage);
         };
@@ -69,19 +70,6 @@ impl Plugin for Graph<'_> {
             out,
             err,
         )
-    }
-}
-
-/// A line number of the command line: digits with no 0 before them, from 1 to 18 digits.
-fn number(word: &OsStr) -> Option<u64> {
-    let bytes = word.as_encoded_bytes();
-    let ok = (1..=LINE_DIGITS).contains(&bytes.len())
-        && bytes[0] != b'0'
-        && bytes.iter().all(u8::is_ascii_digit);
-    if ok {
-        std::str::from_utf8(bytes).ok()?.parse().ok()
-    } else {
-        None
     }
 }
 
@@ -199,32 +187,4 @@ fn graph(
     }
     answer::write(out, &rel, line, &unknown, &entries)?;
     Ok(Exit::Pass)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_is_digits_from_1_with_no_0_first_and_at_most_18_digits() {
-        assert_eq!(number(OsStr::new("5")), Some(5));
-        assert_eq!(
-            number(OsStr::new("999999999999999999")),
-            Some(999_999_999_999_999_999)
-        );
-        for bad in [
-            "",
-            "0",
-            "05",
-            "-5",
-            "+5",
-            "5a",
-            " 5",
-            "5 ",
-            "1000000000000000000",
-            "٥",
-        ] {
-            assert_eq!(number(OsStr::new(bad)), None, "{bad}");
-        }
-    }
 }

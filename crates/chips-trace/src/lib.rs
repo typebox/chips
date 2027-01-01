@@ -12,7 +12,7 @@ mod today;
 mod trace_file;
 
 pub use today::{Difference, Look, Today, compare};
-pub use trace_file::{ReadTrace, TraceFile};
+pub use trace_file::{ReadTrace, TraceFile, number};
 
 use chips_approvals::{Tests, read_tests};
 use chips_core::{file_bytes, is_id};
@@ -170,8 +170,15 @@ pub fn read_trace_file(path: &Path, shown: &str) -> Result<ReadTrace, String> {
     read_trace(&text).map_err(|bad| wrong(shown, &bad))
 }
 
-/// The path of a record of the report, as a path in the folder with `/` between its parts. A full
-/// path must start with the folder, in one of the forms that the folder has.
+/// The path of a file, as a report or the command line gives it, as a path in the folder with `/`
+/// between its parts. A full path is taken as a path in the folder only when it starts with one of
+/// the forms of the folder, which `forms` holds: it is filled the first time that a full path needs
+/// it, so one command reads the forms of its folder once.
+///
+/// # Errors
+///
+/// The reason, in words, when the full path is not in the folder, or when the path is not of the
+/// form of a path in the folder, such as an empty part, a part ending in a dot, or a drive letter.
 pub fn file_of(
     folder: &Path,
     path: &str,
@@ -514,6 +521,7 @@ mod tests {
         let trace = read_trace(&text).ok().unwrap();
         assert_eq!(trace.requirement, "RQ-one-door");
         assert_eq!(trace.files[0].path, "src/door.rs");
+        assert_eq!(trace.files[0].lines, [(4, 6), (9, 9)]);
         for bad in [
             "lines: 4 5",
             "lines: 4-4",

@@ -73,18 +73,13 @@ fn check(path: &Path, shown: &str, name: &str) -> Result<(String, ReadTrace), St
         .strip_suffix(".txt")
         .filter(|id| is_id(id.as_bytes()))
         .ok_or_else(|| format!("{shown}: the name is not <id>.txt"))?;
-    // The kind is read before the file is opened, because a pipe can wait for data for ever.
+    // A link is refused before the file is read, because read_trace_file would follow the link.
+    // Folders and pipes are refused by read_trace_file itself, before it opens them.
     let meta = fs::symlink_metadata(path).map_err(|e| format!("{shown}: cannot read it: {e}"))?;
     if meta.file_type().is_symlink() {
         return Err(format!(
             "{shown}: it is a link, and chips does not follow a link"
         ));
-    }
-    if meta.is_dir() {
-        return Err(format!("{shown}: it is a folder"));
-    }
-    if !meta.is_file() {
-        return Err(format!("{shown}: it is not a regular file"));
     }
     let trace = read_trace_file(path, shown)?;
     if trace.requirement != id {

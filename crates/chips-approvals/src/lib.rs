@@ -51,22 +51,20 @@ fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal
     })
 }
 
-/// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
-/// paths of the files with a test of each requirement.
+/// The tests of the list, as the approvals and the graph need them: the bytes of each file with a
+/// test, and each test of each requirement with the path and the line that its finder gave.
 pub struct Tests {
     /// The bytes of each file with a test, by its path in the list.
     files: BTreeMap<String, Vec<u8>>,
-    /// The paths of the files with a test of each requirement, in the order of the bytes.
-    by_id: BTreeMap<String, BTreeSet<String>>,
-    /// The path and the line of each test of each requirement. The graph needs the lines, and the
-    /// fingerprint does not, so the lines are kept apart from `by_id`.
+    /// The path and the line of each test of each requirement, in the order of the bytes of the
+    /// paths, then of the lines. The fingerprint takes the distinct paths from it.
     places: BTreeMap<String, BTreeSet<(String, usize)>>,
 }
 
 impl Tests {
     /// Whether some test has the tag of the requirement `id`.
     pub fn has_test(&self, id: &str) -> bool {
-        self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
+        self.places.get(id).is_some_and(|places| !places.is_empty())
     }
 
     /// Each test of the requirement `id`, as its path and its line, in the order of the bytes of the
@@ -84,12 +82,20 @@ impl Tests {
     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
     /// the bytes of the paths. A requirement with no test has an empty list.
     pub fn fingerprint(&self, id: &str) -> io::Result<String> {
+        // A file with two tests of the requirement is one row, so the paths are made distinct.
+        let paths: BTreeSet<&str> = self
+            .places
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|(path, _)| path.as_str())
+            .collect();
         let mut rows = Vec::new();
-        for path in self.by_id.get(id).into_iter().flatten() {
+        for path in paths {
             let Some(bytes) = self.files.get(path) else {
                 return Err(io::Error::other("a file with a test is not read"));
             };
-            rows.push((sha256_hex(&bytes[..])?, path.as_str()));
+            rows.push((sha256_hex(&bytes[..])?, path));
         }
         let files: Vec<(&str, &str)> = rows
             .iter()
@@ -136,15 +142,12 @@ pub fn read_tests(
     }
     let mut tests = Tests {
         files: BTreeMap::new(),
-        by_id: BTreeMap::new(),
         places: BTreeMap::new(),
     };
     for listing in listings {
         for requirement in listing.requirements {
-            let paths = tests.by_id.entry(requirement.id.clone()).or_default();
             let places = tests.places.entry(requirement.id).or_default();
             for test in requirement.tests {
-                paths.insert(test.path.clone());
                 places.insert((test.path, test.line));
             }
         }
@@ -467,7 +470,6 @@ mod tests {
     fn a_requirement_with_no_test_has_the_fingerprint_of_no_bytes() {
         let tests = Tests {
             files: BTreeMap::new(),
-            by_id: BTreeMap::new(),
             places: BTreeMap::new(),
         };
         assert_eq!(

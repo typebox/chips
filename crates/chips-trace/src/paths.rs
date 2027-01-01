@@ -183,9 +183,11 @@ impl Disk {
                 .iter()
                 .any(|name| name.as_os_str() == OsStr::new(part))
             {
+                // The listing is good and it does not have the name. Another error from the disk,
+                // such as one for a name that Windows cannot hold, still means that it is not there.
                 return Err(match fs::symlink_metadata(at.join(part)) {
                     Ok(_) => Missing::OtherCapitals,
-                    Err(e) => not_there(e),
+                    Err(_) => Missing::NotThere,
                 });
             }
             let next = at.join(part);
@@ -297,6 +299,16 @@ mod tests {
             disk.locate("file/door.rs"),
             Err(Missing::NotRegular)
         ));
+    }
+
+    #[test]
+    fn a_name_the_listing_does_not_have_is_not_there_even_when_the_disk_refuses_the_name() {
+        // Windows gives another error than NotFound for a name that it cannot hold, such as `a?b.rs`.
+        // The listing is good and it has no such name, so the file is not there.
+        let root = test_folder("not-listed-name");
+        fs::create_dir_all(root.join("src")).unwrap();
+        let mut disk = Disk::new(&root);
+        assert!(matches!(disk.locate("src/a?b.rs"), Err(Missing::NotThere)));
     }
 
     #[test]

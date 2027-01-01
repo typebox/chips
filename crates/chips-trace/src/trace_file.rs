@@ -162,8 +162,9 @@ fn lines_of(n: usize, line: &str) -> Result<Vec<(u64, u64)>, Bad> {
     Ok(runs)
 }
 
-/// A number of a trace: digits with no 0 before them, at most 18 digits, and not 0.
-fn number(text: &str) -> Option<u64> {
+/// A number of a trace, and of the line of `chips graph`: digits with no 0 before them, at most 18
+/// digits, and not 0. Eighteen digits are the most that fit in 64 bits with room to spare.
+pub fn number(text: &str) -> Option<u64> {
     let bytes = text.as_bytes();
     let ok = !bytes.is_empty()
         && bytes.len() <= 18
@@ -193,4 +194,29 @@ pub fn ranges(lines: &BTreeSet<u64>) -> String {
         })
         .collect::<Vec<String>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number;
+
+    #[test]
+    fn a_number_is_digits_from_1_with_no_0_first_and_at_most_18_digits() {
+        assert_eq!(number("5"), Some(5));
+        assert_eq!(number("999999999999999999"), Some(999_999_999_999_999_999));
+        for bad in [
+            "",
+            "0",
+            "05",
+            "-5",
+            "+5",
+            "5a",
+            " 5",
+            "5 ",
+            "1000000000000000000",
+            "٥",
+        ] {
+            assert_eq!(number(bad), None, "{bad}");
+        }
+    }
 }
