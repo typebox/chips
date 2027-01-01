@@ -1,0 +1,4 @@
+approval: 1
+requirement: RQ-one-door
+requirement-sha256: 30a003d1f0b4f4655aa02660c36a0a3b5807521d79e99200c94b3deb6aedaee3
+tests-sha256: 9b07a48e5729753b4c1421876d9683bd8638bd78714e345d7786cb8a4b6ee39a

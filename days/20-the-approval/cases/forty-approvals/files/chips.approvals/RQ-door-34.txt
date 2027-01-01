@@ -1,0 +1,4 @@
+approval: 1
+requirement: RQ-door-34
+requirement-sha256: 5d34943d77306eb3a749642729c5b284c9bc8b3ca6cb1ec2a70c0290767cece8
+tests-sha256: 4181d492d5398eb0b353c56e893435d88946925a1e995f8fe5cee458dec5c994

@@ -1,0 +1,4 @@
+approval: 1
+requirement: RQ-door-5
+requirement-sha256: cc6bb6c424bf48b9a2dcced7bc3d32751ebff38f733026d725c454e50a18c159
+tests-sha256: 4181d492d5398eb0b353c56e893435d88946925a1e995f8fe5cee458dec5c994
