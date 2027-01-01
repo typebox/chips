@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-statement-has-its-space
+requirement-sha256: b1368369e43b6e15fbe2b0a8556642ac8d3f7ec90463fb72b856cfb2cc592468
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-tests-lists-each-requirement
+requirement-sha256: b20a7c3127d029b09ac936e200202762b6dc91b1808472f9e9520037bf87e9b4
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

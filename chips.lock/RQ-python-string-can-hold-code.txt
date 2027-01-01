@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-string-can-hold-code
+requirement-sha256: f9a55eda9818b083179bba40d2f6233798789b5c6246bd30f6d5f2a42f0400c8
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

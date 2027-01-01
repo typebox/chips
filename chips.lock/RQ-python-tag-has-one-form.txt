@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-tag-has-one-form
+requirement-sha256: e0c48183f022ed00add1418eb322c3c3d19814383e78fffde4d08edcc2de0b89
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

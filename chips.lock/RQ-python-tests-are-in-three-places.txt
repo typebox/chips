@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-tests-are-in-three-places
+requirement-sha256: 6e52e90205c46b3a53e3c8006a2c1c5f75ab300aefc089f98d745cf54b2b0df6
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

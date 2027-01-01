@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-tag-on-a-class-is-for-each-test
+requirement-sha256: 4c2789a5cd8c44f0ade3ce11ad9abfc4a95a7463b44c530b7d283f7f86ca0f22
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

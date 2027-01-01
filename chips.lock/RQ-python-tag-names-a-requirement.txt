@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-python-tag-names-a-requirement
+requirement-sha256: 9f6a5396368c1b702e8fd2c5e073e9310e9dc798bc84fd69afeca494df59e225
+build-sha256: d31662fd9a89fb483307f6dee7ee074b4bee9196d040454ad0b62be33ca535d9
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
