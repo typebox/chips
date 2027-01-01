@@ -1,0 +1,17 @@
+[package]
+name = "chips-trace"
+description = "The commands chips trace and chips check-trace: the lines that the tests of one requirement ran, and whether that trace is still current"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-find = { path = "../chips-find" }
+chips-approvals = { path = "../chips-approvals" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }

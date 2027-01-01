@@ -33,6 +33,7 @@ dependencies = [
  "chips-python-tests",
  "chips-rust-tests",
  "chips-tests",
+ "chips-trace",
  "chips-verdicts",
  "chips-waivers",
  "chips-words",
@@ -146,6 +147,17 @@ dependencies = [
  "chips-core",
  "chips-find",
  "chips-plugin",
+]
+
+[[package]]
+name = "chips-trace"
+version = "0.0.0"
+dependencies = [
+ "chips-approvals",
+ "chips-core",
+ "chips-find",
+ "chips-plugin",
+ "chips-tests",
 ]
 
 [[package]]

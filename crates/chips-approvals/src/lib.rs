@@ -53,7 +53,7 @@ fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal
 
 /// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
 /// paths of the files with a test of each requirement.
-struct Tests {
+pub struct Tests {
     /// The bytes of each file with a test, by its path in the list.
     files: BTreeMap<String, Vec<u8>>,
     /// The paths of the files with a test of each requirement, in the order of the bytes.
@@ -61,10 +61,15 @@ struct Tests {
 }
 
 impl Tests {
+    /// Whether some test has the tag of the requirement `id`.
+    pub fn has_test(&self, id: &str) -> bool {
+        self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
+    }
+
     /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
     /// the bytes of the paths. A requirement with no test has an empty list.
-    fn fingerprint(&self, id: &str) -> io::Result<String> {
+    pub fn fingerprint(&self, id: &str) -> io::Result<String> {
         let mut rows = Vec::new();
         for path in self.by_id.get(id).into_iter().flatten() {
             let Some(bytes) = self.files.get(path) else {
@@ -93,7 +98,7 @@ impl Tests {
 /// # Errors
 ///
 /// The lines for standard error, when there is no answer about the tests.
-fn read_tests(
+pub fn read_tests(
     folder: &Path,
     ids: &HashSet<&str>,
     finders: &[Finder],

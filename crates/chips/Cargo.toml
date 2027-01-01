@@ -18,6 +18,7 @@ chips-gate = { path = "../chips-gate" }
 chips-waivers = { path = "../chips-waivers" }
 chips-debts = { path = "../chips-debts" }
 chips-approvals = { path = "../chips-approvals" }
+chips-trace = { path = "../chips-trace" }
 chips-full-gate = { path = "../chips-full-gate" }
 chips-tests = { path = "../chips-tests" }
 chips-rust-tests = { path = "../chips-rust-tests" }
