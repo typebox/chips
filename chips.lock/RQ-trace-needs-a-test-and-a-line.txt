@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-needs-a-test-and-a-line
+requirement-sha256: c75f5e17783a00c01b0a500075c271a51c57075c347577c910a156349d8060e6
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-has-one-form
+requirement-sha256: 406a33da3375700215bb1ca9d4e91703a98f4e2dec324015134669b7e79351d2
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

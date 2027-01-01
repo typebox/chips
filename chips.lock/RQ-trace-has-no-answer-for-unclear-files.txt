@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-has-no-answer-for-unclear-files
+requirement-sha256: ba0f861aca69a9dcdd16670ee4bc959da1582dd86bfd2b1c5cc193297512d63b
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

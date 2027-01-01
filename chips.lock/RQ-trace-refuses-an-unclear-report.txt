@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-refuses-an-unclear-report
+requirement-sha256: 2d667fc3587c3f3187a5af7c951912053c2e6bb5a068f160d44a979ef6f171b5
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-is-old-when-a-file-changed
+requirement-sha256: 6fcfb8febb77c144b4ef36322157fb078e38d6d83ac59c712c9d56886c29b47f
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

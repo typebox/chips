@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-needs-files-in-the-folder
+requirement-sha256: aa59296421375d71ff1c9332b79be880042f344ee963a4b9ed01636842c9b37e
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

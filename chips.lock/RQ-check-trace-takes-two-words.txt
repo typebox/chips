@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-check-trace-takes-two-words
+requirement-sha256: f4f46898c6d270e9969b1aaf16a936a29a9b1e954cbfe130e173f5ee3bfab15a
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

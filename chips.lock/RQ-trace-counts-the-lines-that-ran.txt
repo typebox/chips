@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-trace-counts-the-lines-that-ran
+requirement-sha256: 960b932d0628f41dbcf2ec4492c9b0089c6344b601e0a06b9f529c212e26399a
+build-sha256: 389c835a4a5ec5c5ef3f6c567262297769b73f78bf10d31a746ac600a0e70b08
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
