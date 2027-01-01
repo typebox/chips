@@ -226,6 +226,8 @@ nobody needs the line.
 **New words:** [coverage report](../../docs/dictionary/coverage-report.md),
 [trace](../../docs/dictionary/trace.md)
 
+**The idea behind it:** [dynamic analysis](../../docs/concepts/dynamic-analysis.md)
+
 **Requirements of this day**
 
 - [The Check Refuses Another
