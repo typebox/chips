@@ -50,7 +50,7 @@ A plugin can have a dependency too, and then the core does not get it. There is 
 
 | Crate | Version | Since | Who uses it | Why |
 |---|---|---|---|---|
-| `serde_json` | 1.0 | Day 12 | The plugin `chips verdicts` | [It reads the report of a test tool](epics/take-verdicts/decisions/DD-serde-json-reads-the-report.md) |
+| `serde_json` | 1.0 | Day 12 | The plugins `chips verdicts` and, since day 23, `chips graph` | [It reads the report of a test tool](epics/take-verdicts/decisions/DD-serde-json-reads-the-report.md), and [it writes the strings of an answer](epics/graph/decisions/DD-graph-answer-is-json.md) |
 
 A crate can have optional parts, which Cargo calls features. The core turns the default features of
 each dependency off, and turns on only what it uses. Code that is not in the build is code that

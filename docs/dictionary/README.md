@@ -26,6 +26,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts, and since day 20 for approvals. |
 | [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt and the approval are two gate questions. |
+| [graph](graph.md) | 23 | Each requirement together with its document, its tests and the lines of code that they ran. chips makes it again for each question, and keeps no copy of it. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |

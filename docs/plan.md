@@ -272,11 +272,13 @@ You learn to read a coverage report and keep only the part that matters.
 - **Needs:** day 21.
 
 ### Day 23. Ask the graph
+You learn to join what you have, and to say what you do not know.
 - **Requirement:** for a file and a line, chips gives the requirements, the tests and the code
-  behind it, as JSON.
+  behind it, as JSON. It also names each requirement with no current trace.
 - **Cases:** a known line; an unknown file; the same JSON on each computer.
+- **Judge:** a JSON reader of another language, and a second program on random repositories.
 - **New words:** graph.
-- **Needs:** day 22.
+- **Needs:** day 21.
 
 ---
 
