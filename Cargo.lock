@@ -31,6 +31,7 @@ dependencies = [
  "chips-rust-tests",
  "chips-tests",
  "chips-verdicts",
+ "chips-waivers",
  "chips-words",
  "sha2",
 ]
@@ -122,6 +123,17 @@ dependencies = [
  "chips-plugin",
  "chips-tests",
  "serde_json",
+]
+
+[[package]]
+name = "chips-waivers"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
+ "chips-gate",
+ "chips-lock",
+ "chips-plugin",
 ]
 
 [[package]]

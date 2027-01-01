@@ -15,11 +15,13 @@
 //! the walk of a folder, [`walk_tree`], and the lookup of one entry by its name, [`entry_named`],
 //! here from the crate `chips-find`. Day 13 moves the reading of a signature, [`read_limited`], the
 //! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
-//! the crate `chips`.
+//! the crate `chips`. Day 18 adds the date, [`is_date`], and the reading of a waiver,
+//! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`].
 //! `docs/plan.md` has the order.
 
 mod agreement;
 mod base64;
+mod date;
 mod evidence;
 mod file;
 mod receipt;
@@ -28,8 +30,10 @@ mod signature;
 mod signers;
 mod ssh;
 mod tree;
+mod waiver;
 
 pub use agreement::{Agreement, Points, agreement};
+pub use date::is_date;
 pub use evidence::{evidence_line, evidence_value};
 pub use file::{file_bytes, open_regular, read_limited};
 pub use receipt::{
@@ -42,6 +46,7 @@ pub use requirement::{
 pub use signature::{Check, Reason, Signature, check_signature, parse_signature};
 pub use signers::{Signer, parse_signers};
 pub use tree::{Tree, TreeFile, entry_named, walk_tree};
+pub use waiver::{WAIVER_MAX, WAIVER_PURPOSE, Waiver, read_waiver};
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};

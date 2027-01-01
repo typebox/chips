@@ -1,5 +1,6 @@
 //! Reads a receipt, and the six lines of an item of evidence that a receipt holds. `chips receipt`,
-//! `chips verify-receipt` and the lock of day 10 all read them the same way.
+//! `chips verify-receipt` and the lock of day 10 all read them the same way. The line reader
+//! [`line`] is also the one that reads a waiver, in `waiver.rs`.
 
 use crate::{MAX_LEN, Refusal, evidence_value, is_id};
 
@@ -105,7 +106,7 @@ pub fn read_receipt(text: &[u8]) -> Result<Item<'_>, Refusal> {
 
 /// Reads line `number` of `text`, which must be `name` with a value that `accepts` takes. It
 /// returns the value, and the text after the line.
-fn line<'a>(
+pub(crate) fn line<'a>(
     text: &'a [u8],
     number: usize,
     name: &str,
@@ -128,7 +129,7 @@ fn line<'a>(
 }
 
 /// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
-fn is_fingerprint(text: &[u8]) -> bool {
+pub(crate) fn is_fingerprint(text: &[u8]) -> bool {
     text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -143,6 +144,6 @@ fn is_pass(text: &[u8]) -> bool {
 }
 
 /// Accepts every value. The value of a tool is already checked when `evidence_value` reads it.
-fn any(_: &[u8]) -> bool {
+pub(crate) fn any(_: &[u8]) -> bool {
     true
 }
