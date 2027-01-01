@@ -1,0 +1,4 @@
+--- a/src/door.rs
++++ /dev/null
+@@ -3 +0,0 @@
+-/// Opens the door for a guest who has the key.

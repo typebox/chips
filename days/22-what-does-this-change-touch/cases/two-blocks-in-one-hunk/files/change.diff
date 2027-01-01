@@ -1,0 +1,16 @@
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..df64c9a 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -1,9 +1,9 @@
+ use crate::key;
+ 
+-/// Opens the door for a guest who has the key.
++/// Opens it.
+ pub fn open(key: &str) -> bool {
+     if key::is_good(key) {
+-        return true;
++        return false;
+     }
+     false
+ }

@@ -1,0 +1,10 @@
+diff --git a/n.txt b/n.txt
+index 7e18f73..9e58d71 100644
+--- a/n.txt
++++ b/n.txt
+@@ -1,2 +1,2 @@
+ a
+-b
+\ No newline at end of file
++c
+\ No newline at end of file

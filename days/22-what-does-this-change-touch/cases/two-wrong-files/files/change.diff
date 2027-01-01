@@ -1,0 +1,9 @@
+--- a/src/z.rs
++++ b/src/z.rs
+@@ -1 +1 @@
+-x
++y
+--- /dev/null
++++ b/src/door.rs
+@@ -0,0 +1 @@
++x

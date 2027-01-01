@@ -1,0 +1,8 @@
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..eaf52d1 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -1 +0,0 @@
+-use crate::key;
+@@ -12,0 +12 @@
++use crate::key;

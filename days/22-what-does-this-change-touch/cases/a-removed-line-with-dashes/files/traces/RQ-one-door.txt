@@ -1,0 +1,6 @@
+trace: 1
+requirement: RQ-one-door
+tests-sha256: aae90bad1e2bd87c1567269ce0e94aa21096a4dbf4acdf6a755eabf581f55b03
+file: q.sql
+file-sha256: 5dc5f870c91a60de4a9729044cca10b9fed6564fd66b7ee7c1ea2bb2639a7ecf
+lines: 2

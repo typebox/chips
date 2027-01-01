@@ -1,0 +1,12 @@
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..e9691ec 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -3,6 +3,7 @@
+ /// Opens the door for a guest who has the key.
+ pub fn open(key: &str) -> bool {
+     if key::is_good(key) {
++    log();
+         return true;
+     }
+     false

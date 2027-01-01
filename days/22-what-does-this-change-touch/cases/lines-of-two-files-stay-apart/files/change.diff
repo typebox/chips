@@ -1,0 +1,10 @@
+--- a/l.txt
++++ b/l.txt
+@@ -5 +5 @@
+-l5
++x
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -2 +2 @@
+-
++x

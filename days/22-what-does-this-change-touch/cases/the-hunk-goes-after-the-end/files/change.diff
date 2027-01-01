@@ -1,0 +1,6 @@
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -13,2 +13 @@
+-}
+-
++y

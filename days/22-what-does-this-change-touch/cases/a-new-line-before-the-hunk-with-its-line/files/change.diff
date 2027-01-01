@@ -1,0 +1,7 @@
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -5,0 +6 @@
++x
+@@ -5 +6 @@
+-    if key::is_good(key) {
++y

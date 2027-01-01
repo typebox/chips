@@ -1,0 +1,6 @@
+trace: 1
+requirement: RQ-one-door
+tests-sha256: aae90bad1e2bd87c1567269ce0e94aa21096a4dbf4acdf6a755eabf581f55b03
+file: w.cs
+file-sha256: 58055bdcc73787eb88c78d36f0b4939e9c5dc1c3ad17e25cc85a6833cf1a0cab
+lines: 2

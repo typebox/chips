@@ -1,0 +1,5 @@
+--- a/web/link.js
++++ b/web/link.js
+@@ -1 +1 @@
+-a
++b

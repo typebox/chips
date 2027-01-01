@@ -1,0 +1,6 @@
+[1mdiff --git a/src/door.rs b/src/door.rs[m
+[1m--- a/src/door.rs[m
+[1m+++ b/src/door.rs[m
+[36m@@ -5 +5 @@[m
+[31m-x[m
+[32m+y[m

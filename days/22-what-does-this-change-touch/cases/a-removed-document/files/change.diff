@@ -1,0 +1,11 @@
+diff --git a/docs/requirements/RQ-one-door.md b/docs/requirements/RQ-one-door.md
+deleted file mode 100644
+index 09cd3e7..e3b0c44
+--- a/docs/requirements/RQ-one-door.md
++++ /dev/null
+@@ -1,5 +0,0 @@
+----
+-id: RQ-one-door
+-title: A Door
+----
+-The door opens with the key.

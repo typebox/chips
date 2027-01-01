@@ -1,0 +1,7 @@
+diff --git a/src/night.rs b/src/night.rs
+new file mode 100644
+index e3b0c44..6a5160b
+--- /dev/null
++++ b/src/night.rs
+@@ -0,0 +1 @@
++fn night() {}

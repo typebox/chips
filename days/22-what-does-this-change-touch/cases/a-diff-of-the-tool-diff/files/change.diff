@@ -1,0 +1,11 @@
+--- a/src/door.rs	2027-01-02 10:00:00.000000000 +0000
++++ b/src/door.rs	2027-01-02 10:00:00.000000000 +0000
+@@ -2,7 +2,7 @@
+ 
+ /// Opens the door for a guest who has the key.
+ pub fn open(key: &str) -> bool {
+-    if key::is_good(key) {
++    if key::is_good(key) && !night() {
+         return true;
+     }
+     false

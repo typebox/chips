@@ -1,0 +1,7 @@
+diff --git a/lib/a/night.rs b/lib/a/night.rs
+new file mode 100644
+index e3b0c44..73cb385
+--- /dev/null
++++ b/lib/a/night.rs
+@@ -0,0 +1 @@
++x

@@ -1,0 +1,8 @@
+--- a/gone
++++ b/gone
+@@ -1 +1 @@
+-x
++y
+--- a/src/door.rs
++++ b/src/door.rs
+@@ here @@

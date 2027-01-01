@@ -1,0 +1,10 @@
+diff --git a/features/door.feature b/features/door.feature
+index 1e2faf5..e899de6 100644
+--- a/features/door.feature
++++ b/features/door.feature
+@@ -1,4 +1,4 @@
+-Feature: The house
++Feature: C
+ 
+   @RQ-one-door
+   Scenario: 0

@@ -1,0 +1,11 @@
+diff --git a/features/n.feature b/features/n.feature
+new file mode 100644
+index e3b0c44..48dfcb2
+--- /dev/null
++++ b/features/n.feature
+@@ -0,0 +1,5 @@
++Feature: The house
++
++  @RQ-one-door
++  Scenario: 0
++    Given a door

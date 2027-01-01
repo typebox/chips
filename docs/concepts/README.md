@@ -36,5 +36,6 @@ Solve the day first, and then read the page: some of them say what was difficult
 | [Closed by default](closed-by-default.md) | 19 | When you do not know a thing, do not say yes. |
 | [Dependency](dependency.md) | 20 | Say from which things an answer comes, and it ends when one of them changes. |
 | [Dynamic analysis](dynamic-analysis.md) | 21 | Watch what a program does, and not only what its text says. |
+| [Test selection](test-selection.md) | 22 | Start with the tests that a change can break. |
 | [Graph](graph.md) | 23 | Points and the lines between them, and you can walk along a line from each end. |
 | [Determinism](determinism.md) | 24 | The same input gives the same output, each time. Or it does not. |

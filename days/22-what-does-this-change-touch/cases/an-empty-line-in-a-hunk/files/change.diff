@@ -1,0 +1,7 @@
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -1,3 +1,3 @@
+-use crate::key;
++use key;
+
+ /// Opens the door for a guest who has the key.

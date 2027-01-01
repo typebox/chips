@@ -1,0 +1,10 @@
+diff --git a/src/door.rs b/src/door.rs
+old mode 100644
+new mode 100755
+diff --git a/README.md b/README.md
+index c0bc2f4..73cb385 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-# The house
++x

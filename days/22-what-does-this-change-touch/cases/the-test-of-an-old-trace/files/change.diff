@@ -1,0 +1,9 @@
+diff --git a/features/door.feature b/features/door.feature
+index 1e2faf5..852cf05 100644
+--- a/features/door.feature
++++ b/features/door.feature
+@@ -7,3 +7,4 @@
+   @RQ-back-door
+   Scenario: 1
+     Given a door
++

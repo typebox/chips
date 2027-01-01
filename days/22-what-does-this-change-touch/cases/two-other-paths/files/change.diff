@@ -1,0 +1,5 @@
+--- a/src/door.rs
++++ b/src/key.rs
+@@ -5 +5 @@
+-x
++y

@@ -1,0 +1,6 @@
+trace: 1
+requirement: RQ-one-door
+tests-sha256: aae90bad1e2bd87c1567269ce0e94aa21096a4dbf4acdf6a755eabf581f55b03
+file: n.txt
+file-sha256: 7e18f737311b2dc3b2f269dd78396b0351f14fb66efa879f768cb23181883c78
+lines: 2

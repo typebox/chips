@@ -1,0 +1,6 @@
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -4,2 +4,2 @@
+ pub fn open(key: &str) -> bool {
+-    if key::is_bad(key) {
++x

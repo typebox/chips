@@ -1,0 +1,6 @@
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..c3d597f 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -6,0 +7 @@
++        // here

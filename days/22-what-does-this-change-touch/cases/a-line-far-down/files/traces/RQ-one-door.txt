@@ -1,0 +1,6 @@
+trace: 1
+requirement: RQ-one-door
+tests-sha256: aae90bad1e2bd87c1567269ce0e94aa21096a4dbf4acdf6a755eabf581f55b03
+file: big.py
+file-sha256: 4fd9993ae2b28871ff0eb7d22f6ae531c6fee382ff213e9eb8e3fca5f60791ea
+lines: 29999

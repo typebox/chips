@@ -1,0 +1,6 @@
+diff --git a/src/key.rs b/src/key.rs
+index 067c4f8..5e8d258 100644
+--- a/src/key.rs
++++ b/src/key.rs
+@@ -0,0 +1 @@
++// key

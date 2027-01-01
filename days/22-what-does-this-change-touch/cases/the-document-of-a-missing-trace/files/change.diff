@@ -1,0 +1,24 @@
+diff --git a/docs/requirements/RQ-one-door.md b/docs/requirements/RQ-one-door.md
+deleted file mode 100644
+index 09cd3e7..e3b0c44
+--- a/docs/requirements/RQ-one-door.md
++++ /dev/null
+@@ -1,5 +0,0 @@
+----
+-id: RQ-one-door
+-title: A Door
+----
+-The door opens with the key.
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..7fe05ac 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -2,7 +2,7 @@
+ 
+ /// Opens the door for a guest who has the key.
+ pub fn open(key: &str) -> bool {
+-    if key::is_good(key) {
++    if key::is_good(key) && !night() {
+         return true;
+     }
+     false

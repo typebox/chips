@@ -1,0 +1,11 @@
+diff --git a/docs/requirements/RQ-key.md b/docs/requirements/RQ-key.md
+new file mode 100644
+index e3b0c44..dba38a7
+--- /dev/null
++++ b/docs/requirements/RQ-key.md
+@@ -0,0 +1,5 @@
++---
++id: RQ-key
++title: A Door
++---
++The door opens with the key.

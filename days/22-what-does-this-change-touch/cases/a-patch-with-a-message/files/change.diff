@@ -1,0 +1,25 @@
+From 1234 Mon Sep 17 00:00:00 2001
+From: Ben <ben@example.invalid>
+Subject: [PATCH] Close at night
+
+- and a list
++ of things
+---
+ src/door.rs | 2 +-
+
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..7fe05ac 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -2,7 +2,7 @@
+ 
+ /// Opens the door for a guest who has the key.
+ pub fn open(key: &str) -> bool {
+-    if key::is_good(key) {
++    if key::is_good(key) && !night() {
+         return true;
+     }
+     false
+-- 
+2.40.1
+

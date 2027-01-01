@@ -1,0 +1,9 @@
+diff --git a/src/door.rs b/src/door.rs
+index 6229a6d..83bd749 100644
+--- a/src/door.rs
++++ b/src/door.rs
+@@ -11,3 +11,4 @@
+ pub fn close() -> bool {
+     true
+ }
++// end
