@@ -43,7 +43,7 @@ that has a test in it. So many requirements in one large test file are slower th
 **What nobody tested.** That chips never asks the clock is checked only in the code. No person has
 read the code yet.
 
-There is no day 22 yet. Day 23 does not need it.
+There was no day 22 then. Day 23 does not need it.
 
 ## The receipts of this day
 

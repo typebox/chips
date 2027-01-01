@@ -161,10 +161,11 @@ waiver, in which a person accepts for some time that a requirement has no curren
 the full gate. It also stops for a debt, in which the team wrote what it still owes, when that debt
 is past its due date. Day 20 adds the approval, in which a person says yes to the exact text of a
 requirement and its tests. It ends when one of them changes. Day 21 reads which lines of the program
-the tests of a requirement ran, and says when that list is old. There is no day 22 yet. Day 23 joins
-all of this: for one line of a file, it names the requirements behind it, with their tests. Day 24
-sends one question to an AI model and keeps a record of both sides. It is the only part of chips
-that uses the network.
+the tests of a requirement ran, and says when that list is old. Day 22 reads a change of the
+program, and names each requirement whose tests ran a line that changes. Day 23 joins all of this:
+for one line of a file, it names the requirements behind it, with their tests. Day 24 sends one
+question to an AI model and keeps a record of both sides. It is the only part of chips that uses the
+network.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
