@@ -44,9 +44,7 @@
     solved = load(); painted();
   };
   solved = load();
-  // A player who has a fork, or who plays without one, knows where to work.
   const where = () => {
-    document.querySelectorAll('.where').forEach(e => { e.hidden = alone() || !!state && !guest; });
     // The editor in the browser opens your fork. Without one, GitHub makes it at your first commit.
     document.querySelectorAll('.codespace').forEach(a => { a.href = `https://codespaces.new/${state && !guest ? state.fork : 'typebox/chips-play'}?quickstart=1`; });
   };
@@ -57,7 +55,7 @@
     addEventListener('pageshow', e => { if (e.persisted) { again(); refresh(false, paint); } });
   };
   // A guest stays with the fork of the link.
-  if (guest) document.querySelectorAll('.missions a, .steps a, .lock a, .tabs a, .choose a, .alone a, .where a, .calls a, .dare a, header a').forEach(a => { const to = new URL(a.href); to.search = location.search; a.href = to; });
+  if (guest) document.querySelectorAll('.missions a, .steps a, .lock a, .tabs a, .choose a, .alone a, .where, .calls a, .dare a, header a').forEach(a => { const to = new URL(a.href); to.search = location.search; a.href = to; });
   // A day is open when each day before it is solved.
   const first = days => days.find(d => !solved.has(d));
   const stateOf = (d, days) => solved.has(d) ? word() : d === first(days) ? 'open' : 'locked';
@@ -68,10 +66,15 @@
   const rows = [...document.querySelectorAll('.full [data-day]')], board = document.querySelector('.now'), shown = board?.children.length;
   // The pipeline says that a day is done. A player only marks it.
   const label = s => s === 'solved' ? 'done' : s;
+  const serving = document.querySelector('.serving');
   const paintList = () => {
     where();
     rows.forEach(r => {
       const s = stateOf(+r.dataset.day, days), e = r.querySelector('.state');
+      const a = r.querySelector('a'), here = r.querySelector('.serving');
+      // A person who hears the page gets the new state too, and "Now serving" is only in the row of the open day.
+      a.setAttribute('aria-label', a.getAttribute('aria-label').replace(/[^,]*$/, ' ' + label(s)));
+      if (s !== 'open') here?.remove(); else if (!here) r.append(serving.cloneNode(true));
       e.textContent = label(s); e.className = 'state ' + s; r.className = s === 'open' ? 'open-row' : s === 'locked' ? 'locked-row' : 'done-row';
     });
     const n = days.filter(d => solved.has(d)).length, next = first(days), start = document.getElementById('start');

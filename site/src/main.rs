@@ -731,6 +731,12 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     let n = day.number;
     let up = up(&path);
     let puzzle = text.split_once('\n').map_or(text, |(_, rest)| rest);
+    // The file of a day can lead to the introduction, for a reader on GitHub. The page has that link in
+    // its first line already.
+    let puzzle = match puzzle.trim_start().split_once("\n\n") {
+        Some((first, rest)) if first.starts_with("New here?") => rest,
+        _ => puzzle,
+    };
     let mut rows = String::new();
     for case in &day.cases {
         rows += &format!(
@@ -752,9 +758,9 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
         files = format!("<ul>\n{files}</ul>\n");
     }
     let guide = if has("GUIDE.md") {
-        "<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n<p class=\"note\">Or read the puzzle below, and find your own way.</p>\n"
+        "<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n"
     } else {
-        "<p class=\"note\">This mission has no step-by-step guide. Read the puzzle, run the cases, and repair the first red one.</p>\n"
+        ""
     };
     // The words can be on two lines of the file.
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -789,9 +795,8 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p class="calls"><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
-<p class="note where">You solve this in <a href="{up}how-to-play.html">your own copy of chips-play</a>.</p>
-<p class="note">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a>.</p>
-{guide}{puzzle}
+{guide}<p class="links">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a> · New here? <a href="{up}docs/introduction.html">Read the introduction</a> · <a class="where" href="{up}how-to-play.html">How to play</a></p>
+{puzzle}
 </div>
 </div>
 <section class="after-puzzle open">
@@ -841,11 +846,11 @@ fn question(day: &Day, docs: &Docs) -> Option<String> {
         .map(|text| heading(text).to_string())
 }
 
-/// The picture of a promise, its test and a program, and the receipt that ties them together. The shop
-/// has a name for each of the three. The names are only here: the documents use the real words.
-const DIAGRAM: &str = r##"<figure class="ties"><svg viewBox="0 0 480 300" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes: chips is the promise, gravy is the test, and salt is the program. Each has a line to one box below them, the receipt.</desc><path d="M75 128V168H240M405 128V168H240M240 128V220"/><rect x="5" y="8" width="140" height="120"/><rect x="170" y="8" width="140" height="120"/><rect x="335" y="8" width="140" height="120"/><rect class="tied" x="120" y="220" width="240" height="64"/>
+/// The picture of a promise, its test and a program, and the receipt that ties them together. The food
+/// of the shop is above the words, and the words are those of the documents.
+const DIAGRAM: &str = r##"<figure class="ties"><svg viewBox="0 0 480 300" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes: the promise, the test and the program. Each has a line to one box below them, the receipt.</desc><path d="M75 128V168H240M405 128V168H240M240 128V220"/><rect x="5" y="8" width="140" height="120"/><rect x="170" y="8" width="140" height="120"/><rect x="335" y="8" width="140" height="120"/><rect class="tied" x="120" y="220" width="240" height="64"/>
 <g class="food"><g fill="#F2A900"><rect x="56" y="22" width="9" height="34" rx="1.5" transform="rotate(-12 60 39)"/><rect x="85" y="22" width="9" height="34" rx="1.5" transform="rotate(12 89 39)"/><rect x="70.5" y="18" width="9" height="38" rx="1.5"/></g><path fill="#FFFFFF" d="M258 32C274 26 274 48 255 47"/><path fill="#FFFFFF" d="M212 26C222 33 246 33 260 28C262 46 252 54 240 54C226 54 220 44 212 26Z"/><path fill="#FFFFFF" d="M394 32H416L420 56H390Z"/><path fill="#E6E6E6" d="M394 32C394 15 416 15 416 32Z"/></g>
-<text class="food-name" x="75" y="88">Chips</text><text x="75" y="112">the promise</text><text class="food-name" x="240" y="88">Gravy</text><text x="240" y="112">the test</text><text class="food-name" x="405" y="88">Salt</text><text x="405" y="112">the program</text><text class="tied" x="240" y="259">the receipt</text></svg>
+<text class="food-name" x="75" y="97">The promise</text><text class="food-name" x="240" y="97">The test</text><text class="food-name" x="405" y="97">The program</text><text class="tied" x="240" y="259">the receipt</text></svg>
 <figcaption>In a receipt, a person says that a test tool gave this program a "pass" for this promise. chips cannot know if that is true. When the promise or the program changes, chips tells you that the receipt is not current any more.</figcaption></figure>
 "##;
 
@@ -1110,6 +1115,10 @@ fn follow_index(days: &[Day], docs: &Docs, lost: &mut Vec<String>) -> Result<Str
 /// How many missions the board of the front page shows: the open day and the next four.
 const SHOWN: usize = 5;
 
+/// The line below the one mission that is open.
+const SERVING: &str =
+    r#"<p class="serving"><span aria-hidden="true">^ </span>Now serving. Start here</p>"#;
+
 /// The names of parts that were on the front page before. An old link finds the right button here, and
 /// the script sends it on to the page that has the part now.
 const OLD_NAMES: &str = r#"<span id="play"></span><span id="in-your-fork"></span><span id="without-a-fork"></span><span id="new-days"></span><span id="who"></span>"#;
@@ -1127,11 +1136,14 @@ fn front(days: &[Day], later: &[Later]) -> String {
             } else {
                 ("locked-row", "locked")
             };
+            // The label is the whole row in words, for a person who hears the page. The script changes its
+            // last word, and moves the line "Now serving", when another day is open.
             let row = format!(
-                "<li class=\"{class}\" data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{}<span class=\"word\"> cases</span></span><span class=\"state {state}\">{state}</span></a><p class=\"serving\">^ Now serving. Start here</p></li>\n",
+                "<li class=\"{class}\" data-day=\"{n}\"><a href=\"{}/index.html\" aria-label=\"Day {n}, {title}, {cases} cases, {state}\"><span class=\"n\">{n:02}</span><span class=\"t\">{title}</span><span class=\"c\">{cases}</span><span class=\"state {state}\">{state}</span></a>{}</li>\n",
                 day.folder,
-                escape(&day.title),
-                day.cases.len(),
+                if i == 0 { SERVING } else { "" },
+                title = escape(&day.title),
+                cases = day.cases.len(),
                 n = day.number,
             );
             (day.number, row)
@@ -1141,7 +1153,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
     let shown = only_rows(&rows[..rows.len().min(SHOWN)]);
     for day in later {
         let row = format!(
-            "<li class=\"soon\"><span class=\"n\">{:02}</span><span class=\"t\">{}</span><span class=\"state\">not open</span><small>{}.</small></li>\n",
+            "<li class=\"soon\"><span class=\"n\"><span class=\"word\">Day </span>{:02}<span class=\"word\">, </span></span><span class=\"t\">{}<span class=\"word\">, </span></span><span class=\"state\">not open<span class=\"word\">. </span></span><small>{}.</small></li>\n",
             day.number,
             escape(&day.title),
             escape(&day.hint)
@@ -1155,7 +1167,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <div class="pitch">
 <p class="brand">{CONE}<span><span>Fresh checks daily</span> <span>Open from day 0</span></span></p>
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
-<p class="promise">chips ties a promise, the result of its test and a program together, and tells you when the promise or the program changes.</p>
+<p class="promise">A company makes promises: "The door of the fire exit opens from inside." chips ties each promise to the result of its test and to the program, and tells you when the promise or the program changes.</p>
 <p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
 <p class="dare">A small AI model solved the missions too. <a href="how-to-play.html#haiku">Can you beat Haiku?</a></p>
 </div>

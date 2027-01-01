@@ -9,7 +9,7 @@
 :root{color-scheme:light;--yellow:#ffd400;--navy:#10204a;--red:#c81e1e;--black:#141414;--white:#fff;--grey:#e6e6e6;
 --wall:var(--white);--wide:804px;--focus:var(--navy);--wrong:#ff8a80;
 --text:"Space Grotesk",system-ui,sans-serif;--mono:"Space Mono",ui-monospace,Consolas,monospace}
-.front{--wall:var(--yellow);--wide:1100px}
+.front{--wall:var(--yellow)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:16px}
 body{margin:0;min-height:100vh;color:var(--navy);background:var(--wall);font:500 18px/1.6 var(--text);overflow-x:clip}
@@ -47,7 +47,7 @@ summary{cursor:pointer;min-height:44px;padding-block:8px;font-weight:700}
 small{font-size:16px}
 .id{margin:2em 0 0;font:700 15px/1.5 var(--mono);text-transform:none;overflow-wrap:anywhere}
 .warning,.lock{padding:12px 20px;color:var(--navy);background:var(--yellow);border-radius:4px}
-.note{font-size:17px}
+.note,.links{font-size:17px}.links a{white-space:nowrap}
 tr:target{background:var(--yellow)}
 
 /* Buttons */
@@ -57,14 +57,15 @@ tr:target{background:var(--yellow)}
 .calls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.calls>span:empty{position:absolute}
 
 /* The front page: what chips asks, and the menu board */
-.hero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px;align-items:start;padding-top:36px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr);gap:36px;padding-top:36px}
 .brand{display:flex;gap:14px;align-items:center;margin:0;font:700 15px/1.4 var(--mono);text-transform:uppercase}.brand span{display:block}.cone{flex:none;width:64px;height:76px}
 .hero h1{margin:.5em 0 .5em;font-size:clamp(38px,4.5vw,50px);line-height:1.04;letter-spacing:-.025em}.hero h1 span{display:block;white-space:nowrap}
-.promise{font-size:19px}.dare{font-size:16.5px}.dare a{white-space:nowrap}
+.promise{font-size:19px}.dare{font-size:16.5px}
 /* A link that is a whole line must be easy to press. */
-.dare a,.line{display:inline-flex;align-items:center;min-height:44px}.hero .calls{margin-block:28px 20px}
+.line{display:inline-flex;align-items:center;min-height:44px}.hero .calls{margin-block:28px 20px}
 .board,.screen{--focus:var(--yellow);color:var(--white);background:var(--black);border:8px solid var(--navy);box-shadow:12px 12px 0 var(--red)}
-.board{padding:18px 20px 14px;font:400 15px/1.45 var(--mono);transform:rotate(1deg)}
+/* The margins keep the turned corners and the red shadow in the column of the page. */
+.board{margin:0 18px 0 6px;padding:18px 20px 14px;font:400 15px/1.45 var(--mono);transform:rotate(1deg)}
 /* A long list is easier to read when it is straight. The full menu has the next missions too, so the
    short list goes away while the full one is open. */
 .board:has(details[open]){transform:none}.board:has(details[open]) :is(.now,h2+.columns),details:not([open]) .less,[open] .more{display:none}
@@ -81,11 +82,11 @@ tr:target{background:var(--yellow)}
 .board .t{text-transform:uppercase}.board .c{text-align:end}
 .locked-row,.soon{color:var(--grey)}
 .open-row a{color:var(--black);background:var(--yellow);font-weight:700}
-.serving{display:none}.open-row .serving{display:block;padding:6px 10px 8px;color:var(--yellow);font-weight:700;text-transform:uppercase}
+.serving{padding:6px 10px 8px;color:var(--yellow);font-weight:700;text-transform:uppercase}
 .full .columns{display:grid}.full .columns span:nth-child(n+3){text-align:end}.full[open] summary{margin:0;border:0}.full .missions a,.full .soon,.full .columns{gap:0 14px;grid-template-columns:3ch minmax(0,1fr) 5ch 8ch}
 .full li+li{border-top:1px solid #555}.state{text-align:end}
-/* On the board, the yellow bar says what is open, and the title of the column says "cases". A person who
-   hears the page gets these words in each row. */
+/* On the board, the yellow bar says what is open. The label of each row has the state and the word
+   "cases" for a person who hears the page, and a row with no link has these words in it. */
 .now li:not(.done-row) .state,.board .word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .now .done-row a{grid-template-columns:3ch minmax(0,1fr) 6ch 4ch}.now .done-row .c{order:1}
 .full .soon .state{grid-column:3/5}.soon small{grid-column:2/5;font-size:14px}
@@ -125,7 +126,7 @@ tr:target{background:var(--yellow)}
 .pair li,.shelf li{display:flex;flex-direction:column;margin:0;padding:18px 20px;border:3px solid var(--navy);border-radius:4px}
 .pair h3,.shelf h2{margin:0}.pair p,.shelf p{margin:.5em 0}.pair li>:last-child{margin-top:auto}.shelf a{display:flex;align-items:center;min-height:44px}
 .ties{margin:28px 0}.ties svg{display:block;width:100%;max-width:480px}.ties figcaption{margin-top:8px}
-.ties svg>rect{fill:var(--white)}.ties rect,.ties path{stroke:var(--navy);stroke-width:3}.ties svg>path{fill:none}.ties .food *{stroke-width:2.5;stroke-linejoin:round}.ties text{fill:var(--navy);font:500 18px var(--text);text-anchor:middle}.ties .food-name{font-size:22px;font-weight:700}.ties svg>rect.tied{fill:var(--yellow)}.ties text.tied{font-weight:700}
+.ties svg>rect{fill:var(--white)}.ties rect,.ties path{stroke:var(--navy);stroke-width:3}.ties svg>path{fill:none}.ties .food *{stroke-width:2.5;stroke-linejoin:round}.ties text{fill:var(--navy);font:500 18px var(--text);text-anchor:middle}.ties .food-name{font-size:19px;font-weight:700}.ties svg>rect.tied{fill:var(--yellow)}.ties text.tied{font-weight:700}
 .places{margin-top:32px}
 .demo{white-space:pre-wrap;overflow-wrap:anywhere}
 .term{text-decoration-style:dotted}.legend h2{font-size:22px}
@@ -142,7 +143,7 @@ tr:target{background:var(--yellow)}
 .steps{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:48px}
 .steps a{padding:12px 18px;border:3px solid var(--navy);border-radius:4px;font-weight:700;text-decoration:none}.steps a:hover{text-decoration:underline}.steps small{display:block;font-weight:500}.steps .after{grid-column:2;text-align:end}.steps .ready{background:var(--yellow)}
 
-@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.hero .pitch{max-width:640px}.board{transform:none;margin-right:12px}}
+@media(max-width:900px){.board{transform:none;margin:0 12px 0 0}}
 @media(max-width:640px){.pair,.shelf,.tabs{grid-template-columns:minmax(0,1fr)}.setup{scroll-margin-top:16px}}
 @media(max-width:560px){header{padding-top:4px}header nav{flex:1 1 100%;justify-content:space-between;gap:0 6px;font-size:16px}.home{font-size:24px;min-height:44px}header nav a{min-height:44px}
 .hero{padding-top:22px;gap:28px}.calls .button,#fork input{flex:1 1 100%}.hero h1{font-size:clamp(31px,10.2vw,40px)}
