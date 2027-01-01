@@ -5,7 +5,16 @@ it, and repair it.
 
 ## Before you start
 
-You need Git and Rust on your computer. Ask for their versions:
+**Do you want to install nothing?** Then code in the browser:
+
+1. Make your fork, and turn its pipelines on: steps 1 and 3 [below](#make-your-copy).
+2. In your fork, press **Code**, then **Codespaces**, and then "Create codespace on main". GitHub
+   opens an editor with a terminal, and Rust is there already. The time counts on your own account,
+   so stop the codespace when you finish.
+3. Go on with [step 1](#1-run-the-program). The terminal is not PowerShell, so the table before step
+   1 is for you.
+
+To work on your own computer, you need Git and Rust. Ask for their versions:
 
 ```powershell
 git --version
@@ -22,7 +31,9 @@ open a new window. Did you install Rust some time ago? Then run `rustup update` 
 cd chips-play
 ```
 
-If not, make your copy. You work in a fork: your own copy of chips-play on GitHub. After each push
+### Make your copy
+
+You work in a fork: your own copy of chips-play on GitHub. After each push
 it runs the cases, and it says which days you solved.
 
 1. Open [the fork page of chips-play](https://github.com/typebox/chips-play/fork) and sign in. Press
@@ -53,7 +64,7 @@ cd chips-play
 **All commands of the guides run in this folder.** They are for PowerShell. On Linux, on a Mac and
 in Git Bash, only these are different:
 
-| In PowerShell | In another shell |
+| In PowerShell | In another shell, also in the browser |
 |---|---|
 | `$env:CHIPS_DAY = 0` | `export CHIPS_DAY=0` |
 | `$LASTEXITCODE` | `echo $?` |
