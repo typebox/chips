@@ -99,9 +99,9 @@ And what does your program say on 2027-03-31? And on 2027-04-01?
 This is a plugin in a crate of its own, `chips-waivers`, and most of its code is there already. The
 gate of day 13 knows when a receipt is current. The lock of day 10 knows how to read a folder with
 files and signatures. The core knows a line with a name and a value. Do not copy them. Cut the code
-that judges one requirement out of the gate, and make it public. And let the code that reads the
-lock take the name of the folder, and the function that reads one file. The answers of days 10 and
-13 must not change.
+that compares one receipt with the files of today out of the gate, and make it public. And let the
+code that reads the lock take the name of the folder, and the function that reads one file. The
+answers of days 10 and 13 must not change.
 
 Use no crate for dates.
 

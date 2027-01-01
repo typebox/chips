@@ -8,7 +8,7 @@ An unclear waiver can hide a mistake. chips does not guess what its writer wante
 ## Lens: engineer
 
 A waiver with a wrong form is refused also when its requirement has a current receipt. Read all
-files first, and judge after that.
+files first, and compare after that.
 
 ## Lens: business analyst
 
