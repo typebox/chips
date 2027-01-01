@@ -1,6 +1,6 @@
 //! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
-//! test. The command `chips verdicts` uses the same list through [`list`]. The command
+//! test. The command `chips verdicts` uses the same list through [`list`]. The commands
 //! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
 //! [`list_with`] and [`command`].
 //! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need

@@ -7,43 +7,48 @@
 use crate::lex::{self, Kind, Token};
 use chips_core::Refusal;
 use chips_tests::TaggedTests;
-use std::collections::{BTreeSet, HashSet};
-
-/// The reason for a bracket that does not end.
-const BRACKET: &str = "a bracket does not end";
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// The reason for a tag with another form than `requirement("id")`.
-const TAG_FORM: &str = "a tag has one form: requirement(\"id\"), with one plain string and no \\";
+const TAG_FORM: &str = "a tag must have one form: requirement(\"id\") with one plain string, no letter before the quote and no backslash in the string";
 
 /// The reason for a tag whose string is no id of the list.
-const NOT_AN_ID: &str = "a tag names no requirement of the list";
+const NOT_AN_ID: &str = "a tag names no requirement of the list: use an id of chips find";
 
 /// The reason for a tag that is not on a test, nor on a class with a test in it.
-const TAG_TARGET: &str = "a tag must be on a test, or on a class with a test in it";
+const TAG_TARGET: &str = "a tag must stand on a test: a function whose name starts with test, in no other function, in a class whose name starts with Test or whose base ends with TestCase. On a class, the tag needs such a test in it";
 
 /// The reason for the words `mark.requirement` in other code than a tag.
-const MARK: &str = "mark.requirement is only for a tag, not for other code";
+const MARK: &str = "mark.requirement is only for a tag: write it with @ above the test or its class, and not in other code";
 
-/// A tag that is read, with the line of its `@` and its id.
+/// A tag that is read: the line of its `@` and its id.
 type Tag<'a> = (usize, &'a str);
 
-/// What a statement is, for the tags that come before it and for the statements inside it.
+/// A class that is open: whether it is a test class, the ids of its tags, the line of each of its
+/// tags, and the number of tests that were found before it opened.
+struct ClassBlock<'a> {
+    /// True for a test class: its name starts with `Test`, or a word after its name ends with
+    /// `TestCase`.
+    test: bool,
+    /// The distinct ids of its tags, in the order of their bytes.
+    ids: Vec<&'a str>,
+    /// The line of each of its tags.
+    tag_lines: Vec<usize>,
+    /// The number of tests found before the class opened.
+    tests_before: usize,
+}
+
+/// What an open statement is, for the tests in it.
 enum Block<'a> {
     /// A statement that is no function and no class, such as `if` or an assignment.
     Other,
     /// A function. Nothing in it is a test.
     Def,
-    /// A class. `test` is true for a test class. `ids` are the ids of its tags, and `tag_lines`
-    /// the line of each of its tags. `has_test` is true once a test is in it.
-    Class {
-        test: bool,
-        ids: BTreeSet<&'a str>,
-        tag_lines: Vec<usize>,
-        has_test: bool,
-    },
+    /// A class.
+    Class(ClassBlock<'a>),
 }
 
-/// A statement that is open: its indentation, and what it is.
+/// An open statement: its indentation, and what it is.
 struct Entry<'a> {
     /// The indentation of the statement.
     indent: usize,
@@ -58,14 +63,18 @@ struct Checker<'a, 'i> {
     ids: &'i HashSet<&'i str>,
     /// The open statements, the innermost last. Their indentation grows from the bottom up.
     stack: Vec<Entry<'a>>,
-    /// The number of open statements that a test cannot be in: functions, and classes that are
-    /// no test class.
+    /// The number of open statements that a test cannot be in: functions, and classes that are no
+    /// test class.
     blocked: usize,
+    /// The number of open classes that each id is a tag of. A test has each of these ids.
+    active: BTreeMap<&'a str, usize>,
+    /// The number of tests found so far.
+    tests: usize,
     /// The tags that wait for the next statement that is no decorator.
     pending: Vec<Tag<'a>>,
     /// The tests found, as the line of each one and the id.
     found: TaggedTests,
-    /// Each mistake, with its line and its reason.
+    /// Each mistake, with its line and its reason, in the order that the reader finds them.
     wrong: Vec<(usize, &'static str)>,
 }
 
@@ -83,18 +92,72 @@ pub(crate) fn tagged_tests(text: &str, ids: &HashSet<&str>) -> Result<TaggedTest
         ids,
         stack: Vec::new(),
         blocked: 0,
+        active: BTreeMap::new(),
+        tests: 0,
         pending: Vec::new(),
         found: TaggedTests::new(),
         wrong: Vec::new(),
     };
-    let open = lex::scan(text, &mut |tokens, indent| check.statement(tokens, indent))?;
-    if let Some(line) = open {
-        return Err(Refusal::Line {
-            line,
-            reason: BRACKET,
-        });
-    }
+    lex::scan(text, &mut |tokens, indent| check.statement(tokens, indent))?;
     check.finish()
+}
+
+/// Whether the token is the word `word`.
+fn is_word(token: Option<&Token<'_>>, word: &str) -> bool {
+    matches!(token, Some(Token { kind: Kind::Word(w), .. }) if *w == word)
+}
+
+/// Whether the token is the mark `c`.
+fn is_ch(token: Option<&Token<'_>>, c: char) -> bool {
+    matches!(token, Some(Token { kind: Kind::Ch(x), .. }) if *x == c)
+}
+
+/// The word at `i`, when there is one.
+fn word_at<'a>(t: &[Token<'a>], i: usize) -> Option<&'a str> {
+    t.get(i).and_then(|tok| match tok.kind {
+        Kind::Word(w) => Some(w),
+        _ => None,
+    })
+}
+
+/// The name of a decorator, which starts at the word after the `@`: words with a `.` between them.
+/// It gives the place after the name, and the last word of it. A decorator with no word at that
+/// place has the place 1 and no last word.
+fn dotted_name<'a>(t: &[Token<'a>]) -> (usize, Option<&'a str>) {
+    let Some(mut last) = word_at(t, 1) else {
+        return (1, None);
+    };
+    let mut end = 2;
+    while is_ch(t.get(end), '.') {
+        let Some(w) = word_at(t, end + 1) else {
+            break;
+        };
+        last = w;
+        end += 2;
+    }
+    (end, Some(last))
+}
+
+/// The id of a tag, when the tokens after its name are `(`, one string of the tag form, an optional
+/// `,`, and `)`, and nothing after them.
+fn tag_id<'a>(rest: &[Token<'a>]) -> Option<&'a str> {
+    let [
+        open,
+        Token {
+            kind: Kind::Str(Some(id)),
+            ..
+        },
+        tail @ ..,
+    ] = rest
+    else {
+        return None;
+    };
+    let closed = match tail {
+        [close] => is_ch(Some(close), ')'),
+        [comma, close] => is_ch(Some(comma), ',') && is_ch(Some(close), ')'),
+        _ => false,
+    };
+    (is_ch(Some(open), '(') && closed).then_some(*id)
 }
 
 /// The index of the `def` of a function statement: 0 for `def`, 1 for `async def`.
@@ -108,212 +171,157 @@ fn def_index(t: &[Token<'_>]) -> Option<usize> {
     }
 }
 
-/// Whether a token is the word `word`.
-fn is_word(token: Option<&Token<'_>>, word: &str) -> bool {
-    matches!(token, Some(Token { kind: Kind::Word(w), .. }) if *w == word)
-}
-
-/// The word of a token, when it is a word.
-fn word_at<'a>(t: &[Token<'a>], i: usize) -> Option<&'a str> {
-    match t.get(i) {
-        Some(Token {
-            kind: Kind::Word(w),
-            ..
-        }) => Some(w),
-        _ => None,
-    }
-}
-
-/// Whether a token is the mark `c`.
-fn is_ch(token: Option<&Token<'_>>, c: char) -> bool {
-    matches!(token, Some(Token { kind: Kind::Ch(x), .. }) if *x == c)
-}
-
-/// The name of a decorator, from the word after its `@`: words with a `.` between them. It gives
-/// the place after the name, and the last word of it. A name with no word gives the place 1.
-fn dotted_name<'a>(t: &[Token<'a>]) -> (usize, Option<&'a str>) {
-    let mut i = 1;
-    let mut last = None;
-    if let Some(w) = word_at(t, i) {
-        last = Some(w);
-        i += 1;
-        while is_ch(t.get(i), '.') {
-            match word_at(t, i + 1) {
-                Some(w) => {
-                    last = Some(w);
-                    i += 2;
-                }
-                None => break,
-            }
-        }
-    }
-    (i, last)
-}
-
-/// The id of a tag, when the tokens after its name are `(`, one plain string, an optional `,`, and
-/// `)`, and nothing after them.
-fn tag_string<'a>(rest: &[Token<'a>]) -> Option<&'a str> {
-    let [open, string, tail @ ..] = rest else {
-        return None;
-    };
-    let Kind::Str {
-        text,
-        tag_form: true,
-    } = string.kind
-    else {
-        return None;
-    };
-    let close_ok = match tail {
-        [close] => is_ch(Some(close), ')'),
-        [comma, close] => is_ch(Some(comma), ',') && is_ch(Some(close), ')'),
-        _ => false,
-    };
-    (is_ch(Some(open), '(') && close_ok).then_some(text)
-}
-
 impl<'a> Checker<'a, '_> {
     /// Reads one statement with its indentation.
     fn statement(&mut self, t: &[Token<'a>], indent: usize) {
         self.close_to(indent);
-        // The name of a tag is exempt from the check of the words `mark.requirement`.
-        let mut names = 1..1;
-        let block = if is_ch(t.first(), '@') {
-            let (end, last) = dotted_name(t);
-            if last == Some("requirement") {
-                self.tag(t, end);
-                names = 1..end;
-            }
-            Block::Other
+        let (block, tag_name) = if is_ch(t.first(), '@') {
+            (Block::Other, self.decorator(t))
         } else {
-            self.target(t)
+            (self.target(t), None)
         };
+        // The name of a tag is the only place where `mark.requirement` is allowed.
+        let name = tag_name.map_or(0..0, |end| 1..end);
         for i in 0..t.len().saturating_sub(2) {
             let is_mark = matches!(t[i].kind, Kind::Word("mark"))
                 && is_ch(t.get(i + 1), '.')
                 && is_word(t.get(i + 2), "requirement");
-            if is_mark && !names.contains(&i) {
+            if is_mark && !name.contains(&i) {
                 self.wrong.push((t[i].line, MARK));
             }
         }
         self.push(indent, block);
     }
 
-    /// Reads the decorator `t` as a tag, when its name ends with `requirement`. The name runs to
-    /// `end`. A tag with another form, or with an id that is not in the list, is refused.
-    fn tag(&mut self, t: &[Token<'a>], end: usize) {
+    /// Reads the decorator `t`. When its name ends with `requirement`, it is a tag: it waits for its
+    /// statement, or it is refused. It gives the place after the name of a tag.
+    fn decorator(&mut self, t: &[Token<'a>]) -> Option<usize> {
+        let (end, last) = dotted_name(t);
+        if last != Some("requirement") {
+            return None;
+        }
         let line = t[0].line;
-        match tag_string(&t[end..]) {
+        match tag_id(&t[end..]) {
             None => self.wrong.push((line, TAG_FORM)),
             Some(id) if self.ids.contains(id) => self.pending.push((line, id)),
             Some(_) => self.wrong.push((line, NOT_AN_ID)),
         }
+        Some(end)
     }
 
-    /// Reads a statement that a tag can stand on: a function, or a class. The tags that wait
-    /// belong to it. Another statement refuses them. It gives the block of the statement.
+    /// Reads a statement that a tag can stand on: a function, or a class. The tags that wait belong
+    /// to it. Any other statement refuses them. It gives the block of the statement.
     fn target(&mut self, t: &[Token<'a>]) -> Block<'a> {
-        let line = t[0].line;
         let pending = std::mem::take(&mut self.pending);
         if let Some(d) = def_index(t) {
-            let name = word_at(t, d + 1);
-            let test = name.is_some_and(|n| n.starts_with("test")) && self.blocked == 0;
-            if test {
-                self.emit(line, &pending);
+            let test = word_at(t, d + 1).is_some_and(|n| n.starts_with("test"));
+            if test && self.blocked == 0 {
+                self.emit(t[0].line, &pending);
             } else {
-                self.refuse_tags(&pending);
+                self.refuse(&pending);
             }
             return Block::Def;
         }
         if is_word(t.first(), "class") {
-            let name = word_at(t, 1);
-            let after = if name.is_some() { 2 } else { 1 };
-            let test = name.is_some_and(|n| {
+            let test = word_at(t, 1).is_some_and(|n| {
                 n.starts_with("Test")
-                    || t[after..]
+                    || t[2..]
                         .iter()
                         .any(|x| matches!(x.kind, Kind::Word(w) if w.ends_with("TestCase")))
             });
-            return Block::Class {
+            let ids: BTreeSet<&'a str> = pending.iter().map(|&(_, id)| id).collect();
+            return Block::Class(ClassBlock {
                 test,
-                ids: pending.iter().map(|&(_, id)| id).collect(),
+                ids: ids.into_iter().collect(),
                 tag_lines: pending.iter().map(|&(line, _)| line).collect(),
-                has_test: false,
-            };
+                tests_before: self.tests,
+            });
         }
-        self.refuse_tags(&pending);
+        self.refuse(&pending);
         Block::Other
     }
 
     /// Refuses each tag of `tags`, on its line.
-    fn refuse_tags(&mut self, tags: &[Tag<'a>]) {
+    fn refuse(&mut self, tags: &[Tag<'a>]) {
         for &(line, _) in tags {
             self.wrong.push((line, TAG_TARGET));
         }
     }
 
-    /// Adds each test at `line`: the tags of `own`, and the ids of each class that the test is in.
-    /// Each of these classes has a test now.
+    /// Adds a test at `line`, with the tags of `own` and each id of an open class. A test in a
+    /// class is found while the class is open, so the class counts it.
     fn emit(&mut self, line: usize, own: &[Tag<'a>]) {
-        let found = &mut self.found;
+        self.tests += 1;
         for &(_, id) in own {
-            found.insert((line, id.to_string()));
+            self.found.insert((line, id.to_string()));
         }
-        for entry in self.stack.iter_mut() {
-            if let Block::Class { ids, has_test, .. } = &mut entry.block {
-                *has_test = true;
-                for id in ids.iter() {
-                    found.insert((line, id.to_string()));
-                }
-            }
+        for id in self.active.keys() {
+            self.found.insert((line, id.to_string()));
         }
     }
 
     /// Closes each open statement with an indentation of `indent` or more.
     fn close_to(&mut self, indent: usize) {
-        while let Some(entry) = self.stack.last() {
-            if entry.indent < indent {
-                break;
-            }
-            let Some(entry) = self.stack.pop() else {
-                break;
-            };
-            match entry.block {
-                Block::Other => {}
-                Block::Def => self.blocked -= 1,
-                Block::Class {
-                    test,
-                    tag_lines,
-                    has_test,
-                    ..
-                } => {
-                    if !test {
-                        self.blocked -= 1;
-                    }
-                    if !has_test {
-                        for line in tag_lines {
-                            self.wrong.push((line, TAG_TARGET));
-                        }
+        while let Some(entry) = self.stack.pop_if(|e| e.indent >= indent) {
+            self.leave(entry.block);
+        }
+    }
+
+    /// Ends a statement with its block. A class with no test found in it refuses its tags.
+    fn leave(&mut self, block: Block<'a>) {
+        match block {
+            Block::Other => {}
+            Block::Def => self.blocked -= 1,
+            Block::Class(class) => {
+                if !class.test {
+                    self.blocked -= 1;
+                }
+                for id in class.ids {
+                    self.release(id);
+                }
+                if self.tests == class.tests_before {
+                    for line in class.tag_lines {
+                        self.wrong.push((line, TAG_TARGET));
                     }
                 }
             }
         }
     }
 
+    /// Takes one open class away from the count of an id.
+    fn release(&mut self, id: &'a str) {
+        let gone = {
+            let count = self.active.entry(id).or_insert(1);
+            *count -= 1;
+            *count == 0
+        };
+        if gone {
+            self.active.remove(id);
+        }
+    }
+
     /// Opens a statement with its block.
     fn push(&mut self, indent: usize, block: Block<'a>) {
-        if matches!(block, Block::Def | Block::Class { test: false, .. }) {
-            self.blocked += 1;
+        match &block {
+            Block::Def | Block::Class(ClassBlock { test: false, .. }) => self.blocked += 1,
+            Block::Other | Block::Class(_) => {}
+        }
+        if let Block::Class(class) = &block {
+            for &id in &class.ids {
+                *self.active.entry(id).or_insert(0) += 1;
+            }
         }
         self.stack.push(Entry { indent, block });
     }
 
-    /// Ends the file: closes each open statement, and refuses the tags that have no statement.
-    /// It gives the tests, or the first wrong line.
+    /// Ends the file: closes each open statement, and refuses the tags that have no statement. It
+    /// gives the tests, or the first wrong line. Of two mistakes on one line, the one found first
+    /// is given.
     fn finish(mut self) -> Result<TaggedTests, Refusal> {
         self.close_to(0);
         let pending = std::mem::take(&mut self.pending);
-        self.refuse_tags(&pending);
-        match self.wrong.iter().min() {
+        self.refuse(&pending);
+        match self.wrong.iter().min_by_key(|&&(line, _)| line) {
             Some(&(line, reason)) => Err(Refusal::Line { line, reason }),
             None => Ok(self.found),
         }
@@ -322,8 +330,8 @@ impl<'a> Checker<'a, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BRACKET, MARK, TAG_FORM, TAG_TARGET, tagged_tests};
-    use crate::lex::STRING;
+    use super::{MARK, NOT_AN_ID, TAG_FORM, TAG_TARGET, tagged_tests};
+    use crate::lex::{BRACKET, STRING};
     use chips_core::Refusal;
     use std::collections::HashSet;
 
@@ -391,6 +399,12 @@ mod tests {
     }
 
     #[test]
+    fn an_id_that_is_not_in_the_list_is_refused() {
+        let text = "@pytest.mark.requirement(\"RQ-nope\")\ndef test_a(): pass\n";
+        assert_eq!(refused(text), (1, NOT_AN_ID));
+    }
+
+    #[test]
     fn the_words_mark_requirement_in_other_code_are_refused() {
         assert_eq!(refused("needs = pytest.mark.requirement\n"), (1, MARK));
         assert_eq!(tests("x = mark.a.requirement\n"), Ok(Vec::new()));
@@ -404,14 +418,53 @@ mod tests {
     }
 
     #[test]
-    fn a_hole_with_a_tag_inside_a_string_is_no_tag() {
-        let text = "x = f\"{'@pytest.mark.requirement(\"RQ-one-door\")'}\"\ndef test_a(): pass\n";
-        assert_eq!(tests(text), Ok(Vec::new()));
+    fn a_class_ends_at_a_statement_with_its_own_indentation() {
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def test_a(): pass\n@pytest.mark.requirement(\"RQ-back-door\")\ndef test_b(): pass\n";
+        assert_eq!(
+            tests(text),
+            Ok(vec![
+                (3, "RQ-one-door".to_string()),
+                (5, "RQ-back-door".to_string())
+            ])
+        );
     }
 
     #[test]
-    fn a_short_string_in_a_hole_that_does_not_end_names_the_outer_line() {
-        let text = "x = 1\ny = f\"{'a\n}\"\n";
+    fn a_comment_with_no_space_before_it_does_not_end_a_class() {
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def test_a(): pass\n#x\n    def test_b(): pass\n";
+        assert_eq!(
+            tests(text),
+            Ok(vec![
+                (3, "RQ-one-door".to_string()),
+                (5, "RQ-one-door".to_string())
+            ])
+        );
+    }
+
+    #[test]
+    fn a_backslash_that_joins_lines_sets_the_indentation_before_the_first_word() {
+        // The line with only `\` has the width 4, so the test is in the class.
+        let text =
+            "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    \\\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(vec![(4, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn a_hole_with_a_string_that_holds_a_quote_is_code_and_not_text() {
+        let text =
+            "x = f\"{'\"'}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn a_format_with_a_hole_in_brackets_ends_at_the_right_brace() {
+        let text = "x = f\"{a:{b['\"']}}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn an_unended_string_in_a_hole_on_a_later_line_names_the_outer_line() {
+        let text = "x = 1\ny = f\"{\n'a\n}\"\n";
         assert_eq!(refused(text), (2, STRING));
     }
 
@@ -423,16 +476,28 @@ mod tests {
 
     #[test]
     fn many_nested_classes_do_not_overflow_and_each_tag_counts() {
+        // Class 300 has the other id, so each test has both ids, once each.
         let mut text = String::new();
         for depth in 0..600 {
+            let id = if depth == 300 {
+                "RQ-back-door"
+            } else {
+                "RQ-one-door"
+            };
             text.push_str(&format!(
-                "{}@pytest.mark.requirement(\"RQ-one-door\")\n{}class TestC{depth}:\n",
+                "{}@pytest.mark.requirement(\"{id}\")\n{}class TestC{depth}:\n",
                 " ".repeat(depth),
                 " ".repeat(depth)
             ));
         }
         text.push_str(&format!("{}def test_a(): pass\n", " ".repeat(600)));
-        assert_eq!(tests(&text), Ok(vec![(1201, "RQ-one-door".to_string())]));
+        assert_eq!(
+            tests(&text),
+            Ok(vec![
+                (1201, "RQ-back-door".to_string()),
+                (1201, "RQ-one-door".to_string())
+            ])
+        );
     }
 
     #[test]
