@@ -1,0 +1,2440 @@
+From 565fa0c0c9f82f6599a42c802780c84c42876ad5 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 11:40:01 +1100
+Subject: [PATCH 1/3] Day 17, try 1: passes
+
+Add the plugin crate chips-python-tests with the command
+`chips python-tests <folder>`, and register it in the crate chips.
+The reader of lex.rs reads the Python code once, with statements,
+indentation, strings with holes and brackets. The reader of reader.rs
+checks the tags and the words mark.requirement, and it gives the
+walk, the messages and the list of chips-tests.
+
+All three commands pass: cargo fmt --check, cargo clippy --offline
+--all-targets -- -D warnings, and cargo test --offline (all days).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                              |  10 +
+ crates/chips-python-tests/Cargo.toml    |  15 +
+ crates/chips-python-tests/src/lex.rs    | 505 ++++++++++++++++++++++++
+ crates/chips-python-tests/src/lib.rs    |  45 +++
+ crates/chips-python-tests/src/reader.rs | 321 +++++++++++++++
+ crates/chips/Cargo.toml                 |   1 +
+ crates/chips/src/main.rs                |   3 +-
+ 7 files changed, 899 insertions(+), 1 deletion(-)
+ create mode 100644 crates/chips-python-tests/Cargo.toml
+ create mode 100644 crates/chips-python-tests/src/lex.rs
+ create mode 100644 crates/chips-python-tests/src/lib.rs
+ create mode 100644 crates/chips-python-tests/src/reader.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 51953c2..ec251dd 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -27,6 +27,7 @@ dependencies = [
+  "chips-gate",
+  "chips-lock",
+  "chips-plugin",
++ "chips-python-tests",
+  "chips-rust-tests",
+  "chips-tests",
+  "chips-verdicts",
+@@ -82,6 +83,15 @@ dependencies = [
+ name = "chips-plugin"
+ version = "0.0.0"
+ 
++[[package]]
++name = "chips-python-tests"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-plugin",
++ "chips-tests",
++]
++
+ [[package]]
+ name = "chips-rust-tests"
+ version = "0.0.0"
+diff --git a/crates/chips-python-tests/Cargo.toml b/crates/chips-python-tests/Cargo.toml
+new file mode 100644
+index 0000000..f61277b
+--- /dev/null
++++ b/crates/chips-python-tests/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "chips-python-tests"
++description = "The command chips python-tests: lists each requirement with the tests in Python whose markers name it"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
+diff --git a/crates/chips-python-tests/src/lex.rs b/crates/chips-python-tests/src/lex.rs
+new file mode 100644
+index 0000000..5078f04
+--- /dev/null
++++ b/crates/chips-python-tests/src/lex.rs
+@@ -0,0 +1,505 @@
++//! Reads the code of a file of Python as far as chips needs it: each statement, with its words,
++//! marks and strings, and its indentation. The text of a string is not code, but a string with an
++//! `f` before it can have code in its holes, and that code is read too. The file is read once, from
++//! the first character to the last, with a list of the frames that are open, and not with a call
++//! for each hole, so a deep file cannot overflow the stack.
++
++use chips_core::Refusal;
++
++/// The reason for a string that does not end.
++pub(crate) const STRING: &str = "a string does not end on its line, or before its quote";
++
++/// The prefixes before a string that makes it a string with holes.
++const FORMAT_PREFIXES: [&str; 6] = ["f", "t", "fr", "rf", "tr", "rt"];
++
++/// One part of a statement, as chips reads it.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum Kind<'a> {
++    /// A word: letters, digits, `_` and each character from U+0080 on.
++    Word(&'a str),
++    /// A string at the top of the code, with its text between the quotes. `tag_form` is true for a
++    /// short string with no prefix and no `\`, which is the only form that a tag can have.
++    Str { text: &'a str, tag_form: bool },
++    /// Any other mark, such as `@` or `(`.
++    Ch(char),
++}
++
++/// A part of a statement and the line where it starts.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Token<'a> {
++    /// What the part is.
++    pub kind: Kind<'a>,
++    /// The number of its line, from 1. Only a `\n` counts as the end of a line here.
++    pub line: usize,
++}
++
++/// A frame that is open while a string with holes is read. A text frame is the text of a string
++/// with an `f` before it. A hole frame is the code between `{` and `}`, and after its `:` the format.
++#[derive(Clone, Copy, Debug)]
++struct Frame {
++    /// True for a hole, false for the text of a string.
++    hole: bool,
++    /// The quote of the string, for a text frame.
++    quote: u8,
++    /// True when the string of this frame has three quotes.
++    long: bool,
++    /// The number of brackets open in the code of a hole.
++    depth: usize,
++    /// True once the hole has its `:`, so that it reads a format.
++    format: bool,
++}
++
++impl Frame {
++    /// The text of a string with holes.
++    fn text(quote: u8, long: bool) -> Frame {
++        Frame {
++            hole: false,
++            quote,
++            long,
++            depth: 0,
++            format: false,
++        }
++    }
++
++    /// A hole in a string, where `long` is the string's.
++    fn hole(long: bool) -> Frame {
++        Frame {
++            hole: true,
++            quote: 0,
++            long,
++            depth: 0,
++            format: false,
++        }
++    }
++}
++
++/// Where the reader is, and what it has read so far.
++struct Lexer<'a> {
++    /// The text of the file.
++    text: &'a str,
++    /// The bytes of the text.
++    b: &'a [u8],
++    /// The place of each `\n`, in order. The line of a place is one more than the `\n`s before it.
++    newlines: Vec<usize>,
++    /// The place of the next byte to read.
++    pos: usize,
++    /// The frames open in strings with holes. The last one is the innermost.
++    frames: Vec<Frame>,
++    /// The place of each bracket that is open in the code, in order.
++    brackets: Vec<usize>,
++    /// The tokens of the statement that is read.
++    stmt: Vec<Token<'a>>,
++    /// The indentation of the statement that is read.
++    indent: usize,
++    /// The place where the lines of the statement start: the line after the last statement.
++    chain: usize,
++    /// The line where the string that is read starts. A mistake in a string with holes is on this
++    /// line, because the whole string does not end.
++    string_line: usize,
++}
++
++/// Reads the code of `text` and gives each statement to `each`, with its indentation. A statement
++/// is a line of code at the top, or lines joined by a `\` or by brackets. A statement with no
++/// token, such as an empty line or a comment, is not given.
++///
++/// It gives the line of the first bracket that is still open at the end, or `None`.
++///
++/// # Errors
++///
++/// The refusal for the first string that does not end, with the line where its outer string starts.
++/// The statements before it are given already.
++pub(crate) fn scan<'a>(
++    text: &'a str,
++    each: &mut dyn FnMut(&[Token<'a>], usize),
++) -> Result<Option<usize>, Refusal> {
++    let newlines = text
++        .bytes()
++        .enumerate()
++        .filter(|&(_, c)| c == b'\n')
++        .map(|(i, _)| i)
++        .collect();
++    let mut lx = Lexer {
++        text,
++        b: text.as_bytes(),
++        newlines,
++        pos: 0,
++        frames: Vec::new(),
++        brackets: Vec::new(),
++        stmt: Vec::new(),
++        indent: 0,
++        chain: 0,
++        string_line: 1,
++    };
++    while lx.pos < lx.b.len() {
++        match lx.frames.last().copied() {
++            Some(frame) => lx.in_frame(frame)?,
++            None => lx.in_code(each)?,
++        }
++    }
++    if !lx.frames.is_empty() {
++        return Err(lx.string_refusal());
++    }
++    lx.flush(each);
++    Ok(lx.brackets.first().map(|&at| lx.line_of(at)))
++}
++
++/// Whether a byte is part of a word: a letter, a digit, `_`, or a byte of a character from U+0080.
++fn is_word(c: u8) -> bool {
++    c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
++}
++
++/// The number of bytes of the line end at `i`: 2 for `\r\n`, 1 for `\n` or `\r`, and 0 for no line
++/// end.
++fn line_end_len(b: &[u8], i: usize) -> usize {
++    match b.get(i) {
++        Some(b'\n') => 1,
++        Some(b'\r') => {
++            if b.get(i + 1) == Some(&b'\n') {
++                2
++            } else {
++                1
++            }
++        }
++        _ => 0,
++    }
++}
++
++/// The place after the character at `i`. A `\r\n` is one character, and a character of more than
++/// one byte is skipped in full.
++fn after_char(b: &[u8], i: usize) -> usize {
++    let next = if b[i] == b'\r' && b.get(i + 1) == Some(&b'\n') {
++        i + 2
++    } else {
++        i + match b[i] {
++            0..=0x7F => 1,
++            0xC0..=0xDF => 2,
++            0xE0..=0xEF => 3,
++            0xF0..=0xFF => 4,
++            _ => 1,
++        }
++    };
++    next.min(b.len())
++}
++
++/// Whether the three bytes from `i` are the same quote.
++fn is_triple(b: &[u8], i: usize) -> bool {
++    i + 2 < b.len() && b[i + 1] == b[i] && b[i + 2] == b[i]
++}
++
++/// The place of the first byte of the line that holds `at`.
++fn line_start(b: &[u8], at: usize) -> usize {
++    let mut s = at;
++    while s > 0 && !matches!(b[s - 1], b'\n' | b'\r') {
++        s -= 1;
++    }
++    s
++}
++
++/// The place after the line end that comes at or after `from`, or the end of the text.
++fn next_line(b: &[u8], from: usize) -> usize {
++    match b[from..].iter().position(|&c| c == b'\n' || c == b'\r') {
++        Some(p) => from + p + line_end_len(b, from + p),
++        None => b.len(),
++    }
++}
++
++/// The indentation of the line that starts at `from`: a space adds 1, a tab goes on to the next
++/// number that 8 divides, and a form feed sets it back to 0.
++fn width(b: &[u8], from: usize) -> usize {
++    let mut w = 0;
++    for &c in b.get(from..).unwrap_or_default() {
++        match c {
++            b' ' => w += 1,
++            b'\t' => w = (w / 8 + 1) * 8,
++            0x0C => w = 0,
++            _ => break,
++        }
++    }
++    w
++}
++
++impl<'a> Lexer<'a> {
++    /// The line of the place `at`.
++    fn line_of(&self, at: usize) -> usize {
++        self.newlines.partition_point(|&n| n < at) + 1
++    }
++
++    /// The refusal for the string that does not end. It names the line of the outer string.
++    fn string_refusal(&self) -> Refusal {
++        Refusal::Line {
++            line: self.string_line,
++            reason: STRING,
++        }
++    }
++
++    /// Gives the statement that is read to `each`, and starts the next one.
++    fn flush(&mut self, each: &mut dyn FnMut(&[Token<'a>], usize)) {
++        if !self.stmt.is_empty() {
++            each(&self.stmt, self.indent);
++            self.stmt.clear();
++        }
++    }
++
++    /// Adds a token to the statement at `at`. The first token sets the indentation.
++    fn push(&mut self, kind: Kind<'a>, at: usize) {
++        if self.stmt.is_empty() {
++            self.indent = self.indent_at(at);
++        }
++        let line = self.line_of(at);
++        self.stmt.push(Token { kind, line });
++    }
++
++    /// The indentation of the statement whose first token is at `at`. The lines from the start of
++    /// the statement to `at` are joined by a `\`, and the first of them with a width that is not 0
++    /// gives it.
++    fn indent_at(&self, at: usize) -> usize {
++        let own = line_start(self.b, at);
++        let mut start = self.chain;
++        loop {
++            let w = width(self.b, start);
++            if w > 0 {
++                return w;
++            }
++            if start >= own {
++                return 0;
++            }
++            start = next_line(self.b, start);
++        }
++    }
++
++    /// The place of the first byte of the word that ends at `at`.
++    fn word_start(&self, at: usize) -> usize {
++        let mut s = at;
++        while s > 0 && is_word(self.b[s - 1]) {
++            s -= 1;
++        }
++        s
++    }
++
++    /// The place after the word that starts at `i`.
++    fn word_end(&self, i: usize) -> usize {
++        let mut j = i;
++        while j < self.b.len() && is_word(self.b[j]) {
++            j += 1;
++        }
++        j
++    }
++
++    /// The place of the next `\n` or `\r` at or after `i`, or the end of the text.
++    fn line_end_from(&self, i: usize) -> usize {
++        self.b[i..]
++            .iter()
++            .position(|&c| c == b'\n' || c == b'\r')
++            .map_or(self.b.len(), |p| i + p)
++    }
++
++    /// Reads one byte of code at the top of the file.
++    fn in_code(&mut self, each: &mut dyn FnMut(&[Token<'a>], usize)) -> Result<(), Refusal> {
++        let (i, b, text) = (self.pos, self.b, self.text);
++        let c = b[i];
++        match c {
++            b' ' | b'\t' | 0x0C => self.pos += 1,
++            b'\n' | b'\r' => {
++                self.pos += line_end_len(b, i);
++                if self.brackets.is_empty() {
++                    self.flush(each);
++                    self.chain = self.pos;
++                }
++            }
++            b'\\' => {
++                let n = line_end_len(b, i + 1);
++                if n > 0 {
++                    self.pos += 1 + n;
++                } else {
++                    self.push(Kind::Ch('\\'), i);
++                    self.pos += 1;
++                }
++            }
++            b'#' => self.pos = self.line_end_from(i),
++            b'"' | b'\'' => self.start_string(i)?,
++            _ if is_word(c) => {
++                let end = self.word_end(i);
++                self.push(Kind::Word(&text[i..end]), i);
++                self.pos = end;
++            }
++            _ => {
++                match c {
++                    b'(' | b'[' | b'{' => self.brackets.push(i),
++                    b')' | b']' | b'}' => {
++                        self.brackets.pop();
++                    }
++                    _ => {}
++                }
++                self.push(Kind::Ch(c as char), i);
++                self.pos += 1;
++            }
++        }
++        Ok(())
++    }
++
++    /// Reads one byte of the innermost open frame.
++    fn in_frame(&mut self, f: Frame) -> Result<(), Refusal> {
++        if !f.hole {
++            self.text_step(f)
++        } else if f.format {
++            self.format_step(f)
++        } else {
++            self.code_step(f)
++        }
++    }
++
++    /// Reads one byte of the text of a string with holes.
++    fn text_step(&mut self, f: Frame) -> Result<(), Refusal> {
++        let (i, b) = (self.pos, self.b);
++        let next = b.get(i + 1).copied();
++        match b[i] {
++            b'\\' => match next {
++                Some(b'{' | b'}') => self.pos = i + 1,
++                Some(_) => self.pos = after_char(b, i + 1),
++                None => return Err(self.string_refusal()),
++            },
++            c if c == f.quote && (!f.long || is_triple(b, i)) => {
++                self.pos = i + if f.long { 3 } else { 1 };
++                self.frames.pop();
++            }
++            b'\n' | b'\r' if !f.long => return Err(self.string_refusal()),
++            b'\n' | b'\r' => self.pos = i + line_end_len(b, i),
++            b'{' if next == Some(b'{') => self.pos = i + 2,
++            b'{' => {
++                self.pos = i + 1;
++                self.frames.push(Frame::hole(f.long));
++            }
++            _ => self.pos = i + 1,
++        }
++        Ok(())
++    }
++
++    /// Reads one byte of the code of a hole. The hole ends at a `}` that has no `{`, `(` or `[`
++    /// open before it in the hole. A `:` with none open starts the format.
++    fn code_step(&mut self, f: Frame) -> Result<(), Refusal> {
++        let (i, b) = (self.pos, self.b);
++        let top = self.frames.len() - 1;
++        match b[i] {
++            b'}' => {
++                if f.depth == 0 {
++                    self.frames.pop();
++                } else {
++                    self.frames[top].depth -= 1;
++                }
++                self.pos = i + 1;
++            }
++            b'{' | b'(' | b'[' => {
++                self.frames[top].depth += 1;
++                self.pos = i + 1;
++            }
++            b')' | b']' => {
++                if f.depth > 0 {
++                    self.frames[top].depth -= 1;
++                }
++                self.pos = i + 1;
++            }
++            b':' if f.depth == 0 => {
++                self.frames[top].format = true;
++                self.pos = i + 1;
++            }
++            b'#' => self.pos = self.line_end_from(i),
++            b'"' | b'\'' => self.start_string(i)?,
++            _ => self.pos = i + 1,
++        }
++        Ok(())
++    }
++
++    /// Reads one byte of the format of a hole. A `{` starts a hole, also `{{`, and the `}` of the
++    /// hole ends the format. A short string cannot go on to the next line in its format.
++    fn format_step(&mut self, f: Frame) -> Result<(), Refusal> {
++        let (i, b) = (self.pos, self.b);
++        let next = b.get(i + 1).copied();
++        match b[i] {
++            b'\\' => match next {
++                Some(b'{' | b'}') => self.pos = i + 1,
++                Some(_) => self.pos = after_char(b, i + 1),
++                None => return Err(self.string_refusal()),
++            },
++            b'}' => {
++                self.frames.pop();
++                self.pos = i + 1;
++            }
++            b'{' => {
++                self.frames.push(Frame::hole(f.long));
++                self.pos = i + 1;
++            }
++            b'\n' | b'\r' if !f.long => return Err(self.string_refusal()),
++            b'\n' | b'\r' => self.pos = i + line_end_len(b, i),
++            _ => self.pos = i + 1,
++        }
++        Ok(())
++    }
++
++    /// Reads a string whose quote is at `at`. At the top of the file, the string is a token. A
++    /// string with an `f` before it opens a text frame, and any other string is read to its end
++    /// here. A string that does not end is refused, with the line of the outer string.
++    fn start_string(&mut self, at: usize) -> Result<(), Refusal> {
++        let top = self.frames.is_empty();
++        let text: &'a str = self.text;
++        let q = self.b[at];
++        let long = is_triple(self.b, at);
++        let body = at + if long { 3 } else { 1 };
++        let prefix = &text[self.word_start(at)..at];
++        let formatted = FORMAT_PREFIXES
++            .iter()
++            .any(|p| prefix.eq_ignore_ascii_case(p));
++        if top {
++            self.string_line = self.line_of(at);
++        }
++        if formatted {
++            if top {
++                self.push(
++                    Kind::Str {
++                        text: "",
++                        tag_form: false,
++                    },
++                    at,
++                );
++            }
++            self.frames.push(Frame::text(q, long));
++            self.pos = body;
++            return Ok(());
++        }
++        let Some(close) = self.plain_close(q, long, body) else {
++            return Err(self.string_refusal());
++        };
++        if top {
++            let inner = &text[body..close];
++            let tag_form = !long && prefix.is_empty() && !inner.contains('\\');
++            self.push(
++                Kind::Str {
++                    text: inner,
++                    tag_form,
++                },
++                at,
++            );
++        }
++        self.pos = close + if long { 3 } else { 1 };
++        Ok(())
++    }
++
++    /// The place of the quote that closes a plain string whose text starts at `i`, or `None` when
++    /// the string does not end. A short string ends on its line, and a long one can have line ends.
++    fn plain_close(&self, q: u8, long: bool, mut i: usize) -> Option<usize> {
++        let b = self.b;
++        while i < b.len() {
++            match b[i] {
++                b'\\' => {
++                    if i + 1 >= b.len() {
++                        return None;
++                    }
++                    i = after_char(b, i + 1);
++                }
++                c if c == q && (!long || is_triple(b, i)) => return Some(i),
++                b'\n' | b'\r' if !long => return None,
++                _ => i += 1,
++            }
++        }
++        None
++    }
++}
+diff --git a/crates/chips-python-tests/src/lib.rs b/crates/chips-python-tests/src/lib.rs
+new file mode 100644
+index 0000000..50f18a9
+--- /dev/null
++++ b/crates/chips-python-tests/src/lib.rs
+@@ -0,0 +1,45 @@
++//! The command `chips python-tests <folder>`: each requirement of `chips find`, with each test in
++//! Python below the folders `src`, `test` and `tests` of `<folder>` whose tag names it. chips reads
++//! the tags only, and it runs no test. The walk, the messages and the list are those of
++//! `chips tests`.
++
++mod lex;
++mod reader;
++
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips python-tests <folder>";
++
++/// The folders below a folder that hold the tests in Python.
++const FOLDERS: [&str; 3] = ["src", "test", "tests"];
++
++/// The plugin of `chips python-tests`.
++pub struct PythonTests;
++
++impl Plugin for PythonTests {
++    fn name(&self) -> &'static str {
++        "python-tests"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print each requirement and each test in Python whose tag names it, below a folder"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        chips_tests::command(USAGE, self.summary(), args, out, err, list)
++    }
++}
++
++/// Lists each requirement of `chips find` with the tests in Python that name it. Each file with a
++/// name that ends with `.py` below `src`, `test` or `tests` is read once.
++///
++/// # Errors
++///
++/// The lines for standard error, when chips cannot give the list.
++fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
++    chips_tests::list_with(folder, &FOLDERS, ".py", reader::tagged_tests)
++}
+diff --git a/crates/chips-python-tests/src/reader.rs b/crates/chips-python-tests/src/reader.rs
+new file mode 100644
+index 0000000..009f924
+--- /dev/null
++++ b/crates/chips-python-tests/src/reader.rs
+@@ -0,0 +1,321 @@
++//! Reads a file of Python as far as chips needs it: the line of each test, with each id that its
++//! tags name. A tag is a decorator whose name ends with `requirement`. A tag belongs to the next
++//! statement that is no decorator: a test function, or a class with a test in it. A test is a
++//! function whose name starts with `test`, in no other function and in test classes only. The
++//! statements come from the lexer, which also refuses a string or a bracket that does not end.
++
++use crate::lex::{self, Kind, Token};
++use chips_core::Refusal;
++use chips_tests::TaggedTests;
++use std::collections::{BTreeSet, HashSet};
++
++/// The reason for a bracket that does not end.
++const BRACKET: &str = "a bracket does not end";
++
++/// The reason for a tag with another form than `requirement("id")`.
++const TAG_FORM: &str = "a tag has one form: requirement(\"id\"), with one plain string and no \\";
++
++/// The reason for a tag whose string is no id of the list.
++const NOT_AN_ID: &str = "a tag names no requirement of the list";
++
++/// The reason for a tag that is not on a test, nor on a class with a test in it.
++const TAG_TARGET: &str = "a tag must be on a test, or on a class with a test in it";
++
++/// The reason for the words `mark.requirement` in other code than a tag.
++const MARK: &str = "mark.requirement is only for a tag, not for other code";
++
++/// A tag that is read, with the line of its `@` and its id.
++type Tag<'a> = (usize, &'a str);
++
++/// What a statement is, for the tags that come before it and for the statements inside it.
++enum Block<'a> {
++    /// A statement that is no function and no class, such as `if` or an assignment.
++    Other,
++    /// A function. Nothing in it is a test.
++    Def,
++    /// A class. `test` is true for a test class. `ids` are the ids of its tags, and `tag_lines`
++    /// the line of each of its tags. `has_test` is true once a test is in it.
++    Class {
++        test: bool,
++        ids: BTreeSet<&'a str>,
++        tag_lines: Vec<usize>,
++        has_test: bool,
++    },
++}
++
++/// A statement that is open: its indentation, and what it is.
++struct Entry<'a> {
++    /// The indentation of the statement.
++    indent: usize,
++    /// What the statement is.
++    block: Block<'a>,
++}
++
++/// The state of the check of one file: the open statements, the tags that wait for their
++/// statement, and what is found.
++struct Checker<'a, 'i> {
++    /// The ids of the requirements of the list.
++    ids: &'i HashSet<&'i str>,
++    /// The open statements, the innermost last. Their indentation grows from the bottom up.
++    stack: Vec<Entry<'a>>,
++    /// The number of open statements that a test cannot be in: functions, and classes that are
++    /// no test class.
++    blocked: usize,
++    /// The tags that wait for the next statement that is no decorator.
++    pending: Vec<Tag<'a>>,
++    /// The tests found, as the line of each one and the id.
++    found: TaggedTests,
++    /// Each mistake, with its line and its reason.
++    wrong: Vec<(usize, &'static str)>,
++}
++
++/// Reads the tests of a file of Python: the line of each test, with each id that its tags name.
++/// `text` is the file, without its U+FEFF at the start, and `ids` are the ids of the requirements
++/// of the list.
++///
++/// # Errors
++///
++/// The first wrong line of the file, when chips refuses it. A string that does not end comes
++/// before all other mistakes, and then a bracket that does not end. Among the other mistakes, the
++/// one with the lowest line comes first.
++pub(crate) fn tagged_tests(text: &str, ids: &HashSet<&str>) -> Result<TaggedTests, Refusal> {
++    let mut check = Checker {
++        ids,
++        stack: Vec::new(),
++        blocked: 0,
++        pending: Vec::new(),
++        found: TaggedTests::new(),
++        wrong: Vec::new(),
++    };
++    let open = lex::scan(text, &mut |tokens, indent| check.statement(tokens, indent))?;
++    if let Some(line) = open {
++        return Err(Refusal::Line {
++            line,
++            reason: BRACKET,
++        });
++    }
++    check.finish()
++}
++
++/// The index of the `def` of a function statement: 0 for `def`, 1 for `async def`.
++fn def_index(t: &[Token<'_>]) -> Option<usize> {
++    if is_word(t.first(), "def") {
++        Some(0)
++    } else if is_word(t.first(), "async") && is_word(t.get(1), "def") {
++        Some(1)
++    } else {
++        None
++    }
++}
++
++/// Whether a token is the word `word`.
++fn is_word(token: Option<&Token<'_>>, word: &str) -> bool {
++    matches!(token, Some(Token { kind: Kind::Word(w), .. }) if *w == word)
++}
++
++/// The word of a token, when it is a word.
++fn word_at<'a>(t: &[Token<'a>], i: usize) -> Option<&'a str> {
++    match t.get(i) {
++        Some(Token {
++            kind: Kind::Word(w),
++            ..
++        }) => Some(w),
++        _ => None,
++    }
++}
++
++/// Whether a token is the mark `c`.
++fn is_ch(token: Option<&Token<'_>>, c: char) -> bool {
++    matches!(token, Some(Token { kind: Kind::Ch(x), .. }) if *x == c)
++}
++
++/// The name of a decorator, from the word after its `@`: words with a `.` between them. It gives
++/// the place after the name, and the last word of it. A name with no word gives the place 1.
++fn dotted_name<'a>(t: &[Token<'a>]) -> (usize, Option<&'a str>) {
++    let mut i = 1;
++    let mut last = None;
++    if let Some(w) = word_at(t, i) {
++        last = Some(w);
++        i += 1;
++        while is_ch(t.get(i), '.') {
++            match word_at(t, i + 1) {
++                Some(w) => {
++                    last = Some(w);
++                    i += 2;
++                }
++                None => break,
++            }
++        }
++    }
++    (i, last)
++}
++
++/// The id of a tag, when the tokens after its name are `(`, one plain string, an optional `,`, and
++/// `)`, and nothing after them.
++fn tag_string<'a>(rest: &[Token<'a>]) -> Option<&'a str> {
++    let [open, string, tail @ ..] = rest else {
++        return None;
++    };
++    let Kind::Str {
++        text,
++        tag_form: true,
++    } = string.kind
++    else {
++        return None;
++    };
++    let close_ok = match tail {
++        [close] => is_ch(Some(close), ')'),
++        [comma, close] => is_ch(Some(comma), ',') && is_ch(Some(close), ')'),
++        _ => false,
++    };
++    (is_ch(Some(open), '(') && close_ok).then_some(text)
++}
++
++impl<'a> Checker<'a, '_> {
++    /// Reads one statement with its indentation.
++    fn statement(&mut self, t: &[Token<'a>], indent: usize) {
++        self.close_to(indent);
++        // The name of a tag is exempt from the check of the words `mark.requirement`.
++        let mut names = 1..1;
++        let block = if is_ch(t.first(), '@') {
++            let (end, last) = dotted_name(t);
++            if last == Some("requirement") {
++                self.tag(t, end);
++                names = 1..end;
++            }
++            Block::Other
++        } else {
++            self.target(t)
++        };
++        for i in 0..t.len().saturating_sub(2) {
++            let is_mark = matches!(t[i].kind, Kind::Word("mark"))
++                && is_ch(t.get(i + 1), '.')
++                && is_word(t.get(i + 2), "requirement");
++            if is_mark && !names.contains(&i) {
++                self.wrong.push((t[i].line, MARK));
++            }
++        }
++        self.push(indent, block);
++    }
++
++    /// Reads the decorator `t` as a tag, when its name ends with `requirement`. The name runs to
++    /// `end`. A tag with another form, or with an id that is not in the list, is refused.
++    fn tag(&mut self, t: &[Token<'a>], end: usize) {
++        let line = t[0].line;
++        match tag_string(&t[end..]) {
++            None => self.wrong.push((line, TAG_FORM)),
++            Some(id) if self.ids.contains(id) => self.pending.push((line, id)),
++            Some(_) => self.wrong.push((line, NOT_AN_ID)),
++        }
++    }
++
++    /// Reads a statement that a tag can stand on: a function, or a class. The tags that wait
++    /// belong to it. Another statement refuses them. It gives the block of the statement.
++    fn target(&mut self, t: &[Token<'a>]) -> Block<'a> {
++        let line = t[0].line;
++        let pending = std::mem::take(&mut self.pending);
++        if let Some(d) = def_index(t) {
++            let name = word_at(t, d + 1);
++            let test = name.is_some_and(|n| n.starts_with("test")) && self.blocked == 0;
++            if test {
++                self.emit(line, &pending);
++            } else {
++                self.refuse_tags(&pending);
++            }
++            return Block::Def;
++        }
++        if is_word(t.first(), "class") {
++            let name = word_at(t, 1);
++            let after = if name.is_some() { 2 } else { 1 };
++            let test = name.is_some_and(|n| {
++                n.starts_with("Test")
++                    || t[after..]
++                        .iter()
++                        .any(|x| matches!(x.kind, Kind::Word(w) if w.ends_with("TestCase")))
++            });
++            return Block::Class {
++                test,
++                ids: pending.iter().map(|&(_, id)| id).collect(),
++                tag_lines: pending.iter().map(|&(line, _)| line).collect(),
++                has_test: false,
++            };
++        }
++        self.refuse_tags(&pending);
++        Block::Other
++    }
++
++    /// Refuses each tag of `tags`, on its line.
++    fn refuse_tags(&mut self, tags: &[Tag<'a>]) {
++        for &(line, _) in tags {
++            self.wrong.push((line, TAG_TARGET));
++        }
++    }
++
++    /// Adds each test at `line`: the tags of `own`, and the ids of each class that the test is in.
++    /// Each of these classes has a test now.
++    fn emit(&mut self, line: usize, own: &[Tag<'a>]) {
++        let found = &mut self.found;
++        for &(_, id) in own {
++            found.insert((line, id.to_string()));
++        }
++        for entry in self.stack.iter_mut() {
++            if let Block::Class { ids, has_test, .. } = &mut entry.block {
++                *has_test = true;
++                for id in ids.iter() {
++                    found.insert((line, id.to_string()));
++                }
++            }
++        }
++    }
++
++    /// Closes each open statement with an indentation of `indent` or more.
++    fn close_to(&mut self, indent: usize) {
++        while let Some(entry) = self.stack.last() {
++            if entry.indent < indent {
++                break;
++            }
++            let Some(entry) = self.stack.pop() else {
++                break;
++            };
++            match entry.block {
++                Block::Other => {}
++                Block::Def => self.blocked -= 1,
++                Block::Class {
++                    test,
++                    tag_lines,
++                    has_test,
++                    ..
++                } => {
++                    if !test {
++                        self.blocked -= 1;
++                    }
++                    if !has_test {
++                        for line in tag_lines {
++                            self.wrong.push((line, TAG_TARGET));
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    /// Opens a statement with its block.
++    fn push(&mut self, indent: usize, block: Block<'a>) {
++        if matches!(block, Block::Def | Block::Class { test: false, .. }) {
++            self.blocked += 1;
++        }
++        self.stack.push(Entry { indent, block });
++    }
++
++    /// Ends the file: closes each open statement, and refuses the tags that have no statement.
++    /// It gives the tests, or the first wrong line.
++    fn finish(mut self) -> Result<TaggedTests, Refusal> {
++        self.close_to(0);
++        let pending = std::mem::take(&mut self.pending);
++        self.refuse_tags(&pending);
++        match self.wrong.iter().min() {
++            Some(&(line, reason)) => Err(Refusal::Line { line, reason }),
++            None => Ok(self.found),
++        }
++    }
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 97c4c30..7a34d8c 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -18,6 +18,7 @@ chips-gate = { path = "../chips-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-rust-tests = { path = "../chips-rust-tests" }
+ chips-dotnet-tests = { path = "../chips-dotnet-tests" }
++chips-python-tests = { path = "../chips-python-tests" }
+ chips-words = { path = "../chips-words" }
+ chips-verdicts = { path = "../chips-verdicts" }
+ 
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 74deeb6..d0a5024 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,7 @@ use chips_plugin::Plugin;
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    let plugins: [&dyn Plugin; 16] = [
++    let plugins: [&dyn Plugin; 17] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -28,6 +28,7 @@ fn main() -> ExitCode {
+         &chips_tests::Tests,
+         &chips_rust_tests::RustTests,
+         &chips_dotnet_tests::DotnetTests,
++        &chips_python_tests::PythonTests,
+         &chips_verdicts::Verdicts,
+         &chips_words::Words,
+     ];
+-- 
+2.45.1.windows.1
+
+
+From 8c23bcdff8473a67c84945885d2df4522defcb3b Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 11:46:47 +1100
+Subject: [PATCH 2/3] Day 17, try 2: passes
+
+Add unit tests for the reader of the Python tags: a tag on a test and
+on a class, a test in a function, the tab width, the order of the
+string, bracket and tag errors, a hole with a tag in a string, the
+words mark.requirement, a test class by its base, a deep nest of 600
+classes, and 1000 tags on a class with 1000 tests.
+
+Change the docs of crate chips-tests, which named only the languages
+of day 11 to 16: its list is now also the list of chips python-tests.
+
+All three commands pass: cargo fmt --check, cargo clippy --offline
+--all-targets -- -D warnings, and cargo test --offline (all days).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-python-tests/src/reader.rs | 131 ++++++++++++++++++++++++
+ crates/chips-tests/src/lib.rs           |  10 +-
+ 2 files changed, 137 insertions(+), 4 deletions(-)
+
+diff --git a/crates/chips-python-tests/src/reader.rs b/crates/chips-python-tests/src/reader.rs
+index 009f924..2c68999 100644
+--- a/crates/chips-python-tests/src/reader.rs
++++ b/crates/chips-python-tests/src/reader.rs
+@@ -319,3 +319,134 @@ impl<'a> Checker<'a, '_> {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::{BRACKET, MARK, TAG_FORM, TAG_TARGET, tagged_tests};
++    use crate::lex::STRING;
++    use chips_core::Refusal;
++    use std::collections::HashSet;
++
++    /// The tests of `text` as (line, id), for the ids of the list of these tests.
++    fn tests(text: &str) -> Result<Vec<(usize, String)>, Refusal> {
++        let ids: HashSet<&str> = ["RQ-one-door", "RQ-back-door"].into_iter().collect();
++        tagged_tests(text, &ids).map(|set| set.into_iter().collect())
++    }
++
++    /// The line and the reason of the refusal of `text`.
++    fn refused(text: &str) -> (usize, &'static str) {
++        match tests(text) {
++            Err(Refusal::Line { line, reason }) => (line, reason),
++            other => panic!("expected a refusal with a line, got {other:?}"),
++        }
++    }
++
++    #[test]
++    fn a_tag_on_a_test_is_on_the_line_of_its_def() {
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(vec![(2, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn a_tag_on_a_class_is_for_each_test_in_it_and_in_a_class_in_it() {
++        let text = "@pytest.mark.requirement(\"RQ-back-door\")\nclass TestA:\n    def test_a(): pass\n    class B(TestCase):\n        def test_b(): pass\n";
++        assert_eq!(
++            tests(text),
++            Ok(vec![
++                (3, "RQ-back-door".to_string()),
++                (5, "RQ-back-door".to_string())
++            ])
++        );
++    }
++
++    #[test]
++    fn a_test_in_a_function_is_no_test_so_its_class_tag_is_refused() {
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def helper():\n        def test_a(): pass\n";
++        assert_eq!(refused(text), (1, TAG_TARGET));
++    }
++
++    #[test]
++    fn a_tab_counts_to_the_next_multiple_of_eight() {
++        // With a tab of width 1, the test would be in the class: with width 8, it is in `helper`.
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def helper():\n\tdef test_a(): pass\n";
++        assert_eq!(refused(text), (1, TAG_TARGET));
++    }
++
++    #[test]
++    fn a_string_that_does_not_end_comes_before_a_wrong_tag() {
++        let text = "@pytest.mark.requirement(\"nope\")\ndef test_a(): pass\nx = 'abc\n";
++        assert_eq!(refused(text), (3, STRING));
++    }
++
++    #[test]
++    fn a_bracket_that_does_not_end_comes_before_a_wrong_tag() {
++        let text = "@pytest.mark.requirement(\"nope\")\ndef test_a(): pass\ny = (1,\n";
++        assert_eq!(refused(text), (3, BRACKET));
++    }
++
++    #[test]
++    fn a_tag_with_a_backslash_in_its_string_has_the_wrong_form() {
++        let text = "@pytest.mark.requirement(\"RQ-one\\x\")\ndef test_a(): pass\n";
++        assert_eq!(refused(text), (1, TAG_FORM));
++    }
++
++    #[test]
++    fn the_words_mark_requirement_in_other_code_are_refused() {
++        assert_eq!(refused("needs = pytest.mark.requirement\n"), (1, MARK));
++        assert_eq!(tests("x = mark.a.requirement\n"), Ok(Vec::new()));
++        assert_eq!(tests("s = \"mark.requirement\"\n"), Ok(Vec::new()));
++    }
++
++    #[test]
++    fn a_class_with_a_testcase_word_in_its_bases_is_a_test_class() {
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass A(unittest.TestCase):\n    def test_a(self): pass\n";
++        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn a_hole_with_a_tag_inside_a_string_is_no_tag() {
++        let text = "x = f\"{'@pytest.mark.requirement(\"RQ-one-door\")'}\"\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(Vec::new()));
++    }
++
++    #[test]
++    fn a_short_string_in_a_hole_that_does_not_end_names_the_outer_line() {
++        let text = "x = 1\ny = f\"{'a\n}\"\n";
++        assert_eq!(refused(text), (2, STRING));
++    }
++
++    #[test]
++    fn a_format_with_a_hole_and_a_double_brace_reads_to_the_end() {
++        let text = "x = f\"{{ {a:{b}} }}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn many_nested_classes_do_not_overflow_and_each_tag_counts() {
++        let mut text = String::new();
++        for depth in 0..600 {
++            text.push_str(&format!(
++                "{}@pytest.mark.requirement(\"RQ-one-door\")\n{}class TestC{depth}:\n",
++                " ".repeat(depth),
++                " ".repeat(depth)
++            ));
++        }
++        text.push_str(&format!("{}def test_a(): pass\n", " ".repeat(600)));
++        assert_eq!(tests(&text), Ok(vec![(1201, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn a_thousand_same_tags_on_a_class_list_one_line_per_test() {
++        let mut text = String::new();
++        for _ in 0..1000 {
++            text.push_str("@pytest.mark.requirement(\"RQ-one-door\")\n");
++        }
++        text.push_str("class TestA:\n");
++        for n in 0..1000 {
++            text.push_str(&format!("    def test_{n}(): pass\n"));
++        }
++        let listed = tests(&text).expect("the file is right");
++        assert_eq!(listed.len(), 1000);
++        assert_eq!(listed[0], (1002, "RQ-one-door".to_string()));
++    }
++}
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index cd13832..5202f8f 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -1,7 +1,8 @@
+ //! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
+ //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
+ //! test. The command `chips verdicts` uses the same list through [`list`]. The command
+-//! `chips rust-tests` uses the same walk, messages and list through [`list_with`] and [`command`].
++//! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
++//! [`list_with`] and [`command`].
+ //! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
+ //! a constant of another file.
+ 
+@@ -26,7 +27,8 @@ type Places = BTreeSet<(String, String, usize)>;
+ type Files = BTreeMap<String, Vec<u8>>;
+ 
+ /// The lines of the tests of a file, each with the ids that its tags name. A test is a scenario
+-/// of Gherkin, a function in Rust or a method in C#, and its line is the line that a person looks for.
++/// of Gherkin, a function in Rust, a method in C# or a function in Python, and its line is the line
++/// that a person looks for.
+ pub type TaggedTests = BTreeSet<(usize, String)>;
+ 
+ /// Reads one file of a list. It gives the line of each test with each id that its tags name, or
+@@ -38,8 +40,8 @@ pub type Scan = fn(&str, &HashSet<&str>) -> Result<TaggedTests, Refusal>;
+ /// result for one text can depend on the others, because a tag can need a constant of another text.
+ pub type ScanAll<'f> = dyn Fn(&[&str], &HashSet<&str>) -> Vec<Result<TaggedTests, Refusal>> + 'f;
+ 
+-/// One test of a requirement, whose tag names it: a scenario of Gherkin, a function in Rust or a
+-/// method in C#.
++/// One test of a requirement, whose tag names it: a scenario of Gherkin, a function in Rust, a
++/// method in C# or a function in Python.
+ pub struct Test {
+     /// The path of its file in the list, such as `features/house.feature`.
+     pub path: String,
+-- 
+2.45.1.windows.1
+
+
+From 78596f4b05bd3cae230b0610b2e3efc639338181 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 12:16:49 +1100
+Subject: [PATCH 3/3] Day 17, try 3: passes
+
+Speed: the checker adds the ids of each open class once, with a count
+for each id, so a test costs the number of different ids and not the
+depth. A class counts its tests by a number, so it needs no walk.
+Measured with the release build on one file of 1004970 bytes: 40
+classes nested in each other, each with 300 tags of 300 different ids,
+then 6000 tests in the innermost class (a file of 9500 tests with 300
+tags does not fit in 1 MiB).
+  before: more than 30 s (killed by timeout 30 at 30.6 s, 300507 lines)
+  after:  23.1 s to a file, 1800000 lines; 10.4 s to /dev/null;
+          the reader alone takes 0.68 s (timed in one release test).
+The rest of the time is the listing of chips-tests, shared code that
+this change does not touch.
+
+Other changes: the refusal for a bracket is given by the lexer, after
+the refusal for a string. The indentation is read forward, as the
+requirement says. Frames are an enum, Str takes an Option, and the
+text of a bracket, a tag, a mark and a string names the correction.
+Of two mistakes on one line, the one the reader finds first is given.
+Unit tests: the three hole tests now read holes; with no prefix that
+has holes, the two hole tests fail. New tests: an id that is not in the
+list, a class that ends at its indentation, a comment at column 0 that
+does not end a class, and a backslash that joins lines.
+
+All three commands pass: cargo fmt --check, cargo clippy --offline
+--all-targets -- -D warnings, and cargo test --offline (all days).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-python-tests/src/lex.rs    | 377 ++++++++++-------------
+ crates/chips-python-tests/src/reader.rs | 393 ++++++++++++++----------
+ crates/chips-tests/src/lib.rs           |   2 +-
+ 3 files changed, 385 insertions(+), 387 deletions(-)
+
+diff --git a/crates/chips-python-tests/src/lex.rs b/crates/chips-python-tests/src/lex.rs
+index 5078f04..4993592 100644
+--- a/crates/chips-python-tests/src/lex.rs
++++ b/crates/chips-python-tests/src/lex.rs
+@@ -1,25 +1,28 @@
+ //! Reads the code of a file of Python as far as chips needs it: each statement, with its words,
+-//! marks and strings, and its indentation. The text of a string is not code, but a string with an
+-//! `f` before it can have code in its holes, and that code is read too. The file is read once, from
+-//! the first character to the last, with a list of the frames that are open, and not with a call
+-//! for each hole, so a deep file cannot overflow the stack.
++//! marks and strings, and its indentation. The code in the holes of a string with a prefix such as
++//! `f` is read too, so that a quote in a hole does not end the string. The file is read once, from
++//! the first byte to the last, with a list of the frames that are open. No call is made for each
++//! hole, so a deep file cannot overflow the stack.
+ 
+ use chips_core::Refusal;
+ 
+ /// The reason for a string that does not end.
+-pub(crate) const STRING: &str = "a string does not end on its line, or before its quote";
++pub(crate) const STRING: &str = "a string does not end: a short string needs its quote on its line, a long string needs three quotes";
+ 
+-/// The prefixes before a string that makes it a string with holes.
++/// The reason for a bracket that does not end.
++pub(crate) const BRACKET: &str = "a bracket does not end: add the closing bracket";
++
++/// The prefixes before a string that has holes.
+ const FORMAT_PREFIXES: [&str; 6] = ["f", "t", "fr", "rf", "tr", "rt"];
+ 
+ /// One part of a statement, as chips reads it.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) enum Kind<'a> {
+-    /// A word: letters, digits, `_` and each character from U+0080 on.
++    /// A word: letters, digits, `_` and each byte of a character from U+0080 on.
+     Word(&'a str),
+-    /// A string at the top of the code, with its text between the quotes. `tag_form` is true for a
+-    /// short string with no prefix and no `\`, which is the only form that a tag can have.
+-    Str { text: &'a str, tag_form: bool },
++    /// A string at the top of the code. `Some` holds the text between its quotes when the string
++    /// has the form of a tag: one short string, with no prefix and no `\`. `None` for any other.
++    Str(Option<&'a str>),
+     /// Any other mark, such as `@` or `(`.
+     Ch(char),
+ }
+@@ -29,48 +32,19 @@ pub(crate) enum Kind<'a> {
+ pub(crate) struct Token<'a> {
+     /// What the part is.
+     pub kind: Kind<'a>,
+-    /// The number of its line, from 1. Only a `\n` counts as the end of a line here.
++    /// The number of its line, from 1. A line ends at a `\n` for this count only.
+     pub line: usize,
+ }
+ 
+-/// A frame that is open while a string with holes is read. A text frame is the text of a string
+-/// with an `f` before it. A hole frame is the code between `{` and `}`, and after its `:` the format.
++/// A frame that is open while a string with holes is read.
+ #[derive(Clone, Copy, Debug)]
+-struct Frame {
+-    /// True for a hole, false for the text of a string.
+-    hole: bool,
+-    /// The quote of the string, for a text frame.
+-    quote: u8,
+-    /// True when the string of this frame has three quotes.
+-    long: bool,
+-    /// The number of brackets open in the code of a hole.
+-    depth: usize,
+-    /// True once the hole has its `:`, so that it reads a format.
+-    format: bool,
+-}
+-
+-impl Frame {
+-    /// The text of a string with holes.
+-    fn text(quote: u8, long: bool) -> Frame {
+-        Frame {
+-            hole: false,
+-            quote,
+-            long,
+-            depth: 0,
+-            format: false,
+-        }
+-    }
+-
+-    /// A hole in a string, where `long` is the string's.
+-    fn hole(long: bool) -> Frame {
+-        Frame {
+-            hole: true,
+-            quote: 0,
+-            long,
+-            depth: 0,
+-            format: false,
+-        }
+-    }
++enum Frame {
++    /// The text of a string with holes, with its quote. `long` is true for three quotes.
++    Text { quote: u8, long: bool },
++    /// The code of a hole. `depth` brackets are open in it.
++    Code { long: bool, depth: usize },
++    /// The format of a hole, after its `:`.
++    Format { long: bool },
+ }
+ 
+ /// Where the reader is, and what it has read so far.
+@@ -79,8 +53,8 @@ struct Lexer<'a> {
+     text: &'a str,
+     /// The bytes of the text.
+     b: &'a [u8],
+-    /// The place of each `\n`, in order. The line of a place is one more than the `\n`s before it.
+-    newlines: Vec<usize>,
++    /// The place of each `\n`, in order.
++    lf_places: Vec<usize>,
+     /// The place of the next byte to read.
+     pos: usize,
+     /// The frames open in strings with holes. The last one is the innermost.
+@@ -89,30 +63,27 @@ struct Lexer<'a> {
+     brackets: Vec<usize>,
+     /// The tokens of the statement that is read.
+     stmt: Vec<Token<'a>>,
+-    /// The indentation of the statement that is read.
++    /// The indentation of the statement that is read: the first width that is not 0 on its lines
++    /// before its first token.
+     indent: usize,
+-    /// The place where the lines of the statement start: the line after the last statement.
+-    chain: usize,
+     /// The line where the string that is read starts. A mistake in a string with holes is on this
+-    /// line, because the whole string does not end.
++    /// line, because the outer string does not end.
+     string_line: usize,
+ }
+ 
+ /// Reads the code of `text` and gives each statement to `each`, with its indentation. A statement
+-/// is a line of code at the top, or lines joined by a `\` or by brackets. A statement with no
+-/// token, such as an empty line or a comment, is not given.
+-///
+-/// It gives the line of the first bracket that is still open at the end, or `None`.
++/// is a line of code, or lines joined by a `\` or by brackets. A line with no token, such as an
++/// empty line or a comment, is no statement.
+ ///
+ /// # Errors
+ ///
+-/// The refusal for the first string that does not end, with the line where its outer string starts.
+-/// The statements before it are given already.
++/// The refusal for the first string that does not end, and then for the first bracket that does
++/// not end at the end of the file. Each statement before them is given already.
+ pub(crate) fn scan<'a>(
+     text: &'a str,
+     each: &mut dyn FnMut(&[Token<'a>], usize),
+-) -> Result<Option<usize>, Refusal> {
+-    let newlines = text
++) -> Result<(), Refusal> {
++    let lf_places = text
+         .bytes()
+         .enumerate()
+         .filter(|&(_, c)| c == b'\n')
+@@ -121,15 +92,15 @@ pub(crate) fn scan<'a>(
+     let mut lx = Lexer {
+         text,
+         b: text.as_bytes(),
+-        newlines,
++        lf_places,
+         pos: 0,
+         frames: Vec::new(),
+         brackets: Vec::new(),
+         stmt: Vec::new(),
+         indent: 0,
+-        chain: 0,
+         string_line: 1,
+     };
++    lx.start_line();
+     while lx.pos < lx.b.len() {
+         match lx.frames.last().copied() {
+             Some(frame) => lx.in_frame(frame)?,
+@@ -139,8 +110,14 @@ pub(crate) fn scan<'a>(
+     if !lx.frames.is_empty() {
+         return Err(lx.string_refusal());
+     }
+-    lx.flush(each);
+-    Ok(lx.brackets.first().map(|&at| lx.line_of(at)))
++    lx.end_statement(each);
++    match lx.brackets.first() {
++        Some(&at) => Err(Refusal::Line {
++            line: lx.line_of(at),
++            reason: BRACKET,
++        }),
++        None => Ok(()),
++    }
+ }
+ 
+ /// Whether a byte is part of a word: a letter, a digit, `_`, or a byte of a character from U+0080.
+@@ -148,8 +125,7 @@ fn is_word(c: u8) -> bool {
+     c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
+ }
+ 
+-/// The number of bytes of the line end at `i`: 2 for `\r\n`, 1 for `\n` or `\r`, and 0 for no line
+-/// end.
++/// The number of bytes of the line end at `i`: 2 for `\r\n`, 1 for `\n` or `\r`, and 0 for none.
+ fn line_end_len(b: &[u8], i: usize) -> usize {
+     match b.get(i) {
+         Some(b'\n') => 1,
+@@ -164,21 +140,13 @@ fn line_end_len(b: &[u8], i: usize) -> usize {
+     }
+ }
+ 
+-/// The place after the character at `i`. A `\r\n` is one character, and a character of more than
+-/// one byte is skipped in full.
+-fn after_char(b: &[u8], i: usize) -> usize {
+-    let next = if b[i] == b'\r' && b.get(i + 1) == Some(&b'\n') {
+-        i + 2
++/// The place after a `\` at `i` and the part that it makes a pair with: one byte, or a `\r\n`.
++fn after_escape(b: &[u8], i: usize) -> usize {
++    if b.get(i + 1) == Some(&b'\r') && b.get(i + 2) == Some(&b'\n') {
++        i + 3
+     } else {
+-        i + match b[i] {
+-            0..=0x7F => 1,
+-            0xC0..=0xDF => 2,
+-            0xE0..=0xEF => 3,
+-            0xF0..=0xFF => 4,
+-            _ => 1,
+-        }
+-    };
+-    next.min(b.len())
++        i + 2
++    }
+ }
+ 
+ /// Whether the three bytes from `i` are the same quote.
+@@ -186,45 +154,13 @@ fn is_triple(b: &[u8], i: usize) -> bool {
+     i + 2 < b.len() && b[i + 1] == b[i] && b[i + 2] == b[i]
+ }
+ 
+-/// The place of the first byte of the line that holds `at`.
+-fn line_start(b: &[u8], at: usize) -> usize {
+-    let mut s = at;
+-    while s > 0 && !matches!(b[s - 1], b'\n' | b'\r') {
+-        s -= 1;
+-    }
+-    s
+-}
+-
+-/// The place after the line end that comes at or after `from`, or the end of the text.
+-fn next_line(b: &[u8], from: usize) -> usize {
+-    match b[from..].iter().position(|&c| c == b'\n' || c == b'\r') {
+-        Some(p) => from + p + line_end_len(b, from + p),
+-        None => b.len(),
+-    }
+-}
+-
+-/// The indentation of the line that starts at `from`: a space adds 1, a tab goes on to the next
+-/// number that 8 divides, and a form feed sets it back to 0.
+-fn width(b: &[u8], from: usize) -> usize {
+-    let mut w = 0;
+-    for &c in b.get(from..).unwrap_or_default() {
+-        match c {
+-            b' ' => w += 1,
+-            b'\t' => w = (w / 8 + 1) * 8,
+-            0x0C => w = 0,
+-            _ => break,
+-        }
+-    }
+-    w
+-}
+-
+ impl<'a> Lexer<'a> {
+     /// The line of the place `at`.
+     fn line_of(&self, at: usize) -> usize {
+-        self.newlines.partition_point(|&n| n < at) + 1
++        self.lf_places.partition_point(|&n| n < at) + 1
+     }
+ 
+-    /// The refusal for the string that does not end. It names the line of the outer string.
++    /// The refusal for a string that does not end. It names the line of the outer string.
+     fn string_refusal(&self) -> Refusal {
+         Refusal::Line {
+             line: self.string_line,
+@@ -232,7 +168,7 @@ impl<'a> Lexer<'a> {
+         }
+     }
+ 
+-    /// Gives the statement that is read to `each`, and starts the next one.
++    /// Gives the statement that is read to `each`, and empties it.
+     fn flush(&mut self, each: &mut dyn FnMut(&[Token<'a>], usize)) {
+         if !self.stmt.is_empty() {
+             each(&self.stmt, self.indent);
+@@ -240,31 +176,36 @@ impl<'a> Lexer<'a> {
+         }
+     }
+ 
+-    /// Adds a token to the statement at `at`. The first token sets the indentation.
+-    fn push(&mut self, kind: Kind<'a>, at: usize) {
+-        if self.stmt.is_empty() {
+-            self.indent = self.indent_at(at);
+-        }
+-        let line = self.line_of(at);
+-        self.stmt.push(Token { kind, line });
++    /// Ends the statement that is read, and starts the indentation of the next line.
++    fn end_statement(&mut self, each: &mut dyn FnMut(&[Token<'a>], usize)) {
++        self.flush(each);
++        self.indent = 0;
++        self.start_line();
+     }
+ 
+-    /// The indentation of the statement whose first token is at `at`. The lines from the start of
+-    /// the statement to `at` are joined by a `\`, and the first of them with a width that is not 0
+-    /// gives it.
+-    fn indent_at(&self, at: usize) -> usize {
+-        let own = line_start(self.b, at);
+-        let mut start = self.chain;
+-        loop {
+-            let w = width(self.b, start);
+-            if w > 0 {
+-                return w;
+-            }
+-            if start >= own {
+-                return 0;
++    /// Reads the width of the line that starts at the next byte, when no token of the statement is
++    /// read yet. A space adds 1, a tab goes on to the next number that 8 divides, and a form feed
++    /// sets the width back to 0. The first width that is not 0 is the indentation.
++    fn start_line(&mut self) {
++        if !self.stmt.is_empty() || self.indent != 0 {
++            return;
++        }
++        let mut w = 0;
++        for &c in &self.b[self.pos..] {
++            match c {
++                b' ' => w += 1,
++                b'\t' => w = (w / 8 + 1) * 8,
++                0x0C => w = 0,
++                _ => break,
+             }
+-            start = next_line(self.b, start);
+         }
++        self.indent = w;
++    }
++
++    /// Adds a token at `at` to the statement.
++    fn push(&mut self, kind: Kind<'a>, at: usize) {
++        let line = self.line_of(at);
++        self.stmt.push(Token { kind, line });
+     }
+ 
+     /// The place of the first byte of the word that ends at `at`.
+@@ -293,7 +234,8 @@ impl<'a> Lexer<'a> {
+             .map_or(self.b.len(), |p| i + p)
+     }
+ 
+-    /// Reads one byte of code at the top of the file.
++    /// Reads the next part of the code at the top of the file: a space, a line end, a comment, a
++    /// word, a string or a mark.
+     fn in_code(&mut self, each: &mut dyn FnMut(&[Token<'a>], usize)) -> Result<(), Refusal> {
+         let (i, b, text) = (self.pos, self.b, self.text);
+         let c = b[i];
+@@ -302,14 +244,15 @@ impl<'a> Lexer<'a> {
+             b'\n' | b'\r' => {
+                 self.pos += line_end_len(b, i);
+                 if self.brackets.is_empty() {
+-                    self.flush(each);
+-                    self.chain = self.pos;
++                    self.end_statement(each);
+                 }
+             }
+             b'\\' => {
+                 let n = line_end_len(b, i + 1);
+                 if n > 0 {
++                    // A `\` before a line end joins the next line to this statement.
+                     self.pos += 1 + n;
++                    self.start_line();
+                 } else {
+                     self.push(Kind::Ch('\\'), i);
+                     self.pos += 1;
+@@ -337,69 +280,78 @@ impl<'a> Lexer<'a> {
+         Ok(())
+     }
+ 
+-    /// Reads one byte of the innermost open frame.
+-    fn in_frame(&mut self, f: Frame) -> Result<(), Refusal> {
+-        if !f.hole {
+-            self.text_step(f)
+-        } else if f.format {
+-            self.format_step(f)
+-        } else {
+-            self.code_step(f)
++    /// Reads the next part of the innermost open frame.
++    fn in_frame(&mut self, frame: Frame) -> Result<(), Refusal> {
++        match frame {
++            Frame::Text { quote, long } => self.text_step(quote, long),
++            Frame::Code { long, depth } => self.code_step(long, depth),
++            Frame::Format { long } => self.format_step(long),
+         }
+     }
+ 
+-    /// Reads one byte of the text of a string with holes.
+-    fn text_step(&mut self, f: Frame) -> Result<(), Refusal> {
++    /// Replaces the innermost frame.
++    fn set_top(&mut self, frame: Frame) {
++        if let Some(top) = self.frames.last_mut() {
++            *top = frame;
++        }
++    }
++
++    /// Reads the text of a string with holes. A `{` starts a hole, but `{{` does not. A `\` pairs
++    /// with the next part, but not with a `{` or a `}`: that `\` means nothing.
++    fn text_step(&mut self, quote: u8, long: bool) -> Result<(), Refusal> {
+         let (i, b) = (self.pos, self.b);
+         let next = b.get(i + 1).copied();
+         match b[i] {
+-            b'\\' => match next {
+-                Some(b'{' | b'}') => self.pos = i + 1,
+-                Some(_) => self.pos = after_char(b, i + 1),
+-                None => return Err(self.string_refusal()),
+-            },
+-            c if c == f.quote && (!f.long || is_triple(b, i)) => {
+-                self.pos = i + if f.long { 3 } else { 1 };
++            b'\\' if matches!(next, Some(b'{' | b'}')) => self.pos = i + 1,
++            b'\\' => self.pos = after_escape(b, i),
++            c if c == quote && (!long || is_triple(b, i)) => {
++                self.pos = i + if long { 3 } else { 1 };
+                 self.frames.pop();
+             }
+-            b'\n' | b'\r' if !f.long => return Err(self.string_refusal()),
++            b'\n' | b'\r' if !long => return Err(self.string_refusal()),
+             b'\n' | b'\r' => self.pos = i + line_end_len(b, i),
+             b'{' if next == Some(b'{') => self.pos = i + 2,
+             b'{' => {
+                 self.pos = i + 1;
+-                self.frames.push(Frame::hole(f.long));
++                self.frames.push(Frame::Code { long, depth: 0 });
+             }
+             _ => self.pos = i + 1,
+         }
+         Ok(())
+     }
+ 
+-    /// Reads one byte of the code of a hole. The hole ends at a `}` that has no `{`, `(` or `[`
+-    /// open before it in the hole. A `:` with none open starts the format.
+-    fn code_step(&mut self, f: Frame) -> Result<(), Refusal> {
++    /// Reads the code of a hole. The hole ends at a `}` with no bracket open in it. A `:` with no
++    /// bracket open starts the format.
++    fn code_step(&mut self, long: bool, depth: usize) -> Result<(), Refusal> {
+         let (i, b) = (self.pos, self.b);
+-        let top = self.frames.len() - 1;
+         match b[i] {
+-            b'}' => {
+-                if f.depth == 0 {
+-                    self.frames.pop();
+-                } else {
+-                    self.frames[top].depth -= 1;
+-                }
+-                self.pos = i + 1;
+-            }
+             b'{' | b'(' | b'[' => {
+-                self.frames[top].depth += 1;
++                self.set_top(Frame::Code {
++                    long,
++                    depth: depth + 1,
++                });
+                 self.pos = i + 1;
+             }
+             b')' | b']' => {
+-                if f.depth > 0 {
+-                    self.frames[top].depth -= 1;
+-                }
++                self.set_top(Frame::Code {
++                    long,
++                    depth: depth.saturating_sub(1),
++                });
++                self.pos = i + 1;
++            }
++            b'}' if depth == 0 => {
++                self.frames.pop();
+                 self.pos = i + 1;
+             }
+-            b':' if f.depth == 0 => {
+-                self.frames[top].format = true;
++            b'}' => {
++                self.set_top(Frame::Code {
++                    long,
++                    depth: depth - 1,
++                });
++                self.pos = i + 1;
++            }
++            b':' if depth == 0 => {
++                self.set_top(Frame::Format { long });
+                 self.pos = i + 1;
+             }
+             b'#' => self.pos = self.line_end_from(i),
+@@ -409,26 +361,23 @@ impl<'a> Lexer<'a> {
+         Ok(())
+     }
+ 
+-    /// Reads one byte of the format of a hole. A `{` starts a hole, also `{{`, and the `}` of the
+-    /// hole ends the format. A short string cannot go on to the next line in its format.
+-    fn format_step(&mut self, f: Frame) -> Result<(), Refusal> {
++    /// Reads the format of a hole. Each `{` starts a hole, also in `{{`. A short string cannot go on
++    /// to the next line in its format.
++    fn format_step(&mut self, long: bool) -> Result<(), Refusal> {
+         let (i, b) = (self.pos, self.b);
+         let next = b.get(i + 1).copied();
+         match b[i] {
+-            b'\\' => match next {
+-                Some(b'{' | b'}') => self.pos = i + 1,
+-                Some(_) => self.pos = after_char(b, i + 1),
+-                None => return Err(self.string_refusal()),
+-            },
++            b'\\' if matches!(next, Some(b'{' | b'}')) => self.pos = i + 1,
++            b'\\' => self.pos = after_escape(b, i),
+             b'}' => {
+                 self.frames.pop();
+                 self.pos = i + 1;
+             }
+             b'{' => {
+-                self.frames.push(Frame::hole(f.long));
++                self.frames.push(Frame::Code { long, depth: 0 });
+                 self.pos = i + 1;
+             }
+-            b'\n' | b'\r' if !f.long => return Err(self.string_refusal()),
++            b'\n' | b'\r' if !long => return Err(self.string_refusal()),
+             b'\n' | b'\r' => self.pos = i + line_end_len(b, i),
+             _ => self.pos = i + 1,
+         }
+@@ -436,66 +385,50 @@ impl<'a> Lexer<'a> {
+     }
+ 
+     /// Reads a string whose quote is at `at`. At the top of the file, the string is a token. A
+-    /// string with an `f` before it opens a text frame, and any other string is read to its end
++    /// string with a prefix such as `f` opens a text frame. Any other string is read to its end
+     /// here. A string that does not end is refused, with the line of the outer string.
+     fn start_string(&mut self, at: usize) -> Result<(), Refusal> {
+         let top = self.frames.is_empty();
+-        let text: &'a str = self.text;
+-        let q = self.b[at];
+-        let long = is_triple(self.b, at);
++        let (b, text) = (self.b, self.text);
++        let quote = b[at];
++        let long = is_triple(b, at);
+         let body = at + if long { 3 } else { 1 };
+         let prefix = &text[self.word_start(at)..at];
+-        let formatted = FORMAT_PREFIXES
+-            .iter()
+-            .any(|p| prefix.eq_ignore_ascii_case(p));
+         if top {
+             self.string_line = self.line_of(at);
+         }
+-        if formatted {
++        if FORMAT_PREFIXES
++            .iter()
++            .any(|p| prefix.eq_ignore_ascii_case(p))
++        {
+             if top {
+-                self.push(
+-                    Kind::Str {
+-                        text: "",
+-                        tag_form: false,
+-                    },
+-                    at,
+-                );
++                self.push(Kind::Str(None), at);
+             }
+-            self.frames.push(Frame::text(q, long));
++            self.frames.push(Frame::Text { quote, long });
+             self.pos = body;
+             return Ok(());
+         }
+-        let Some(close) = self.plain_close(q, long, body) else {
++        let Some(close) = self.plain_close(quote, long, body) else {
+             return Err(self.string_refusal());
+         };
+         if top {
+             let inner = &text[body..close];
+             let tag_form = !long && prefix.is_empty() && !inner.contains('\\');
+-            self.push(
+-                Kind::Str {
+-                    text: inner,
+-                    tag_form,
+-                },
+-                at,
+-            );
++            self.push(Kind::Str(tag_form.then_some(inner)), at);
+         }
+         self.pos = close + if long { 3 } else { 1 };
+         Ok(())
+     }
+ 
+-    /// The place of the quote that closes a plain string whose text starts at `i`, or `None` when
+-    /// the string does not end. A short string ends on its line, and a long one can have line ends.
+-    fn plain_close(&self, q: u8, long: bool, mut i: usize) -> Option<usize> {
++    /// The place of the quote that closes a string without holes, whose text starts at `i`. A short
++    /// string ends on its line. A long string can have line ends. It gives `None` when the string
++    /// does not end.
++    fn plain_close(&self, quote: u8, long: bool, mut i: usize) -> Option<usize> {
+         let b = self.b;
+         while i < b.len() {
+             match b[i] {
+-                b'\\' => {
+-                    if i + 1 >= b.len() {
+-                        return None;
+-                    }
+-                    i = after_char(b, i + 1);
+-                }
+-                c if c == q && (!long || is_triple(b, i)) => return Some(i),
++                b'\\' => i = after_escape(b, i),
++                c if c == quote && (!long || is_triple(b, i)) => return Some(i),
+                 b'\n' | b'\r' if !long => return None,
+                 _ => i += 1,
+             }
+diff --git a/crates/chips-python-tests/src/reader.rs b/crates/chips-python-tests/src/reader.rs
+index 2c68999..b6832a9 100644
+--- a/crates/chips-python-tests/src/reader.rs
++++ b/crates/chips-python-tests/src/reader.rs
+@@ -7,43 +7,48 @@
+ use crate::lex::{self, Kind, Token};
+ use chips_core::Refusal;
+ use chips_tests::TaggedTests;
+-use std::collections::{BTreeSet, HashSet};
+-
+-/// The reason for a bracket that does not end.
+-const BRACKET: &str = "a bracket does not end";
++use std::collections::{BTreeMap, BTreeSet, HashSet};
+ 
+ /// The reason for a tag with another form than `requirement("id")`.
+-const TAG_FORM: &str = "a tag has one form: requirement(\"id\"), with one plain string and no \\";
++const TAG_FORM: &str = "a tag must have one form: requirement(\"id\") with one plain string, no letter before the quote and no backslash in the string";
+ 
+ /// The reason for a tag whose string is no id of the list.
+-const NOT_AN_ID: &str = "a tag names no requirement of the list";
++const NOT_AN_ID: &str = "a tag names no requirement of the list: use an id of chips find";
+ 
+ /// The reason for a tag that is not on a test, nor on a class with a test in it.
+-const TAG_TARGET: &str = "a tag must be on a test, or on a class with a test in it";
++const TAG_TARGET: &str = "a tag must stand on a test: a function whose name starts with test, in no other function, in a class whose name starts with Test or whose base ends with TestCase. On a class, the tag needs such a test in it";
+ 
+ /// The reason for the words `mark.requirement` in other code than a tag.
+-const MARK: &str = "mark.requirement is only for a tag, not for other code";
++const MARK: &str = "mark.requirement is only for a tag: write it with @ above the test or its class, and not in other code";
+ 
+-/// A tag that is read, with the line of its `@` and its id.
++/// A tag that is read: the line of its `@` and its id.
+ type Tag<'a> = (usize, &'a str);
+ 
+-/// What a statement is, for the tags that come before it and for the statements inside it.
++/// A class that is open: whether it is a test class, the ids of its tags, the line of each of its
++/// tags, and the number of tests that were found before it opened.
++struct ClassBlock<'a> {
++    /// True for a test class: its name starts with `Test`, or a word after its name ends with
++    /// `TestCase`.
++    test: bool,
++    /// The distinct ids of its tags, in the order of their bytes.
++    ids: Vec<&'a str>,
++    /// The line of each of its tags.
++    tag_lines: Vec<usize>,
++    /// The number of tests found before the class opened.
++    tests_before: usize,
++}
++
++/// What an open statement is, for the tests in it.
+ enum Block<'a> {
+     /// A statement that is no function and no class, such as `if` or an assignment.
+     Other,
+     /// A function. Nothing in it is a test.
+     Def,
+-    /// A class. `test` is true for a test class. `ids` are the ids of its tags, and `tag_lines`
+-    /// the line of each of its tags. `has_test` is true once a test is in it.
+-    Class {
+-        test: bool,
+-        ids: BTreeSet<&'a str>,
+-        tag_lines: Vec<usize>,
+-        has_test: bool,
+-    },
++    /// A class.
++    Class(ClassBlock<'a>),
+ }
+ 
+-/// A statement that is open: its indentation, and what it is.
++/// An open statement: its indentation, and what it is.
+ struct Entry<'a> {
+     /// The indentation of the statement.
+     indent: usize,
+@@ -58,14 +63,18 @@ struct Checker<'a, 'i> {
+     ids: &'i HashSet<&'i str>,
+     /// The open statements, the innermost last. Their indentation grows from the bottom up.
+     stack: Vec<Entry<'a>>,
+-    /// The number of open statements that a test cannot be in: functions, and classes that are
+-    /// no test class.
++    /// The number of open statements that a test cannot be in: functions, and classes that are no
++    /// test class.
+     blocked: usize,
++    /// The number of open classes that each id is a tag of. A test has each of these ids.
++    active: BTreeMap<&'a str, usize>,
++    /// The number of tests found so far.
++    tests: usize,
+     /// The tags that wait for the next statement that is no decorator.
+     pending: Vec<Tag<'a>>,
+     /// The tests found, as the line of each one and the id.
+     found: TaggedTests,
+-    /// Each mistake, with its line and its reason.
++    /// Each mistake, with its line and its reason, in the order that the reader finds them.
+     wrong: Vec<(usize, &'static str)>,
+ }
+ 
+@@ -83,237 +92,236 @@ pub(crate) fn tagged_tests(text: &str, ids: &HashSet<&str>) -> Result<TaggedTest
+         ids,
+         stack: Vec::new(),
+         blocked: 0,
++        active: BTreeMap::new(),
++        tests: 0,
+         pending: Vec::new(),
+         found: TaggedTests::new(),
+         wrong: Vec::new(),
+     };
+-    let open = lex::scan(text, &mut |tokens, indent| check.statement(tokens, indent))?;
+-    if let Some(line) = open {
+-        return Err(Refusal::Line {
+-            line,
+-            reason: BRACKET,
+-        });
+-    }
++    lex::scan(text, &mut |tokens, indent| check.statement(tokens, indent))?;
+     check.finish()
+ }
+ 
+-/// The index of the `def` of a function statement: 0 for `def`, 1 for `async def`.
+-fn def_index(t: &[Token<'_>]) -> Option<usize> {
+-    if is_word(t.first(), "def") {
+-        Some(0)
+-    } else if is_word(t.first(), "async") && is_word(t.get(1), "def") {
+-        Some(1)
+-    } else {
+-        None
+-    }
+-}
+-
+-/// Whether a token is the word `word`.
++/// Whether the token is the word `word`.
+ fn is_word(token: Option<&Token<'_>>, word: &str) -> bool {
+     matches!(token, Some(Token { kind: Kind::Word(w), .. }) if *w == word)
+ }
+ 
+-/// The word of a token, when it is a word.
+-fn word_at<'a>(t: &[Token<'a>], i: usize) -> Option<&'a str> {
+-    match t.get(i) {
+-        Some(Token {
+-            kind: Kind::Word(w),
+-            ..
+-        }) => Some(w),
+-        _ => None,
+-    }
+-}
+-
+-/// Whether a token is the mark `c`.
++/// Whether the token is the mark `c`.
+ fn is_ch(token: Option<&Token<'_>>, c: char) -> bool {
+     matches!(token, Some(Token { kind: Kind::Ch(x), .. }) if *x == c)
+ }
+ 
+-/// The name of a decorator, from the word after its `@`: words with a `.` between them. It gives
+-/// the place after the name, and the last word of it. A name with no word gives the place 1.
++/// The word at `i`, when there is one.
++fn word_at<'a>(t: &[Token<'a>], i: usize) -> Option<&'a str> {
++    t.get(i).and_then(|tok| match tok.kind {
++        Kind::Word(w) => Some(w),
++        _ => None,
++    })
++}
++
++/// The name of a decorator, which starts at the word after the `@`: words with a `.` between them.
++/// It gives the place after the name, and the last word of it. A decorator with no word at that
++/// place has the place 1 and no last word.
+ fn dotted_name<'a>(t: &[Token<'a>]) -> (usize, Option<&'a str>) {
+-    let mut i = 1;
+-    let mut last = None;
+-    if let Some(w) = word_at(t, i) {
+-        last = Some(w);
+-        i += 1;
+-        while is_ch(t.get(i), '.') {
+-            match word_at(t, i + 1) {
+-                Some(w) => {
+-                    last = Some(w);
+-                    i += 2;
+-                }
+-                None => break,
+-            }
+-        }
++    let Some(mut last) = word_at(t, 1) else {
++        return (1, None);
++    };
++    let mut end = 2;
++    while is_ch(t.get(end), '.') {
++        let Some(w) = word_at(t, end + 1) else {
++            break;
++        };
++        last = w;
++        end += 2;
+     }
+-    (i, last)
++    (end, Some(last))
+ }
+ 
+-/// The id of a tag, when the tokens after its name are `(`, one plain string, an optional `,`, and
+-/// `)`, and nothing after them.
+-fn tag_string<'a>(rest: &[Token<'a>]) -> Option<&'a str> {
+-    let [open, string, tail @ ..] = rest else {
+-        return None;
+-    };
+-    let Kind::Str {
+-        text,
+-        tag_form: true,
+-    } = string.kind
++/// The id of a tag, when the tokens after its name are `(`, one string of the tag form, an optional
++/// `,`, and `)`, and nothing after them.
++fn tag_id<'a>(rest: &[Token<'a>]) -> Option<&'a str> {
++    let [
++        open,
++        Token {
++            kind: Kind::Str(Some(id)),
++            ..
++        },
++        tail @ ..,
++    ] = rest
+     else {
+         return None;
+     };
+-    let close_ok = match tail {
++    let closed = match tail {
+         [close] => is_ch(Some(close), ')'),
+         [comma, close] => is_ch(Some(comma), ',') && is_ch(Some(close), ')'),
+         _ => false,
+     };
+-    (is_ch(Some(open), '(') && close_ok).then_some(text)
++    (is_ch(Some(open), '(') && closed).then_some(*id)
++}
++
++/// The index of the `def` of a function statement: 0 for `def`, 1 for `async def`.
++fn def_index(t: &[Token<'_>]) -> Option<usize> {
++    if is_word(t.first(), "def") {
++        Some(0)
++    } else if is_word(t.first(), "async") && is_word(t.get(1), "def") {
++        Some(1)
++    } else {
++        None
++    }
+ }
+ 
+ impl<'a> Checker<'a, '_> {
+     /// Reads one statement with its indentation.
+     fn statement(&mut self, t: &[Token<'a>], indent: usize) {
+         self.close_to(indent);
+-        // The name of a tag is exempt from the check of the words `mark.requirement`.
+-        let mut names = 1..1;
+-        let block = if is_ch(t.first(), '@') {
+-            let (end, last) = dotted_name(t);
+-            if last == Some("requirement") {
+-                self.tag(t, end);
+-                names = 1..end;
+-            }
+-            Block::Other
++        let (block, tag_name) = if is_ch(t.first(), '@') {
++            (Block::Other, self.decorator(t))
+         } else {
+-            self.target(t)
++            (self.target(t), None)
+         };
++        // The name of a tag is the only place where `mark.requirement` is allowed.
++        let name = tag_name.map_or(0..0, |end| 1..end);
+         for i in 0..t.len().saturating_sub(2) {
+             let is_mark = matches!(t[i].kind, Kind::Word("mark"))
+                 && is_ch(t.get(i + 1), '.')
+                 && is_word(t.get(i + 2), "requirement");
+-            if is_mark && !names.contains(&i) {
++            if is_mark && !name.contains(&i) {
+                 self.wrong.push((t[i].line, MARK));
+             }
+         }
+         self.push(indent, block);
+     }
+ 
+-    /// Reads the decorator `t` as a tag, when its name ends with `requirement`. The name runs to
+-    /// `end`. A tag with another form, or with an id that is not in the list, is refused.
+-    fn tag(&mut self, t: &[Token<'a>], end: usize) {
++    /// Reads the decorator `t`. When its name ends with `requirement`, it is a tag: it waits for its
++    /// statement, or it is refused. It gives the place after the name of a tag.
++    fn decorator(&mut self, t: &[Token<'a>]) -> Option<usize> {
++        let (end, last) = dotted_name(t);
++        if last != Some("requirement") {
++            return None;
++        }
+         let line = t[0].line;
+-        match tag_string(&t[end..]) {
++        match tag_id(&t[end..]) {
+             None => self.wrong.push((line, TAG_FORM)),
+             Some(id) if self.ids.contains(id) => self.pending.push((line, id)),
+             Some(_) => self.wrong.push((line, NOT_AN_ID)),
+         }
++        Some(end)
+     }
+ 
+-    /// Reads a statement that a tag can stand on: a function, or a class. The tags that wait
+-    /// belong to it. Another statement refuses them. It gives the block of the statement.
++    /// Reads a statement that a tag can stand on: a function, or a class. The tags that wait belong
++    /// to it. Any other statement refuses them. It gives the block of the statement.
+     fn target(&mut self, t: &[Token<'a>]) -> Block<'a> {
+-        let line = t[0].line;
+         let pending = std::mem::take(&mut self.pending);
+         if let Some(d) = def_index(t) {
+-            let name = word_at(t, d + 1);
+-            let test = name.is_some_and(|n| n.starts_with("test")) && self.blocked == 0;
+-            if test {
+-                self.emit(line, &pending);
++            let test = word_at(t, d + 1).is_some_and(|n| n.starts_with("test"));
++            if test && self.blocked == 0 {
++                self.emit(t[0].line, &pending);
+             } else {
+-                self.refuse_tags(&pending);
++                self.refuse(&pending);
+             }
+             return Block::Def;
+         }
+         if is_word(t.first(), "class") {
+-            let name = word_at(t, 1);
+-            let after = if name.is_some() { 2 } else { 1 };
+-            let test = name.is_some_and(|n| {
++            let test = word_at(t, 1).is_some_and(|n| {
+                 n.starts_with("Test")
+-                    || t[after..]
++                    || t[2..]
+                         .iter()
+                         .any(|x| matches!(x.kind, Kind::Word(w) if w.ends_with("TestCase")))
+             });
+-            return Block::Class {
++            let ids: BTreeSet<&'a str> = pending.iter().map(|&(_, id)| id).collect();
++            return Block::Class(ClassBlock {
+                 test,
+-                ids: pending.iter().map(|&(_, id)| id).collect(),
++                ids: ids.into_iter().collect(),
+                 tag_lines: pending.iter().map(|&(line, _)| line).collect(),
+-                has_test: false,
+-            };
++                tests_before: self.tests,
++            });
+         }
+-        self.refuse_tags(&pending);
++        self.refuse(&pending);
+         Block::Other
+     }
+ 
+     /// Refuses each tag of `tags`, on its line.
+-    fn refuse_tags(&mut self, tags: &[Tag<'a>]) {
++    fn refuse(&mut self, tags: &[Tag<'a>]) {
+         for &(line, _) in tags {
+             self.wrong.push((line, TAG_TARGET));
+         }
+     }
+ 
+-    /// Adds each test at `line`: the tags of `own`, and the ids of each class that the test is in.
+-    /// Each of these classes has a test now.
++    /// Adds a test at `line`, with the tags of `own` and each id of an open class. A test in a
++    /// class is found while the class is open, so the class counts it.
+     fn emit(&mut self, line: usize, own: &[Tag<'a>]) {
+-        let found = &mut self.found;
++        self.tests += 1;
+         for &(_, id) in own {
+-            found.insert((line, id.to_string()));
++            self.found.insert((line, id.to_string()));
+         }
+-        for entry in self.stack.iter_mut() {
+-            if let Block::Class { ids, has_test, .. } = &mut entry.block {
+-                *has_test = true;
+-                for id in ids.iter() {
+-                    found.insert((line, id.to_string()));
+-                }
+-            }
++        for id in self.active.keys() {
++            self.found.insert((line, id.to_string()));
+         }
+     }
+ 
+     /// Closes each open statement with an indentation of `indent` or more.
+     fn close_to(&mut self, indent: usize) {
+-        while let Some(entry) = self.stack.last() {
+-            if entry.indent < indent {
+-                break;
+-            }
+-            let Some(entry) = self.stack.pop() else {
+-                break;
+-            };
+-            match entry.block {
+-                Block::Other => {}
+-                Block::Def => self.blocked -= 1,
+-                Block::Class {
+-                    test,
+-                    tag_lines,
+-                    has_test,
+-                    ..
+-                } => {
+-                    if !test {
+-                        self.blocked -= 1;
+-                    }
+-                    if !has_test {
+-                        for line in tag_lines {
+-                            self.wrong.push((line, TAG_TARGET));
+-                        }
++        while let Some(entry) = self.stack.pop_if(|e| e.indent >= indent) {
++            self.leave(entry.block);
++        }
++    }
++
++    /// Ends a statement with its block. A class with no test found in it refuses its tags.
++    fn leave(&mut self, block: Block<'a>) {
++        match block {
++            Block::Other => {}
++            Block::Def => self.blocked -= 1,
++            Block::Class(class) => {
++                if !class.test {
++                    self.blocked -= 1;
++                }
++                for id in class.ids {
++                    self.release(id);
++                }
++                if self.tests == class.tests_before {
++                    for line in class.tag_lines {
++                        self.wrong.push((line, TAG_TARGET));
+                     }
+                 }
+             }
+         }
+     }
+ 
++    /// Takes one open class away from the count of an id.
++    fn release(&mut self, id: &'a str) {
++        let gone = {
++            let count = self.active.entry(id).or_insert(1);
++            *count -= 1;
++            *count == 0
++        };
++        if gone {
++            self.active.remove(id);
++        }
++    }
++
+     /// Opens a statement with its block.
+     fn push(&mut self, indent: usize, block: Block<'a>) {
+-        if matches!(block, Block::Def | Block::Class { test: false, .. }) {
+-            self.blocked += 1;
++        match &block {
++            Block::Def | Block::Class(ClassBlock { test: false, .. }) => self.blocked += 1,
++            Block::Other | Block::Class(_) => {}
++        }
++        if let Block::Class(class) = &block {
++            for &id in &class.ids {
++                *self.active.entry(id).or_insert(0) += 1;
++            }
+         }
+         self.stack.push(Entry { indent, block });
+     }
+ 
+-    /// Ends the file: closes each open statement, and refuses the tags that have no statement.
+-    /// It gives the tests, or the first wrong line.
++    /// Ends the file: closes each open statement, and refuses the tags that have no statement. It
++    /// gives the tests, or the first wrong line. Of two mistakes on one line, the one found first
++    /// is given.
+     fn finish(mut self) -> Result<TaggedTests, Refusal> {
+         self.close_to(0);
+         let pending = std::mem::take(&mut self.pending);
+-        self.refuse_tags(&pending);
+-        match self.wrong.iter().min() {
++        self.refuse(&pending);
++        match self.wrong.iter().min_by_key(|&&(line, _)| line) {
+             Some(&(line, reason)) => Err(Refusal::Line { line, reason }),
+             None => Ok(self.found),
+         }
+@@ -322,8 +330,8 @@ impl<'a> Checker<'a, '_> {
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{BRACKET, MARK, TAG_FORM, TAG_TARGET, tagged_tests};
+-    use crate::lex::STRING;
++    use super::{MARK, NOT_AN_ID, TAG_FORM, TAG_TARGET, tagged_tests};
++    use crate::lex::{BRACKET, STRING};
+     use chips_core::Refusal;
+     use std::collections::HashSet;
+ 
+@@ -390,6 +398,12 @@ mod tests {
+         assert_eq!(refused(text), (1, TAG_FORM));
+     }
+ 
++    #[test]
++    fn an_id_that_is_not_in_the_list_is_refused() {
++        let text = "@pytest.mark.requirement(\"RQ-nope\")\ndef test_a(): pass\n";
++        assert_eq!(refused(text), (1, NOT_AN_ID));
++    }
++
+     #[test]
+     fn the_words_mark_requirement_in_other_code_are_refused() {
+         assert_eq!(refused("needs = pytest.mark.requirement\n"), (1, MARK));
+@@ -404,14 +418,53 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_hole_with_a_tag_inside_a_string_is_no_tag() {
+-        let text = "x = f\"{'@pytest.mark.requirement(\"RQ-one-door\")'}\"\ndef test_a(): pass\n";
+-        assert_eq!(tests(text), Ok(Vec::new()));
++    fn a_class_ends_at_a_statement_with_its_own_indentation() {
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def test_a(): pass\n@pytest.mark.requirement(\"RQ-back-door\")\ndef test_b(): pass\n";
++        assert_eq!(
++            tests(text),
++            Ok(vec![
++                (3, "RQ-one-door".to_string()),
++                (5, "RQ-back-door".to_string())
++            ])
++        );
+     }
+ 
+     #[test]
+-    fn a_short_string_in_a_hole_that_does_not_end_names_the_outer_line() {
+-        let text = "x = 1\ny = f\"{'a\n}\"\n";
++    fn a_comment_with_no_space_before_it_does_not_end_a_class() {
++        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def test_a(): pass\n#x\n    def test_b(): pass\n";
++        assert_eq!(
++            tests(text),
++            Ok(vec![
++                (3, "RQ-one-door".to_string()),
++                (5, "RQ-one-door".to_string())
++            ])
++        );
++    }
++
++    #[test]
++    fn a_backslash_that_joins_lines_sets_the_indentation_before_the_first_word() {
++        // The line with only `\` has the width 4, so the test is in the class.
++        let text =
++            "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    \\\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(vec![(4, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn a_hole_with_a_string_that_holds_a_quote_is_code_and_not_text() {
++        let text =
++            "x = f\"{'\"'}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn a_format_with_a_hole_in_brackets_ends_at_the_right_brace() {
++        let text = "x = f\"{a:{b['\"']}}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
++        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
++    }
++
++    #[test]
++    fn an_unended_string_in_a_hole_on_a_later_line_names_the_outer_line() {
++        let text = "x = 1\ny = f\"{\n'a\n}\"\n";
+         assert_eq!(refused(text), (2, STRING));
+     }
+ 
+@@ -423,16 +476,28 @@ mod tests {
+ 
+     #[test]
+     fn many_nested_classes_do_not_overflow_and_each_tag_counts() {
++        // Class 300 has the other id, so each test has both ids, once each.
+         let mut text = String::new();
+         for depth in 0..600 {
++            let id = if depth == 300 {
++                "RQ-back-door"
++            } else {
++                "RQ-one-door"
++            };
+             text.push_str(&format!(
+-                "{}@pytest.mark.requirement(\"RQ-one-door\")\n{}class TestC{depth}:\n",
++                "{}@pytest.mark.requirement(\"{id}\")\n{}class TestC{depth}:\n",
+                 " ".repeat(depth),
+                 " ".repeat(depth)
+             ));
+         }
+         text.push_str(&format!("{}def test_a(): pass\n", " ".repeat(600)));
+-        assert_eq!(tests(&text), Ok(vec![(1201, "RQ-one-door".to_string())]));
++        assert_eq!(
++            tests(&text),
++            Ok(vec![
++                (1201, "RQ-back-door".to_string()),
++                (1201, "RQ-one-door".to_string())
++            ])
++        );
+     }
+ 
+     #[test]
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index 5202f8f..b389576 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -1,6 +1,6 @@
+ //! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
+ //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
+-//! test. The command `chips verdicts` uses the same list through [`list`]. The command
++//! test. The command `chips verdicts` uses the same list through [`list`]. The commands
+ //! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
+ //! [`list_with`] and [`command`].
+ //! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
+-- 
+2.45.1.windows.1
+
