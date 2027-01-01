@@ -134,7 +134,9 @@ and day 10 keeps the receipts in one place. Day 11 finds the tests of each requi
 takes their verdicts from a report. Day 13 is the gate: one yes or no for a whole repository. Day 14
 looks for words that the dictionary does not want. Day 15 finds the tests of a requirement in Rust
 code, day 16 finds them in C#, and day 17 in Python. Day 18 is a second gate. It also takes a
-waiver, in which a person accepts for some time that a requirement has no current receipt.
+waiver, in which a person accepts for some time that a requirement has no current receipt. Day 19 is
+the full gate. It also stops for a debt, in which the team wrote what it still owes, when that debt
+is past its due date.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
