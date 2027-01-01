@@ -4,6 +4,9 @@
 //! `CHIPS_BIN` names another build to test, in any language. `CHIPS_DAY` is the number of one day, and
 //! then only the cases of that day run.
 //!
+//! Some cases have a file `server`. Then a false server runs for this case, on this computer only. So no
+//! case sends a byte to the network, and no case costs money.
+//!
 //! Some cases have a script `linux.sh`. It makes what Git cannot hold on each computer, such as a pipe,
 //! so these cases run only on Linux.
 //!
@@ -12,9 +15,11 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, thread};
 
@@ -85,7 +90,8 @@ fn is_file(path: &Path) -> bool {
 
 /// Runs `command`, and stops it after `limit`. No result means that it was stopped.
 fn run_with_limit(command: &mut Command, limit: Duration) -> Option<Output> {
-    let mut child = command.spawn().unwrap();
+    let started = command.spawn();
+    let mut child = started.unwrap_or_else(|e| panic!("{}: {e}", command.get_program().display()));
     let start = Instant::now();
     // These cases write a few lines, so the output fits in the pipes between the two programs.
     while child.try_wait().unwrap().is_none() {
@@ -97,6 +103,112 @@ fn run_with_limit(command: &mut Command, limit: Duration) -> Option<Output> {
         thread::sleep(Duration::from_millis(5));
     }
     Some(child.wait_with_output().unwrap())
+}
+
+/// What the false server of a case needs, and what it saw.
+struct Server<'a> {
+    answer: &'a [u8],
+    key: Option<&'a str>,
+    /// The folder in which chips runs.
+    work: &'a Path,
+}
+
+struct Call {
+    /// The first line of the request, the headers that a case can ask for, an empty line and the body.
+    got: Vec<u8>,
+    /// The folder in which chips runs, before the server answered.
+    folder: BTreeMap<String, Vec<u8>>,
+}
+
+/// Reads one request, and sends the answer back as it is.
+fn serve(mut stream: TcpStream, server: &Server) -> Call {
+    stream.set_nonblocking(false).unwrap();
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
+    let (mut all, mut part) = (Vec::new(), [0; 4096]);
+    let mut ends_at = None;
+    while ends_at.is_none_or(|end| all.len() < end) {
+        let Ok(n @ 1..) = stream.read(&mut part) else {
+            break;
+        };
+        all.extend_from_slice(&part[..n]);
+        if let Some(head) = all.windows(4).position(|w| w == b"\r\n\r\n") {
+            let text = String::from_utf8_lossy(&all[..head]).to_lowercase();
+            let length = text.lines().find_map(|l| l.strip_prefix("content-length:"));
+            ends_at = Some(head + 4 + length.map_or(0, |n| n.trim().parse().unwrap()));
+        }
+    }
+    let folder = contents(server.work, "");
+    let _ = stream.write_all(server.answer);
+    let end = ends_at.unwrap_or(all.len()).min(all.len());
+    let head = all.windows(4).position(|w| w == b"\r\n\r\n");
+    let (head, body) = head.map_or((&all[..end], &[][..]), |at| (&all[..at], &all[at + 4..end]));
+    let head = String::from_utf8_lossy(head);
+    let mut got = head.lines().next().unwrap_or_default().to_string() + "\n";
+    for name in [
+        "accept-encoding",
+        "anthropic-version",
+        "content-type",
+        "x-api-key",
+    ] {
+        for (_, value) in head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+            // This value asks for no compressed reply, so it is as good as no header.
+            .filter(|(n, v)| !n.eq_ignore_ascii_case("accept-encoding") || v.trim() != "identity")
+        {
+            got += &format!("{name}: {}\n", value.trim());
+        }
+    }
+    // The key belongs in one header only.
+    let has_key = |line: &&str| {
+        server
+            .key
+            .is_some_and(|k| !k.is_empty() && line.contains(k))
+    };
+    for line in head.lines().filter(has_key) {
+        if !line.to_lowercase().starts_with("x-api-key:") {
+            got += &format!("the key is here too: {line}\n");
+        }
+    }
+    Call {
+        got: [got.as_bytes(), b"\n", body].concat(),
+        folder,
+    }
+}
+
+/// Stops the false server, also when the test panics. Without that, the test waits for it for ever.
+struct Stop<'a>(&'a AtomicBool);
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// Gives each caller the same answer until `done`. The result has each request.
+fn false_server(listener: &TcpListener, server: &Server, done: &AtomicBool) -> Vec<Call> {
+    listener.set_nonblocking(true).unwrap();
+    let mut got = Vec::new();
+    loop {
+        let last = done.load(Ordering::Acquire);
+        match listener.accept() {
+            Ok((stream, _)) => got.push(serve(stream, server)),
+            Err(_) if last => return got,
+            Err(_) => thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+/// `bytes` with `to` in each place of `from`.
+fn replaced(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let (mut out, mut rest) = (Vec::new(), bytes);
+    while let Some(at) = rest.windows(from.len()).position(|w| w == from.as_bytes()) {
+        out.extend_from_slice(&rest[..at]);
+        out.extend_from_slice(to.as_bytes());
+        rest = &rest[at + from.len()..];
+    }
+    [&out, rest].concat()
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -119,6 +231,22 @@ fn with_byte(arg: &str, mark: Option<&str>) -> OsString {
 #[cfg(not(unix))]
 fn with_byte(arg: &str, _: Option<&str>) -> OsString {
     arg.into()
+}
+
+/// Runs chips for this case. No result means that it did not end.
+fn run(command: &mut Command, case: &Path, bin: &Path) -> Option<Output> {
+    if !case.join("linux.sh").exists() && !case.join("server").exists() {
+        let result = command.output();
+        return Some(result.unwrap_or_else(|e| panic!("{}: {e}", bin.display())));
+    }
+    // The output of the case can go to a place that the script names, such as a full disk.
+    let to = fs::read_to_string(case.join("stdout-to")).ok();
+    // Nothing can wait there, and a slow language can need its time.
+    let limit = if to.is_some() { Duration::MAX } else { LIMIT };
+    let to = to.map(|to| fs::File::options().write(true).open(to.trim_end()));
+    command.stdout(to.map_or_else(Stdio::piped, |file| file.unwrap().into()));
+    command.stderr(Stdio::piped());
+    run_with_limit(command, limit)
 }
 
 /// What is wrong with the case, or nothing when it passes.
@@ -152,28 +280,60 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
     // The same for a byte that is not UTF-8.
     let byte = read("not-utf8").map(|m| m.trim_end().to_string());
     let args = args.map(|arg| with_byte(&arg, byte.as_deref()));
+    // The server has another port in each run, so `@SERVER@` stands for its address.
+    let answer = fs::read(case.join("server")).ok();
+    let listener = answer.map(|a| (TcpListener::bind("127.0.0.1:0").unwrap(), a));
+    let address = listener
+        .as_ref()
+        .map(|(l, _)| format!("http://{}", l.local_addr().unwrap()));
+    let args = args.map(|arg| match (&address, arg.to_str()) {
+        (Some(address), Some(arg)) => arg.replace("@SERVER@", address).into(),
+        _ => arg,
+    });
     let mut command = Command::new(bin);
     command.args(args).current_dir(work).stdin(Stdio::null());
-    let result = if case.join("linux.sh").exists() {
-        // The output of the case can go to a place that the script names, such as a full disk.
-        let to = read("stdout-to").map(|to| fs::File::options().write(true).open(to.trim_end()));
-        command.stdout(to.map_or_else(Stdio::piped, |file| file.unwrap().into()));
-        command.stderr(Stdio::piped());
-        // Nothing can wait there, and a slow language can need its time.
-        let limit = if read("stdout-to").is_some() {
-            Duration::MAX
-        } else {
-            LIMIT
-        };
-        match run_with_limit(&mut command, limit) {
-            Some(result) => result,
-            None => return vec!["chips did not end in 20 seconds".into()],
+    command.env_remove("ANTHROPIC_API_KEY");
+    let key = read("key").map(|k| k.strip_suffix('\n').unwrap_or(&k).to_string());
+    if let Some(key) = &key {
+        command.env("ANTHROPIC_API_KEY", key);
+    }
+    if listener.is_some() {
+        // Nothing listens there, so a build that uses a proxy gets no reply.
+        for name in [
+            "http_proxy",
+            "HTTP_PROXY",
+            "https_proxy",
+            "HTTPS_PROXY",
+            "all_proxy",
+            "ALL_PROXY",
+        ] {
+            command.env(name, "http://127.0.0.1:1");
         }
-    } else {
-        command
-            .output()
-            .unwrap_or_else(|e| panic!("{}: {e}", bin.display()))
+        command.env_remove("NO_PROXY").env_remove("no_proxy");
+    }
+    let done = AtomicBool::new(false);
+    let (result, got) = thread::scope(|scope| {
+        let server = listener.as_ref().map(|(l, answer)| {
+            let server = Server {
+                answer,
+                key: key.as_deref(),
+                work,
+            };
+            let done = &done;
+            scope.spawn(move || false_server(l, &server, done))
+        });
+        let stop = Stop(&done);
+        let result = run(&mut command, case, bin);
+        drop(stop);
+        (result, server.map(|s| s.join().unwrap()))
+    });
+    let Some(mut result) = result else {
+        return vec!["chips did not end in 20 seconds".into()];
     };
+    if let Some(address) = &address {
+        result.stdout = replaced(&result.stdout, address, "@SERVER@");
+        result.stderr = replaced(&result.stderr, address, "@SERVER@");
+    }
     let text = |b: &[u8]| String::from_utf8_lossy(b).replace("\r\n", "\n");
     let (out, err) = (text(&result.stdout), text(&result.stderr));
 
@@ -225,11 +385,43 @@ fn check(bin: &Path, case: &Path, work: &Path) -> Vec<String> {
             break;
         }
     }
+    // With no file `server-got`, chips must send nothing.
+    if let Some(calls) = got {
+        if case.join("at-call").is_dir() {
+            let mut expected = before.clone();
+            expected.extend(contents(&case.join("at-call"), ""));
+            for call in calls.iter().filter(|call| call.folder != expected) {
+                let names: Vec<&String> = call.folder.keys().collect();
+                wrong.push(format!(
+                    "at-call: the folder was another one when the call came: {names:?}"
+                ));
+            }
+        }
+        let got: Vec<Vec<u8>> = calls.into_iter().map(|call| call.got).collect();
+        let expected = fs::read(case.join("server-got"));
+        let expected: Vec<Vec<u8>> = expected.into_iter().collect();
+        if got != expected {
+            let text = |all: &[Vec<u8>]| -> Vec<String> {
+                let each = all.iter().map(|b| String::from_utf8_lossy(b).into_owned());
+                each.collect()
+            };
+            wrong.push(format!(
+                "the server got {:?}, expected {:?}",
+                text(&got),
+                text(&expected)
+            ));
+        }
+    }
     // chips writes the files of `after`, and nothing else.
     let written = contents(&case.join("after"), "");
     let mut expected = before.clone();
     expected.extend(written);
-    let after = contents(work, "");
+    let mut after = contents(work, "");
+    if let Some(address) = &address {
+        for bytes in after.values_mut() {
+            *bytes = replaced(bytes, address, "@SERVER@");
+        }
+    }
     for (name, bytes) in &expected {
         match after.get(name) {
             None => wrong.push(format!("{name} is not there")),

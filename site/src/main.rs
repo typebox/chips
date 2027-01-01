@@ -196,6 +196,9 @@ fn name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// What a page shows for `@SERVER@`, which is the false server of a case. It has another port in each run.
+const SERVER: &str = "http://127.0.0.1:8080";
+
 /// The days that have a puzzle, in order.
 fn days(root: &Path, docs: &Docs) -> Result<Vec<Day>, String> {
     let mut days = Vec::new();
@@ -213,6 +216,7 @@ fn days(root: &Path, docs: &Docs) -> Result<Vec<Day>, String> {
         let mut cases = Vec::new();
         for case in entries(&path.join("cases"))? {
             let args = read(&case.join("args"))?;
+            let args = args.replace("@SERVER@", SERVER);
             let words = args.lines().map(|a| match a {
                 "" => "''".into(),
                 a if a.contains(' ') => format!("'{a}'"),
@@ -920,6 +924,7 @@ fn example(folder: &Path, case: &Case) -> Result<String, String> {
     if said.is_empty() {
         said = "<em>…</em>\n".into();
     }
+    let said = said.replace("@SERVER@", SERVER);
     Ok(format!(
         "<pre class=\"demo\"><b>$ {}</b>\n{said}<i># {}: {meaning}</i></pre>\n",
         escape(&case.command),
