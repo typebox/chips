@@ -1,0 +1,1 @@
+rm signers && mkfifo signers

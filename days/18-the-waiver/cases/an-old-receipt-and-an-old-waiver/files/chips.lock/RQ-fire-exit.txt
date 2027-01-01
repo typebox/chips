@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-fire-exit
+requirement-sha256: 34736cc74d3c47d49bac78eb6a54d825635cef60c8962ce1ac8530f52f3df15e
+build-sha256: 01d09d19c2139a46aebfb577780d123d7396e97201bc7ead210a2ebff8239dee
+verdict: pass
+tool: door-test
+tool-version: 2.1.0

@@ -1,0 +1,5 @@
+waiver: 1
+requirement: RQ-fire-exit
+requirement-sha256: 34736CC74D3C47D49BAC78EB6A54D825635CEF60C8962CE1AC8530F52F3DF15E
+reason: the new lamp comes in March
+last-date: 2027-03-31

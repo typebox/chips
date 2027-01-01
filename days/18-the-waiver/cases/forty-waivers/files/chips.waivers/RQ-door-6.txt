@@ -1,0 +1,5 @@
+waiver: 1
+requirement: RQ-door-6
+requirement-sha256: 630a0df82a1f9ac65d9e1804a0d78e84757d96a04ef0529a5b4fedb51e1c194a
+reason: the new lamp comes in March
+last-date: 2027-03-31
