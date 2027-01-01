@@ -12,7 +12,7 @@ mod paths;
 mod today;
 mod trace_file;
 
-pub use folder::read_folder;
+pub use folder::{list_names, read_folder};
 pub use today::{Difference, Look, Today, compare, unclear_lines};
 pub use trace_file::{ReadTrace, TraceFile, number};
 

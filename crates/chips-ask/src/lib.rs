@@ -15,6 +15,8 @@ mod record;
 mod reply;
 mod text;
 
+pub use reply::{Kept, read_kept, reply_text};
+
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
 use std::io::{self, Write};

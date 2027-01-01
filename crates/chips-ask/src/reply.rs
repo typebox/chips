@@ -24,16 +24,47 @@ pub fn check(record: &OsStr, out: &mut dyn Write, err: &mut dyn Write) -> io::Re
         return report(err, &[line]);
     }
     let shown = record.to_string_lossy().into_owned();
-    let dir = Path::new(record);
+    let kept = match read_kept(Path::new(record), &shown) {
+        Ok(kept) => kept,
+        Err(lines) => return report(err, &lines),
+    };
+    match reply_text(&kept, &shown) {
+        Ok(text) => {
+            writeln!(out, "{text}")?;
+            Ok(Exit::Pass)
+        }
+        Err(line) => report(err, &[line]),
+    }
+}
+
+/// The bytes of a record that are good at steps 1 and 2: `request.json` and `reply.json` with the
+/// fingerprints of `record.txt`. The audit needs them, so `chips reply` and the audit share them.
+pub struct Kept {
+    /// The bytes of `request.json`.
+    pub request: Vec<u8>,
+    /// The number with which the service answered, such as 200.
+    pub status: u16,
+    /// The bytes of `reply.json`.
+    pub reply: Vec<u8>,
+}
+
+/// Reads the record in the folder `dir`, and checks steps 1 and 2 of `chips reply`: the form of
+/// `record.txt`, and the fingerprints of the two files. `shown` is the folder as the command line
+/// has it, and it starts each line. The status and the text are not checked here.
+///
+/// # Errors
+///
+/// The lines for standard error, in the order of the steps. A file that cannot be read is a line.
+pub fn read_kept(dir: &Path, shown: &str) -> Result<Kept, Vec<String>> {
     let text = match read_file(&dir.join("record.txt"), &format!("{shown}/record.txt")) {
         Ok(bytes) => bytes,
-        Err(line) => return report(err, &[line]),
+        Err(line) => return Err(vec![line]),
     };
     let record = match read_record(&text) {
         Ok(record) => record,
         Err(refusal) => {
             let line = refusal_message(format!("{shown}/record.txt"), &refusal);
-            return report(err, &[line]);
+            return Err(vec![line]);
         }
     };
     let request_name = format!("{shown}/request.json");
@@ -43,20 +74,31 @@ pub fn check(record: &OsStr, out: &mut dyn Write, err: &mut dyn Write) -> io::Re
     let mut lines = Vec::new();
     let request = kept_if_fingerprint(request, &request_name, record.request_sha256, &mut lines);
     let reply = kept_if_fingerprint(reply, &reply_name, record.reply_sha256, &mut lines);
-    let (Some(_), Some(reply)) = (request, reply) else {
-        return report(err, &lines);
-    };
-    if record.status != 200 {
-        let line = format!("{reply_name}: the status is {}, not 200", record.status);
-        return report(err, &[line]);
+    match (request, reply) {
+        (Some(request), Some(reply)) => Ok(Kept {
+            request,
+            status: record.status,
+            reply,
+        }),
+        _ => Err(lines),
     }
-    match complete_text(&reply) {
-        Ok(text) => {
-            writeln!(out, "{text}")?;
-            Ok(Exit::Pass)
-        }
-        Err(reason) => report(err, &[format!("{reply_name}: {reason}")]),
+}
+
+/// The text of a record that is read by step 3 of `chips reply`: the status is 200, and the reply
+/// has a complete text. The line is for `reply.json`, as `chips reply` names it, and `shown` is the
+/// folder as the command line has it.
+///
+/// # Errors
+///
+/// The one line, which starts with `<shown>/reply.json: `, when the reply is not complete.
+pub fn reply_text(kept: &Kept, shown: &str) -> Result<String, String> {
+    if kept.status != 200 {
+        return Err(format!(
+            "{shown}/reply.json: the status is {}, not 200",
+            kept.status
+        ));
     }
+    complete_text(&kept.reply).map_err(|reason| format!("{shown}/reply.json: {reason}"))
 }
 
 /// Reads one file of a record, as a line of standard error when it cannot be read. `shown` is the

@@ -78,6 +78,12 @@ impl Tests {
             .collect()
     }
 
+    /// The bytes of the file with a test at `path`, as they were read for the list. `None` for a path
+    /// that is no file with a test. The audit compares these bytes with the list, so it uses no others.
+    pub fn file(&self, path: &str) -> Option<&[u8]> {
+        self.files.get(path).map(Vec::as_slice)
+    }
+
     /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
     /// the bytes of the paths. A requirement with no test has an empty list.

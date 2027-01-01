@@ -19,7 +19,7 @@ use std::path::Path;
 /// The lines for standard error, when a name is wrong or the folder cannot be listed.
 pub fn read_folder(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
     let shown = traces.to_string_lossy().into_owned();
-    let names = match list(traces) {
+    let names = match list_names(traces) {
         Ok(names) => names,
         Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
     };
@@ -55,8 +55,9 @@ pub fn read_folder(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<Stri
     }
 }
 
-/// The names in `traces` that do not start with a dot, in the order of their bytes.
-fn list(traces: &Path) -> io::Result<Vec<OsString>> {
+/// The names in `traces` that do not start with a dot, in the order of their bytes. The audit reads
+/// its folder of records the same way, so the rule is here once.
+pub fn list_names(traces: &Path) -> io::Result<Vec<OsString>> {
     let mut names: Vec<OsString> = fs::read_dir(traces)?
         .map(|entry| entry.map(|found| found.file_name()))
         .collect::<io::Result<_>>()?;

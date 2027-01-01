@@ -69,6 +69,7 @@ version = "0.0.0"
 dependencies = [
  "chips-approvals",
  "chips-ask",
+ "chips-audits",
  "chips-core",
  "chips-debts",
  "chips-dotnet-tests",
@@ -109,6 +110,20 @@ dependencies = [
  "chips-plugin",
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "chips-audits"
+version = "0.0.0"
+dependencies = [
+ "chips-approvals",
+ "chips-ask",
+ "chips-core",
+ "chips-find",
+ "chips-plugin",
+ "chips-tests",
+ "chips-trace",
+ "serde_json",
 ]
 
 [[package]]
