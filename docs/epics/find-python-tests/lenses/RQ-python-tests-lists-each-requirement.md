@@ -13,4 +13,5 @@ id.
 
 ## Lens: business analyst
 
-You see for each promise which test shows it, and also each promise that has none.
+You see for each promise which tests in Python have its tag, and which promises have no such test.
+The list does not say if a test runs.

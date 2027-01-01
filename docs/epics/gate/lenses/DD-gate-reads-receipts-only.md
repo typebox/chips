@@ -7,8 +7,8 @@ The gate must ask one question that stays the same: did a person sign for this?
 
 ## Lens: engineer
 
-The verdict comes from the report on day 12, and then it goes into the evidence and the receipt. A
-person still copies it by hand, so a wrong `pass` can come in there.
+A person types the verdict into `chips evidence`, for example from the list of day 12. chips does
+not compare the two, so a wrong `pass` can come in there.
 
 ## Lens: business analyst
 

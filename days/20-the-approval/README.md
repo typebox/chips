@@ -158,9 +158,10 @@ read a number. When you sign without reading, the approval is true and worth not
 tests with the four commands, and open the requirement and each test. Then ask: would I see it if
 this test was wrong?
 
-**An approval is no receipt.** The receipt says: "This test passed for this build." The approval
-says: "This is the right promise, and this is a good test for it." A new build needs new receipts,
-but no new approval.
+**An approval is no receipt.** The receipt says: "This tool gave a pass for this requirement and
+this build." A person types that, and signs it. The approval says: "I say yes to the exact text of
+this promise and of its test files." There can be no test file at all. A new build needs new
+receipts, but no new approval.
 
 **Small files help.** chips counts the whole file. When one file holds the tests of ten
 requirements, one change ends ten approvals. So give each requirement a file of its own.

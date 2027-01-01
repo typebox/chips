@@ -12,5 +12,5 @@ some lines above it. Two tests can start on one line, and then they give one lin
 
 ## Lens: business analyst
 
-Each line with only an id is a promise that no test in Rust shows. Perhaps a scenario shows it: look
-in the list of `chips tests` too.
+Each line with only an id is a promise whose tag is on no test in Rust. Perhaps a scenario shows it:
+look in the list of `chips tests` too.

@@ -13,5 +13,5 @@ The gate of day 13 says yes or no.
 
 ## Lens: business analyst
 
-Look first at the lines with only an id, because nobody tests these promises. Then look at the lines
-with `fail`.
+Look first at the lines with only an id, because no Gherkin scenario has the tag of these promises.
+Then look at the lines with `fail`.

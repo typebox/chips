@@ -7,5 +7,5 @@ or changes one. When a lens and its document do not agree, the lens is wrong. Th
 document are in the folder `lenses` of its epic, in a file with the same name, and never in the
 document.
 
-**Why:** A receipt will hold the fingerprint of the requirement. A better explanation must not end a
+**Why:** A receipt holds the fingerprint of the requirement. A better explanation must not end a
 receipt, an approval or a waiver.

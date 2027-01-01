@@ -20,4 +20,5 @@ let a function call itself for each hole.
 
 ## Lens: business analyst
 
-You do not see any of this. You only see that the list is right for each file that your team writes.
+You do not see any of this. You only see which tests have the tag of a requirement. The list does
+not say if a test runs.

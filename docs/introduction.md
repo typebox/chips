@@ -6,12 +6,10 @@ knowledge of the code.
 chips is a tool, and this repository is a course in which you write it yourself. There is a finished
 example of each open day. It is not ready yet, so do not use it for real work.
 
-**Today, the example build of chips can take fingerprints, check signatures, read a requirement,
-write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
-still true. It finds each requirement of a repository and its tests, and it takes their verdicts
-from the report of a test tool. It keeps the receipts in a lock. The rest of this page is the
-goal**, and [the plan](plan.md) says on which day each part comes. The example build is in the
-repository chips. In the repository chips-play, you write that code yourself.
+**All that this page describes is there today, with one large gap: chips does not see your tests
+run.** A person types the result of a test. [What a yes does not say](#what-a-yes-does-not-say)
+explains it, and [the plan](plan.md) has the days to come. The example build is in the repository
+chips. In the repository chips-play, you write that code yourself.
 
 ## The question
 
@@ -22,11 +20,12 @@ Most teams have the parts of an answer, but the parts are not tied together. The
 place, the test is in another place, and the result of the test is gone. Perhaps the promise changed
 after the test. Perhaps the test ran on another version.
 
-chips ties the parts together, and tells you when one of them changes.
+chips ties the promise, the result of its test and the program together. It tells you when the
+promise or the program changes.
 
 Do you know a programming language with static types? There, a tool stops you when two parts of the
 code do not agree. You can think of chips as static types for business requirements. It stops a
-release when a requirement and the program do not agree any more.
+release when the requirement or the program is not the one that a person signed for.
 
 Do you write no code? [The website](https://typebox.github.io/chips/follow/) explains each day
 without code.
@@ -41,8 +40,7 @@ without code.
 | 4 | Who stands behind this? | A **receipt** with all of that. A person signs it, and the **signature** is in a second file |
 | 5 | Is it still true today? | One yes or no. `chips check` gives it for one receipt, and the **gate** gives it for a whole repository |
 
-A **verdict** is "pass" or "fail". A pipeline is the list of steps that a program goes through
-before you ship it.
+A **verdict** is "pass" or "fail".
 
 Change one byte of the requirement or of the program, and its fingerprint changes. Then the receipt
 does not agree any more, and chips says no until somebody checks again. `chips check` does that for
@@ -57,13 +55,31 @@ another tool. We use `ssh-keygen`, because most computers already have it.
 
 Three things are always true:
 
-- **chips is never the judge.** A test runner or a proof tool gives the verdict. chips files it.
-  Today a person types that verdict, and chips cannot know if it is true. Day 12 of the plan takes
-  it from the report of the tool.
+- **chips is never the judge.** A test runner or a proof tool gives the verdict. A person types it,
+  and chips files it. chips cannot know if it is true.
 - **"I do not know" is not "yes".** When chips cannot do the work, it says so, and not that all is
   well.
 - **You can check chips.** Common tools that know nothing about chips, such as `sha256sum` and
   `ssh-keygen`, must agree with each fingerprint and with each good signature.
+
+## What a yes does not say
+
+A yes of the gate says this: for each requirement, a person on your list signed a receipt with the
+verdict "pass". The requirement and the program are still the same, byte for byte. That is much, but
+it is not all that you want to know:
+
+- **It does not say that there is a test.** The gate reads the receipts, and it does not look for
+  tests. `chips tests` and the commands for Rust, C# and Python show which requirements have no test
+  with their tag.
+- **It does not say that the test passed.** A person types "pass", the tool and its version.
+  `chips verdicts` reads some reports of test tools, but no command compares its answer with a
+  receipt.
+- **It does not say that the test ran on this program.** chips takes the fingerprint of the file
+  that you name.
+- **It does not say that the person was careful.** A person can sign and not read.
+
+So today a yes shows who answers for each promise, and for which exact bytes. That person must look
+at the tests.
 
 ## The documents
 
@@ -97,12 +113,12 @@ program: files go in, and an answer comes out. In your own team, your own tests 
 the cases.
 
 [This is a full requirement of day 2](epics/file-list/requirements/RQ-list-order-is-bytes.md). It
-has an id, a title, and a statement that is true or false:
+has an id, a title, and a statement that is true or false.
 
 <!-- show epics/file-list/requirements/RQ-list-order-is-bytes.md -->
 
 [These are its three lenses](epics/file-list/lenses/RQ-list-order-is-bytes.md). They say why, what
-an engineer must watch, and what it means for a business analyst:
+an engineer must watch, and what it means for a business analyst.
 
 <!-- show epics/file-list/lenses/RQ-list-order-is-bytes.md -->
 

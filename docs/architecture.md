@@ -28,8 +28,9 @@ later one use it. Then the core stays small.
 
 1. **The core stays small enough to read in full.** It prints nothing, reads no command line, uses
    no network and starts no AI. A new dependency of the core needs a written reason.
-2. **chips is never the judge.** An outside tool gives each verdict, and the record names the tool
-   and its version. This is also true when chips records evidence for chips.
+2. **chips is never the judge.** An outside tool or a person gives each verdict. A person types it
+   into `chips evidence`, with the tool and its version. chips does not check that these words are
+   true. This is also true when chips records evidence for chips.
 3. **A plugin is compiled in.** chips loads no code at run time. A tool that checks a supply chain
    must not have an open door in it.
 4. **One hook, not a framework.** The hook grows only when a day needs more from it.

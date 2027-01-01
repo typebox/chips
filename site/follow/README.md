@@ -4,8 +4,9 @@ You need no code for this, and no account. You read one page for each day. Each 
 question from a business, and ends with what went wrong when an AI model wrote the code.
 
 **What is chips about?** A company makes promises: "The door of the fire exit opens from inside." A
-promise is a business rule, written so that a tool can check it. chips ties each promise to its test
-and to the program. So you can see what is affected when the rule or the program changes.
+promise is a business rule, written so that a tool can check it. chips ties each promise to the
+result of its test and to the program. So you can see what is affected when the rule or the program
+changes.
 
 <!-- diagram -->
 

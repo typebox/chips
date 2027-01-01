@@ -1,25 +1,26 @@
 # chips
 
-chips shows why you can trust a program. It ties a promise, its test and the exact program together,
-and tells you when one of them changes. For each requirement it keeps a signed record: this tool, at
-this version, said "pass", for this requirement, on this build.
+chips shows who answers for each promise of a program. For each requirement it keeps a signed
+record: this tool, at this version, said "pass", for this requirement, on this build. It tells you
+when the requirement or the build changes.
 
-chips is never the judge. A test runner or a proof tool gives the verdict. chips files it, ties it
-to the exact bytes, and tells you when something changed after.
+chips is never the judge. A test runner or a proof tool gives the verdict, and a person types it.
+chips files it, ties it to the exact bytes, and tells you when something changed after.
+
+**Do not use it for real work yet.** A yes means that a person signed for each requirement. It does
+not mean that chips saw a test pass. [What a yes does not
+say](docs/introduction.md#what-a-yes-does-not-say) has the details. AI models wrote the code, and no
+person has read all of it yet.
 
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 20. The tool can take the fingerprint of a file and of a list of files, and check a
-signature. It can read one requirement, write one item of evidence, and write a receipt. It also
-says who signed a receipt, and if the receipt is still true for the files of today. It finds each
-requirement of a repository with the tests that show it, and takes their verdicts from the report of
-a test tool. It keeps the receipts in a lock, and the gate says yes only when each requirement has a
-signed receipt that is still true. It also names each word that the dictionary does not want, and
-finds the tests in Rust, C# and Python that show a requirement. A second gate also takes a signed
-waiver with a last date. The full gate also says no when a debt is past its due date. When a team
-uses approvals, it also says no when a person did not say yes to the text of today. It can do
-nothing more. Do not use it for real work.
+**State:** day 20 of 26. chips can write a receipt, check its signature, and give one yes or no for
+a whole repository. It also finds the tests of each requirement. [What is there
+today](docs/introduction.md#what-is-there-today) has the full list.
+
+On chips itself, the gate says no. Many requirements have no receipt yet, and nobody signed the
+others. The [plan](docs/plan.md) has the yes for day 26.
 
 ## One day at a time
 
@@ -64,6 +65,11 @@ You need a [Rust toolchain](https://rustup.rs).
 cargo build --release
 cargo test
 ```
+
+## Report a security hole
+
+A yes that is false is a security hole. [SECURITY.md](SECURITY.md) says how to report one in
+private.
 
 ## Licence
 

@@ -13,7 +13,8 @@ can run them.
   their lenses (day 9), and to use the dictionary (day 14).
 - **Days 1 to 8** make the core. After day 8 the core is complete.
 - **Day 9** is the first day whose evidence chips records itself, with the build of day 8.
-- **Days 9 to 26** are plugins. You can leave each one out of a build.
+- **Days 9 to 26** are plugins. You can leave each one out of a build. Days 21 to 26 are not built
+  yet.
 
 ---
 
@@ -117,8 +118,9 @@ today?
 - **New words:** current.
 - **Needs:** day 7.
 
-**The core is complete.** Stop here. A person reads all of it, and the outside checks run on all of
-it, before day 9 starts. Each later day carries an error from here with it.
+**The core is complete.** Stop here. A person must read all of it, and the outside checks must run
+on all of it. No person has read it yet: only AI models have. Days 9 to 20 are built all the same.
+Each later day carries an error from here with it.
 
 ---
 
@@ -142,8 +144,8 @@ You learn to keep the receipts of a repository in files that Git can merge.
 ### Day 11. Find the test of a requirement
 You learn to tie a test to a requirement with a tag that a person can see. Gherkin comes first,
 because everyone can read it.
-- **Requirement:** a tag on a scenario names the requirement that it proves. A tag that names
-  nothing is an error.
+- **Requirement:** a tag on a scenario names the requirement that the scenario is for. A tag that
+  names nothing is an error.
 - **Cases:** a tagged scenario; a tag on the whole feature; an unknown id; a tag inside a comment.
 - **Judge:** the parser of Cucumber. When it reads a file, chips sees the same scenarios and tags.
 - **New words:** scenario, tag.
@@ -151,8 +153,9 @@ because everyone can read it.
 
 ### Day 12. Take the verdicts of a run
 You learn to take a verdict from a test tool, and not to run the tests yourself.
-- **Requirement:** a requirement has the verdict `pass` only when each of its tests ran and passed.
-  A skipped test is not a pass.
+- **Requirement:** `chips verdicts` prints `pass` for a requirement only when the report says that
+  each of its scenarios ran and passed. No other command uses this output. A skipped test is not a
+  pass.
 - **Cases:** all pass; one fails; one is skipped; one is missing from the report; an empty report.
 - **Judge:** Reqnroll, which runs scenarios and writes two reports. chips reads one of them, and the
   other one must agree.
@@ -160,7 +163,8 @@ You learn to take a verdict from a test tool, and not to run the tests yourself.
 - **Needs:** days 5 and 11.
 
 ### Day 13. The gate
-You learn to turn all of this into one yes or no before a release.
+You learn to turn the signed receipts into one yes or no before a release. The gate does not read
+the tests or the report of day 12.
 - **Requirement:** each requirement has a current receipt, or the gate says no. The gate uses no AI
   and no network.
 - **Cases:** all good; no receipt; an old receipt; no signature; an empty repository; the same

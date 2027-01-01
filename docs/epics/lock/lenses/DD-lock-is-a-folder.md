@@ -12,4 +12,4 @@ requirement.
 
 ## Lens: business analyst
 
-You see in the history of one file when a promise was tested, and by which tool.
+You see in the history of one file when each receipt came in, and which tool a person named in it.

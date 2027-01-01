@@ -9,7 +9,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | Word | Day | Meaning |
 |---|---|---|
 | [answer](answer.md) | 0 | What chips says when its work is done: yes, no, or a value such as a fingerprint. When chips cannot do the work, there is no answer. |
-| [approval](approval.md) | 20 | A signed file in which a person says yes to the exact text of a requirement and its tests. It ends when one of them changes. |
+| [approval](approval.md) | 20 | A signed file in which a person says yes to the exact text of a requirement and of its test files, if it has any. It ends when one of them changes. |
 | [attempt](attempt.md) | 12 | One start of a test, or of one row of its examples. A tool can start it again when it did not pass, and that is a second attempt. |
 | [build](build.md) | 0 | A program that you can run, as its exact bytes. A build of chips has a list of plugins. |
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
@@ -20,7 +20,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [debt](debt.md) | 19 | A file that says what the team still owes for a requirement, and when it is due. After that date, the full gate says no. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
-| [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
+| [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. A person types the verdict, the tool and the version. chips does not check that they are true. |
 | [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts, and since day 20 for approvals. |
@@ -32,7 +32,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [key](key.md) | 3 | Two numbers that belong to one person. The person signs with the private key and keeps it secret. Each other person checks with the public key. |
 | [lens](lens.md) | 2 | An explanation of one document for one reader. It never changes the document. |
 | [line end](line-end.md) | 1 | The character or characters that end a line of text: `\n`, `\r`, or the two together. |
-| [lock](lock.md) | 10 | The folder `chips.lock` of a repository. It holds the newest receipt of each requirement, one file each. |
+| [lock](lock.md) | 10 | The folder `chips.lock` of a repository. It holds the last saved receipt of each requirement that has one, with one file for each. |
 | [plugin](plugin.md) | 0 | A part of a build that adds one feature. |
 | [proof tool](proof-tool.md) | 2 | A program that looks for an input that makes a statement false. When there is none up to the set size, the statement has a proof. |
 | [proof](proof.md) | 2 | The answer of a proof tool for each input up to a set size, and not only for some examples. |
@@ -45,7 +45,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [scenario](scenario.md) | 11 | One test in the language Gherkin: a name, and steps that start with words such as `Given` and `Then`. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
-| [tag](tag.md) | 11 | A mark on a test that names the requirement that the test shows. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. In Python it is the marker `@pytest.mark.requirement("RQ-one-door")`. |
+| [tag](tag.md) | 11 | A mark on a test that names the requirement that the test is for. It does not say that the test runs or passes. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. In Python it is the marker `@pytest.mark.requirement("RQ-one-door")`. |
 | [term](term.md) | 14 | A word with a special meaning, with its own file in the dictionary. The file has the meaning and the words that we do not write for it. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
 | [waiver](waiver.md) | 18 | A file in which a person accepts that a requirement has no current receipt. It names the requirement, a reason and a last date, and it has a signature. |

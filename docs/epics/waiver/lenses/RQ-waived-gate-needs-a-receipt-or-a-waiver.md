@@ -13,5 +13,5 @@ time.
 
 ## Lens: business analyst
 
-A yes means that somebody answers for each promise. Either it was tested for this build, or a person
-accepted in writing that it was not.
+A yes means that somebody answers for each promise. Either a person signed that it passed for this
+build, or a person accepted in writing that this is missing.

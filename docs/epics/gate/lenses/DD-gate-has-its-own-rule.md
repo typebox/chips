@@ -8,8 +8,8 @@ The part that says yes must be easy to find and easy to read.
 ## Lens: engineer
 
 The plugin `gate` uses the crates of `find` and `lock`, so a build with the gate always has their
-code. A later day can need findings from another plugin. Then it must say what the gate does when
-that plugin is not in the build.
+code. The full gate of day 19 takes findings from other plugins. When a folder such as `chips.debts`
+has no plugin in the build, the full gate refuses that folder.
 
 ## Lens: business analyst
 

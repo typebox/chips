@@ -13,5 +13,6 @@ a line number. Read each file of Gherkin only one time, or it can change between
 
 ## Lens: business analyst
 
-You cannot use an old report for new tests by mistake. Run the tests again, and the word `changed`
-goes away.
+chips does not see a change of the step code or of the build. But when a Gherkin file is not the one
+in the report, its tests get the word `changed`. Run the tests again, and the word `changed` goes
+away.

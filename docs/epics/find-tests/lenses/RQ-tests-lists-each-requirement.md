@@ -3,8 +3,8 @@ lens-of: RQ-tests-lists-each-requirement
 ---
 ## Lens: why
 
-The most important line of this list is the one with only an id. It is a promise that nobody tests,
-and a list of tests alone does not show it.
+The most important line of this list is the one with only an id. It is a promise whose tag is on no
+scenario, and a list of tests alone does not show it.
 
 ## Lens: engineer
 

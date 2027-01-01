@@ -23,7 +23,8 @@ what happened to each test. chips reads the report, and gives each requirement a
   RQ-one-door  pass
   ```
 
-- **No test, no verdict.** Nobody tests the back door, so its line has only the id.
+- **No test, no verdict.** No scenario has the tag of the back door, so its line
+  has only the id.
 - **For `fail`**, there is one line for each test that did not pass. It has the id, `fail`, the
   place of the test and one word that says what happened. Two spaces are between the parts. The
   order is that of day 11.

@@ -7,7 +7,7 @@ One question gives one answer.
 
 ## Lens: engineer
 
-To read all the documents of a repository is the work of a later day.
+To read all the requirements of a repository, use `chips find` of day 9.
 
 ## Lens: business analyst
 

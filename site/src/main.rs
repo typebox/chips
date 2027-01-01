@@ -500,7 +500,7 @@ fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
 }
 
 /// What chips is, for a search engine and for a link in a chat.
-const DESCRIPTION: &str = "chips ties a promise, its test and a program together, and tells you when the promise or the program changes. Build it yourself, one mission at a time, or follow along without coding.";
+const DESCRIPTION: &str = "chips ties a promise, the result of its test and a program together, and tells you when the promise or the program changes. Build it yourself, one mission at a time, or follow along without coding.";
 
 /// A paper cone with three chips. It is the mark of the front page and the icon of each page.
 const CONE: &str = r##"<svg class="cone" viewBox="0 0 48 57" aria-hidden="true"><g stroke="#10204A" stroke-width="2.5" stroke-linejoin="round"><g fill="#F2A900"><rect x="11" y="6" width="8" height="26" rx="1.5" transform="rotate(-13 15 19)"/><rect x="29" y="6" width="8" height="26" rx="1.5" transform="rotate(13 33 19)"/><rect x="20" y="2" width="8" height="28" rx="1.5"/></g><path fill="#FFFFFF" d="M5 22H43L24 55Z"/></g><path fill="#C81E1E" d="M12.5 23.3h6.5L23 51ZM29 23.3h6.5L25 51Z"/></svg>"##;
@@ -841,7 +841,7 @@ fn question(day: &Day, docs: &Docs) -> Option<String> {
 const DIAGRAM: &str = r##"<figure class="ties"><svg viewBox="0 0 480 300" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes: chips is the promise, gravy is the test, and salt is the program. Each has a line to one box below them, the receipt.</desc><path d="M75 128V168H240M405 128V168H240M240 128V220"/><rect x="5" y="8" width="140" height="120"/><rect x="170" y="8" width="140" height="120"/><rect x="335" y="8" width="140" height="120"/><rect class="tied" x="120" y="220" width="240" height="64"/>
 <g class="food"><g fill="#F2A900"><rect x="56" y="22" width="9" height="34" rx="1.5" transform="rotate(-12 60 39)"/><rect x="85" y="22" width="9" height="34" rx="1.5" transform="rotate(12 89 39)"/><rect x="70.5" y="18" width="9" height="38" rx="1.5"/></g><path fill="#FFFFFF" d="M258 32C274 26 274 48 255 47"/><path fill="#FFFFFF" d="M212 26C222 33 246 33 260 28C262 46 252 54 240 54C226 54 220 44 212 26Z"/><path fill="#FFFFFF" d="M394 32H416L420 56H390Z"/><path fill="#E6E6E6" d="M394 32C394 15 416 15 416 32Z"/></g>
 <text class="food-name" x="75" y="88">Chips</text><text x="75" y="112">the promise</text><text class="food-name" x="240" y="88">Gravy</text><text x="240" y="112">the test</text><text class="food-name" x="405" y="88">Salt</text><text x="405" y="112">the program</text><text class="tied" x="240" y="259">the receipt</text></svg>
-<figcaption>A receipt says that a test tool gave this program a "pass" for this promise. When the promise or the program changes, chips tells you that the receipt is not current any more.</figcaption></figure>
+<figcaption>In a receipt, a person says that a test tool gave this program a "pass" for this promise. chips cannot know if that is true. When the promise or the program changes, chips tells you that the receipt is not current any more.</figcaption></figure>
 "##;
 
 /// Puts the real cases in the place of `<!-- case name -->` and `<!-- file name path -->`, so that
@@ -1057,7 +1057,7 @@ fn follow_day(
         r#"<div class="follow" data-day="{n}">
 <p class="id">Without code · Day {n}: {title}</p>
 <h1>{asks}</h1>
-<p class="note">New here? chips ties a promise, its test and a program together. A promise is a business rule, written so that a tool can check it. <a href="index.html">Start here</a>.</p>
+<p class="note">New here? chips ties a promise, the result of its test and a program together. A promise is a business rule, written so that a tool can check it. <a href="index.html">Start here</a>.</p>
 {text}<p class="mark" hidden><button type="button" class="read">Mark day {n} as read</button> <span class="result" role="status"></span></p>
 </div>
 <nav class="steps" aria-label="Days">{before}{after}</nav>
@@ -1145,7 +1145,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <div class="pitch">
 <p class="brand">{CONE}<span><span>Fresh checks daily</span> <span>Open from day 0</span></span></p>
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
-<p class="promise">chips ties a promise, its test and a program together, and tells you when the promise or the program changes.</p>
+<p class="promise">chips ties a promise, the result of its test and a program together, and tells you when the promise or the program changes.</p>
 <p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
 <p class="dare">A small AI model solved the missions too. <a href="how-to-play.html#haiku">Can you beat Haiku?</a></p>
 </div>
@@ -1286,9 +1286,9 @@ fn for_whom() -> String {
 <li><h3>Developers build it</h3><p>To play the missions, you write code. You build your own chips, one mission at a time. Write it in any language. You need Rust too, because the cases run with Rust. At the end, you have a working chips, and you know how it works.</p><p><a href="../how-to-play.html">See how to play</a></p></li>
 <li><h3>Analysts follow it</h3><p>You write no code. You read the question that each day answers, why a business cares, and what went wrong on the way. At the end, you understand what chips tells you.</p><p><a href="../follow/index.html">Follow along without coding</a></p></li>
 </ul>
-<p>A <strong>promise</strong> is a business rule, written so that a tool can check it. chips ties each promise to its test and to the program. When the promise or the program changes, chips tells you.</p>
+<p>A <strong>promise</strong> is a business rule, written so that a tool can check it. chips ties each promise to the result of its test and to the program. When the promise or the program changes, chips tells you.</p>
 {DIAGRAM}<h2 id="built">What you will have built</h2>
-<p>After the open days, you have your own working chips. It finds each promise of a project, and the tests that show it. It keeps signed receipts, and it says which ones are not true any more. Before a release, it gives one answer for the whole project: yes or no.</p>
+<p>After the open days, you have your own working chips. It finds each promise of a project, and the tests that have its tag. It keeps signed receipts, and it says which ones are not current any more. Before a release, it gives one answer for the whole project: yes or no. A yes means that a person on your list signed for each promise.</p>
 "#
     )
 }

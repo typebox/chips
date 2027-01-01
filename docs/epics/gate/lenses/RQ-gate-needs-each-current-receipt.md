@@ -12,5 +12,5 @@ Use the same function as `chips check`. A second one can give another answer for
 
 ## Lens: business analyst
 
-You do not have to ask about each promise. When the gate says yes, each one was tested and signed
-for this exact build.
+You do not have to ask who answers for each promise. When the gate says yes, a person that you
+listed signed each one as passed, for this exact build. chips did not see the test.

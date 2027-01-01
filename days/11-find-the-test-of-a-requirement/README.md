@@ -45,7 +45,8 @@ chips does not run a test. It only reads which scenario has which tag.
   RQ-one-door  features/house.feature:4
   ```
 
-- **A requirement with no test** has a line with only its id. Here, nobody tests the back door.
+- **A requirement with no test** has a line with only its id. Here, no scenario has the tag
+  of the back door.
 - The lines are in the order of the bytes of the ids, then of the paths, and then of the line
   numbers. Line 9 comes before line 10.
 - **A tag before `Feature:`** is for each scenario in the file. **A tag before `Rule:`** is for each
@@ -151,10 +152,10 @@ chips cannot read, and the reason in a message. So check them yourself.
 ## New today: the promise and its test
 
 Look at the list with your team, and read the lines with only an id first. Each one is a promise
-that nobody tests.
+that no scenario names.
 
 A tag is a claim of a person. chips can say that the test names the promise, but not that the test
-is good. And nobody ran the test yet: that is day 12.
+is good. And nobody ran the test yet. On day 12, chips reads the report of a test tool.
 
 **New words:** [scenario](../../docs/dictionary/scenario.md), [tag](../../docs/dictionary/tag.md)
 

@@ -1,9 +1,9 @@
 # Build chips yourself
 
-chips ties a promise, its test and a program together, and tells you when one of them changes. Here
-you write chips yourself, one day at a time. Each day adds one part to it, and has a puzzle and
-cases. The cases say when the day is solved. This repository has the puzzles and the cases, and only
-the code of day 0.
+chips ties a promise, the result of its test and a program together, and tells you when the promise
+or the program changes. Here you write chips yourself, one day at a time. Each day adds one part to
+it, and has a puzzle and cases. The cases say when the day is solved. This repository has the
+puzzles and the cases, and only the code of day 0.
 
 **Do you want to code now?** Open [day 0, step by step](../../days/00-the-empty-tool/GUIDE.md). It
 starts with your own copy, and the coding takes five minutes. Then do [day 1, step by

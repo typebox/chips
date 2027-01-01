@@ -3,7 +3,8 @@ lens-of: RQ-check-needs-all-three-to-agree
 ---
 ## Lens: why
 
-A receipt was true one time. Each of the three can change after that, and nobody tells you.
+A receipt agrees with its files when `chips receipt` prints it. Each of the three can change after
+that, and nobody tells you.
 
 ## Lens: engineer
 

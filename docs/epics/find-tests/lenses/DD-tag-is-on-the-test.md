@@ -13,4 +13,5 @@ requirement, ask chips and not the document.
 
 ## Lens: business analyst
 
-You can sign a requirement and add tests later. Your signature stays good.
+You can sign a receipt and add tests later, and the receipt stays current. But an approval ends,
+because it counts the files with the tests.

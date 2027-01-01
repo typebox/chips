@@ -14,5 +14,6 @@ one thing wants to know about the next one.
 
 ## Lens: business analyst
 
-chips does not let an old test, a test of another version or a failed test become a receipt. The
-message says which of the three is wrong.
+chips cannot see if a person typed a wrong verdict. But it writes no receipt when the evidence is
+for another requirement text or build, or when its verdict is `fail`. The message says which of the
+three is wrong.

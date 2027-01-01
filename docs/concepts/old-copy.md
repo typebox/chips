@@ -16,8 +16,8 @@ must compare it with the prices of today.
 
 ## In chips
 
-A receipt is the result of a test. On day 8, chips compares the fingerprints in it with the files of
-today, and never looks at a date.
+A receipt keeps a result: the verdict that a person typed for one requirement and one build. On day
+8, chips compares the fingerprints in it with the files of today, and never looks at a date.
 
 ## Where else you meet it
 

@@ -14,5 +14,5 @@ command.
 
 ## Lens: business analyst
 
-For each verdict you can see who gave it, and about what. A `fail` is evidence too: it shows that
-somebody looked.
+For each verdict you can see which tool a person named, and for which requirement and build. A
+`fail` is evidence too.

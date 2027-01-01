@@ -19,13 +19,13 @@ document can move to another epic and keep its id.
 | [One Fingerprint for Many Files](file-list/README.md) | 2 | A set of files, such as a release, gets one fingerprint. It depends on each name and on each byte. |
 | [The Signature](signature/README.md) | 3 | A signature ties a person to exact bytes. chips checks a signature, and says which person made it. |
 | [The Requirement](requirement/README.md) | 4 | A requirement has one id, one title and a statement. chips reads them, and refuses a document that is not clear. |
-| [The Evidence](evidence/README.md) | 5 | An item of evidence says which tool gave a verdict, and for which exact requirement and build. No value in it can change another one. |
-| [The Receipt](receipt/README.md) | 6, 7 | A receipt says that one exact build passed one exact requirement. chips writes it only when the requirement, the build and the evidence agree. A person signs it, and chips checks who signed what. |
-| [The Current Receipt](current-receipt/README.md) | 8 | A receipt was true when a person signed it. The files can change after that. chips asks if it is still true for the files of today, and names each point that does not agree. |
+| [The Evidence](evidence/README.md) | 5 | An item of evidence holds the verdict and the tool that a person typed, with the fingerprints of one requirement and one build. No value in it can change another one. |
+| [The Receipt](receipt/README.md) | 6, 7 | A receipt holds the verdict `pass` that a person typed for one exact requirement and one exact build. chips writes it only when the requirement, the build and the evidence agree. A person signs it, and chips checks who signed what. |
+| [The Current Receipt](current-receipt/README.md) | 8 | A person signs a receipt, and the files can change after that. chips compares the receipt with the files of today, and names each point that does not agree. |
 | [Find the Requirements](find-requirements/README.md) | 9 | A repository has many documents in many folders. chips finds each requirement one time, and gives the same list on each computer. |
 | [The Lock](lock/README.md) | 10 | A repository keeps its receipts in one folder, with one file for each requirement. Git can merge it, and chips reads all of it before it writes. |
 | [Find the Tests](find-tests/README.md) | 11 | A requirement says what must be true, and a test shows it. A tag in the test names the requirement, and chips lists each requirement with its tests. |
-| [Take the Verdicts](take-verdicts/README.md) | 12 | A test tool runs the tests and writes a report. chips reads the report, and gives each requirement a verdict: `pass` only when each of its tests ran and passed. |
+| [Take the Verdicts](take-verdicts/README.md) | 12 | A test tool runs the tests and writes a report. chips reads the report, and prints a verdict for each requirement that has a Gherkin scenario. It is `pass` only when the report says that each of these scenarios passed. |
 | [The Gate](gate/README.md) | 13 | Before a release, one question matters: does each requirement have a current receipt for this build? chips says yes, or names each requirement that stops the release. |
 | [The Words](words/README.md) | 14 | Two words for one thing make a reader ask if there are two things. chips names each word that the dictionary does not want. |
 | [Find the Rust Tests](find-rust-tests/README.md) | 15 | A test in Rust can show a requirement too. Its tag is a line of code, and chips takes it only where Rust reads code. |
@@ -33,5 +33,5 @@ document can move to another epic and keep its id.
 | [Find the Python Tests](find-python-tests/README.md) | 17 | A test in Python can show a requirement too. Its tag is a marker of pytest, on the test or on its class. |
 | [The Waiver](waiver/README.md) | 18 | A person can accept that a requirement has no receipt yet. This is in a signed file, with a reason and a last date. |
 | [The Debt and the Full Gate](debt/README.md) | 19 | A team can ship less than it promised and write down what it owes. When the due date is past, the full gate says no. |
-| [The Approval](approval/README.md) | 20 | A person says yes to the exact text of a requirement and its tests. When one of them changes, the full gate says no until a person reads again. |
+| [The Approval](approval/README.md) | 20 | A person signs the fingerprints of a requirement and of its test files. When one of them changes, the full gate says no until a person signs again. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

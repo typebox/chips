@@ -85,8 +85,8 @@ Random files have no case either. So check them yourself.
 A yes from chips says a lot: these words, this program, this person, and nothing changed since. It
 is as important to know what it does not say.
 
-- **It does not say that the test was good.** A tool that always says `pass` also gets a receipt.
-  The receipt names the tool, so a person can ask.
+- **It does not say that a test ran, or that it was good.** A person types `pass`, and chips cannot
+  know if it is true. The receipt names the tool, so a person can ask.
 - **It does not say that the person was careful.** Ana can sign and not read.
 - **It does not say that your list is right.** Whoever writes the list decides who counts. Keep it
   where not everyone can change it.

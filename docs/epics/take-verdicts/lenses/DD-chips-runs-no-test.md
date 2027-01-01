@@ -12,4 +12,5 @@ chips needs no plugin for each test tool. It needs the tool to write one form of
 
 ## Lens: business analyst
 
-You keep your test tools. chips asks for one more file from them.
+You keep your test tool when it runs Gherkin and can write Cucumber Messages. `chips verdicts` reads
+no other report.

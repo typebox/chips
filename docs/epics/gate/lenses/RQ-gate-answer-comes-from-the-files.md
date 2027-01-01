@@ -13,4 +13,5 @@ the servers of today are gone.
 
 ## Lens: business analyst
 
-Nobody can talk to this gate. The only way to a yes is to do the work.
+Nobody can talk to this gate. It needs a signed receipt for each promise. The person who signs says
+that the work is done, and the gate cannot see if that is so.

@@ -23,4 +23,5 @@ string in its own format, as in `f"{t:"}"`. chips lets it pass.
 
 ## Lens: business analyst
 
-You do not see any of this. You only see that the list is right for each file that your team writes.
+You do not see any of this. You only see which tests have the tag of a requirement. The list does
+not say if a test runs.

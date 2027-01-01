@@ -14,5 +14,5 @@ The case `a-loose-signature` has the strange signature. Only the owner of a list
 
 ## Lens: business analyst
 
-We changed a decision before anybody used it, because an outside check found a problem. That is what
-the outside check is for.
+We changed a decision before anybody used it, because `ssh-keygen` gave another answer than our
+first choice. That is what an outside tool is for.

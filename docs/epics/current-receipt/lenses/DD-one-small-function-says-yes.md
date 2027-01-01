@@ -12,5 +12,6 @@ as given, and `ssh-keygen` judges the rest.
 
 ## Lens: business analyst
 
-The most important requirement of the product is in one place, and a tool showed that it does what
-it says.
+The comparison is in one small function, and the tool Kani has a proof for that function. The proof
+covers ids of up to 8 bytes, and the cases test longer ones. It does not cover the signature check,
+the fingerprints or the reading of the files.

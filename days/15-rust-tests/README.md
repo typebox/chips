@@ -154,7 +154,8 @@ language is new, but the idea is the same: the person who writes the test says w
 shows.
 
 Look at the two lists together. `chips tests` can say that a requirement has no scenario, and
-`chips rust-tests` that it has a test. Nobody tests it only when all lists say so.
+`chips rust-tests` that it has a test. When all lists show only its id, chips found no test with its
+tag. A test with no tag can still be there.
 
 A test in Rust and a scenario are not the same for your team. The business analyst can read a
 scenario and say: "This is not what I asked for." Nobody asks them to read Rust. So a promise to a

@@ -14,4 +14,5 @@ write a Windows line end.
 
 ## Lens: business analyst
 
-You read seven lines and you know which promise it is, for which version, and who checked it.
+You read seven lines and you know which promise it is, for which build, and which tool a person
+named.
