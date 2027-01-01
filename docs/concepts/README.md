@@ -37,3 +37,4 @@ Solve the day first, and then read the page: some of them say what was difficult
 | [Dependency](dependency.md) | 20 | Say from which things an answer comes, and it ends when one of them changes. |
 | [Dynamic analysis](dynamic-analysis.md) | 21 | Watch what a program does, and not only what its text says. |
 | [Graph](graph.md) | 23 | Points and the lines between them, and you can walk along a line from each end. |
+| [Determinism](determinism.md) | 24 | The same input gives the same output, each time. Or it does not. |

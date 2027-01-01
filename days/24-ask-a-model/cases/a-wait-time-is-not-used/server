@@ -1,0 +1,7 @@
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/json
+Retry-After: 0
+Content-Length: 98
+Connection: close
+
+{"type": "error", "error": {"type": "rate_limit_error", "message": "wait"}, "request_id": "req_1"}

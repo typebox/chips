@@ -1,0 +1,4 @@
+RQ-ask-sends-to-a-clear-address
+RQ-ask-takes-only-a-complete-text
+RQ-ask-keeps-a-record-first
+RQ-errors-keep-stdout-empty

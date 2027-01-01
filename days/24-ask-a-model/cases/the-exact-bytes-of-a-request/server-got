@@ -1,0 +1,7 @@
+POST /v1/messages HTTP/1.1
+anthropic-version: 2026-10-21
+content-type: application/json
+x-api-key: test-key-of-this-case
+
+{ "b" : 1,
+	"a":1.0, "b":"\u00e9é" }

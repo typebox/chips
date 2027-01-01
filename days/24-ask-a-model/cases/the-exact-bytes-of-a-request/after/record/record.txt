@@ -1,0 +1,6 @@
+record: 1
+address: @SERVER@/v1/messages
+version: 2026-10-21
+request-sha256: 0f65c8545f67450f8d8cfac7b1e30defa9aa191a5d6aa2bcfcc64a65536fb212
+status: 200
+reply-sha256: 3a0444d1eac8c715e72077ae42ff1ca692d71c8b2a803e8639e97adf75231830

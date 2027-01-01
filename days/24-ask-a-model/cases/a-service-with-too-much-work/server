@@ -1,0 +1,6 @@
+HTTP/1.1 529 Overloaded
+Content-Type: application/json
+Content-Length: 96
+Connection: close
+
+{"type": "error", "error": {"type": "overloaded_error", "message": "no"}, "request_id": "req_1"}

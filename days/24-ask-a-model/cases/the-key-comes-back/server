@@ -1,0 +1,6 @@
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+Content-Length: 106
+Connection: close
+
+{"type": "error", "error": {"type": "authentication_error", "message": "test-key-of-this-case\nis wrong"}}

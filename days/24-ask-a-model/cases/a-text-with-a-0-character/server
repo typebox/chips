@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: application/json
+Content-Length: 97
+Connection: close
+
+{"type": "message", "content": [{"type": "text", "text": "a\u0000b"}], "stop_reason": "end_turn"}
