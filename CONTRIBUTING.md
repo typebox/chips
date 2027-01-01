@@ -78,3 +78,13 @@ cargo run --manifest-path site/Cargo.toml
 
 The last command makes the website. It stops at a link that goes nowhere, so run it after each
 change of a document.
+
+Do you change something in `site`? Then also run `cargo fmt --check` and
+`cargo clippy -- -D warnings` in that folder, and `node site/tests/fork.js`.
+
+The pipeline runs all of these on Linux too. It does not run the proofs of days 2, 4, 5, 6 and 8,
+and it does not run on Windows or macOS. So run the proof of a day again when you change the code
+that it is about. The file `PROOF.md` of that day says how.
+
+Did you find a security hole? Do not write it in an issue. [SECURITY.md](SECURITY.md) says what to
+do.
