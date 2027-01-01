@@ -10,7 +10,8 @@ chips files it, ties it to the exact bytes, and tells you when something changed
 **Do not use it for real work yet.** A yes means that a person signed for each requirement. It does
 not mean that chips saw a test pass. [What a yes does not
 say](docs/introduction.md#what-a-yes-does-not-say) has the details. AI models wrote the code, and no
-person has read all of it yet.
+person has read all of it yet. Do you want to be the first? [How to read the code behind a
+yes](crates/READING.md) says where to start.
 
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
