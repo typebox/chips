@@ -34,4 +34,5 @@ document can move to another epic and keep its id.
 | [The Waiver](waiver/README.md) | 18 | A person can accept that a requirement has no receipt yet. This is in a signed file, with a reason and a last date. |
 | [The Debt and the Full Gate](debt/README.md) | 19 | A team can ship less than it promised and write down what it owes. When the due date is past, the full gate says no. |
 | [The Approval](approval/README.md) | 20 | A person signs the fingerprints of a requirement and of its test files. When one of them changes, the full gate says no until a person signs again. |
+| [The Trace](trace/README.md) | 21 | Which lines of the program do the tests of a requirement run? chips reads it from a coverage report, and says when the answer is old. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |

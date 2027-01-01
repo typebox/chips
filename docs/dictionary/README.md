@@ -15,7 +15,8 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
-| [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. A waiver is current when the requirement, the signature and the last date agree. |
+| [coverage report](coverage-report.md) | 21 | The file in which a tool writes how often each line of a program ran. It is not the report of a test tool, which says what happened to each test. |
+| [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. A waiver is current when the requirement, the signature and the last date agree. A trace is current when its tests and its files did not change. |
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [debt](debt.md) | 19 | A file that says what the team still owes for a requirement, and when it is due. After that date, the full gate says no. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
@@ -47,5 +48,6 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
 | [tag](tag.md) | 11 | A mark on a test that names the requirement that the test is for. It does not say that the test runs or passes. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. In Python it is the marker `@pytest.mark.requirement("RQ-one-door")`. |
 | [term](term.md) | 14 | A word with a special meaning, with its own file in the dictionary. The file has the meaning and the words that we do not write for it. |
+| [trace](trace.md) | 21 | A text that names the files and the lines that the tests of one requirement ran, with the fingerprint of each file. It is old when one of these files or a test changed. |
 | [verdict](verdict.md) | 0 | What a judge says about a requirement: `pass` or `fail`. |
 | [waiver](waiver.md) | 18 | A file in which a person accepts that a requirement has no current receipt. It names the requirement, a reason and a last date, and it has a signature. |

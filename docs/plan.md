@@ -257,11 +257,13 @@ You learn that a person says yes to exact text, and that a new text needs a new 
 ### Day 21. Which lines does a test run?
 You learn to read a coverage report and keep only the part that matters.
 - **Requirement:** the trace of a requirement names each file that its tests ran, the lines, and the
-  fingerprint of the file.
-- **Cases:** one test; two tests that share a file; a file that changed after the run makes the
-  trace old.
-- **New words:** trace.
-- **Needs:** days 1 and 12.
+  fingerprint of the file. chips does not know which tests ran: [a person starts one run for each
+  requirement](epics/trace/decisions/DD-one-run-for-each-requirement.md).
+- **Cases:** one test; two tests that share a file; a file that changed after the trace makes it
+  old.
+- **Judge:** `cargo llvm-cov` and `sha256sum`, and a second program on random reports.
+- **New words:** trace, coverage report.
+- **Needs:** days 1, 9 and 20.
 
 ### Day 22. What does this change touch?
 - **Requirement:** for a diff, chips names each requirement whose tests run a changed line, with no
