@@ -815,10 +815,13 @@ fn question(day: &Day, docs: &Docs) -> Option<String> {
         .map(|text| heading(text).to_string())
 }
 
-/// The picture of a promise, its test and a program, and the receipt that ties them together.
-const DIAGRAM: &str = r#"<figure class="ties"><svg viewBox="0 0 480 236" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes, promise, test and program, each have a line to one box below them, the receipt.</desc><path d="M75 64V104H240M405 64V104H240M240 64V156"/><rect x="5" y="8" width="140" height="56"/><rect x="170" y="8" width="140" height="56"/><rect x="335" y="8" width="140" height="56"/><rect class="tied" x="120" y="156" width="240" height="64"/><text x="75" y="43">promise</text><text x="240" y="43">test</text><text x="405" y="43">program</text><text class="tied" x="240" y="195">receipt</text></svg>
+/// The picture of a promise, its test and a program, and the receipt that ties them together. The shop
+/// has a name for each of the three. The names are only here: the documents use the real words.
+const DIAGRAM: &str = r##"<figure class="ties"><svg viewBox="0 0 480 300" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes: chips is the promise, gravy is the test, and salt is the program. Each has a line to one box below them, the receipt.</desc><path d="M75 128V168H240M405 128V168H240M240 128V220"/><rect x="5" y="8" width="140" height="120"/><rect x="170" y="8" width="140" height="120"/><rect x="335" y="8" width="140" height="120"/><rect class="tied" x="120" y="220" width="240" height="64"/>
+<g class="food"><g fill="#F2A900"><rect x="56" y="22" width="9" height="34" rx="1.5" transform="rotate(-12 60 39)"/><rect x="85" y="22" width="9" height="34" rx="1.5" transform="rotate(12 89 39)"/><rect x="70.5" y="18" width="9" height="38" rx="1.5"/></g><path fill="#FFFFFF" d="M258 32C274 26 274 48 255 47"/><path fill="#FFFFFF" d="M212 26C222 33 246 33 260 28C262 46 252 54 240 54C226 54 220 44 212 26Z"/><path fill="#FFFFFF" d="M394 32H416L420 56H390Z"/><path fill="#E6E6E6" d="M394 32C394 15 416 15 416 32Z"/></g>
+<text class="food-name" x="75" y="88">Chips</text><text x="75" y="112">the promise</text><text class="food-name" x="240" y="88">Gravy</text><text x="240" y="112">the test</text><text class="food-name" x="405" y="88">Salt</text><text x="405" y="112">the program</text><text class="tied" x="240" y="259">the receipt</text></svg>
 <figcaption>A receipt says that a test tool gave this program a "pass" for this promise. When the promise or the program changes, chips tells you that the receipt is not current any more.</figcaption></figure>
-"#;
+"##;
 
 /// Puts the real cases in the place of `<!-- case name -->` and `<!-- file name path -->`, so that
 /// an example is never older than the puzzle.

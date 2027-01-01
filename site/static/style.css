@@ -119,7 +119,7 @@ tr:target{background:var(--yellow)}
 .pair li,.shelf li{display:flex;flex-direction:column;margin:0;padding:18px 20px;border:3px solid var(--navy);border-radius:4px}
 .pair h3,.shelf h2{margin:0}.pair p,.shelf p{margin:.5em 0}.pair li>:last-child{margin-top:auto}.shelf a{display:flex;align-items:center;min-height:44px}
 .ties{margin:28px 0}.ties svg{display:block;width:100%;max-width:480px}.ties figcaption{margin-top:8px}
-.ties rect,.ties path{fill:var(--white);stroke:var(--navy);stroke-width:3}.ties path{fill:none}.ties text{fill:var(--navy);font:500 20px var(--text);text-anchor:middle}.ties rect.tied{fill:var(--yellow)}.ties text.tied{font-weight:700}
+.ties svg>rect{fill:var(--white)}.ties rect,.ties path{stroke:var(--navy);stroke-width:3}.ties svg>path{fill:none}.ties .food *{stroke-width:2.5;stroke-linejoin:round}.ties text{fill:var(--navy);font:500 18px var(--text);text-anchor:middle}.ties .food-name{font-size:22px;font-weight:700}.ties svg>rect.tied{fill:var(--yellow)}.ties text.tied{font-weight:700}
 .places{margin-top:32px}
 .demo{white-space:pre-wrap;overflow-wrap:anywhere}
 .term{text-decoration-style:dotted}.legend h2{font-size:22px}
@@ -139,7 +139,7 @@ tr:target{background:var(--yellow)}
 @media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.hero .pitch{max-width:640px}.board{transform:none;margin-right:12px}}
 @media(max-width:640px){.pair,.shelf,.tabs{grid-template-columns:minmax(0,1fr)}.setup{scroll-margin-top:16px}}
 @media(max-width:560px){header{padding-top:4px}header nav{flex:1 1 100%;justify-content:space-between;gap:0 6px;font-size:16px}.home{font-size:24px;min-height:44px}header nav a{min-height:44px}
-.hero{padding-top:22px;gap:28px}.calls .button{flex:1 1 100%}.hero h1{font-size:clamp(33px,10.4vw,40px)}
+.hero{padding-top:22px;gap:28px}.calls .button,#fork input{flex:1 1 100%}.hero h1{font-size:clamp(33px,10.4vw,40px)}
 .board,.screen{border-width:6px;box-shadow:8px 8px 0 var(--red);margin-right:8px}.board{padding:14px 8px 10px}.board h2{font-size:19px;letter-spacing:.06em}.board{font-size:14px}.missions a,.soon{gap:0 10px;padding-inline:8px}
 .screen .long{display:none}.screen .short{display:inline}.screen pre{font-size:12.5px}.screen .lines,.screen .bar,.try{padding-inline:10px}.try button{padding-inline:18px}
 .full .missions a{grid-template-columns:3ch minmax(0,1fr) 3ch 6ch}.steps{grid-template-columns:1fr}.steps .after{grid-column:1}}
