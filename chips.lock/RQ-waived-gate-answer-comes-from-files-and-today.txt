@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waived-gate-answer-comes-from-files-and-today
+requirement-sha256: c5de7f9d32b66d935e9088750c8dcdffe5c1de5a8e6a5e25ce6d7aa3bcf9d8eb
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

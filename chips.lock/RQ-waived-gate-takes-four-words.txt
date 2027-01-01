@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waived-gate-takes-four-words
+requirement-sha256: 8350b157627817094bf3fbd62cf6af6f6a0c2b218f0eed677b06ff2e4ba3b958
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waived-gate-has-no-answer-for-unclear-files
+requirement-sha256: 2434e87cdaf9142a4e097900639105fc5f5e92c55e61fa012a1c13c3cb120a5a
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

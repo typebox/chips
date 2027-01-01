@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waived-gate-needs-a-receipt-or-a-waiver
+requirement-sha256: d2de97b5cd779d72dd019fba9b5e5e2e9b203eb47ebbb0510bc05fcc8fdf7d68
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

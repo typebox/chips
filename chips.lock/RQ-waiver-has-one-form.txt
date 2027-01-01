@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waiver-has-one-form
+requirement-sha256: d34c230cf0b9238f44b35d58fac0cc8ecb2805c6ea9ff30ccd5f96954ead0c14
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

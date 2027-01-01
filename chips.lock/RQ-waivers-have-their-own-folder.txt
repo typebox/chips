@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waivers-have-their-own-folder
+requirement-sha256: fb61ae7452d7f5e09e7de322860de87bfd06045232aefc23a14df22aa006fb43
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

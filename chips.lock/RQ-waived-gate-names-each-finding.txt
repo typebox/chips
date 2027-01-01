@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waived-gate-names-each-finding
+requirement-sha256: aaa346998c66db0ba1de372adc66fe93723b6b16ee862d66570f811fb8f366ea
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-date-is-in-the-calendar
+requirement-sha256: ba1d5ebf731d677f514818098cb430fc85c0e708d77bd3f406a93b11b1b9a4a4
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

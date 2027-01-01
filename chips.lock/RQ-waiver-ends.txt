@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-waiver-ends
+requirement-sha256: b04b7fecb0d8a438a890d57091288c3b154bb9c5792e95810aca760941681649
+build-sha256: 04c2267a159d0a361e6ebc46f963f36743a5211b17a963686b93c909cb101eec
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
