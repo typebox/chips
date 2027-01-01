@@ -455,7 +455,7 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <body class="{class}" data-up="{up}">
 <a class="skip" href="#main">Go to the text</a>
 <header><a class="home" href="{up}index.html">chips</a>
-<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a></nav></header>
+<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a><a href="{up}docs/concepts/index.html">Concepts</a></nav></header>
 <main id="main">
 {main}
 </main>
@@ -492,7 +492,16 @@ fn document(path: &str, text: &str, days: &[Day], docs: &Docs, lost: &mut Vec<St
             );
             capital(term)
         }
-        _ => heading(text).to_string(),
+        _ => match field("concept") {
+            Some(concept) => {
+                main += &format!(
+                    "<p class=\"id\">concept</p>\n<h1>{}</h1>\n",
+                    escape(concept)
+                );
+                concept.to_string()
+            }
+            None => heading(text).to_string(),
+        },
     };
     if path.ends_with("BUILD.md") {
         main += "<p class=\"warning\">This is the record of a solved mission. It has no code in it, but it says what went wrong. Solve the mission first if you want to find that yourself.</p>\n";
