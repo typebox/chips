@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-full-gate-takes-four-words
+requirement-sha256: c498d418ca966792376586cf4821debb73a570027cbf3cbc90aa2c829470f944
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-debts-have-their-own-folder
+requirement-sha256: 2cd85447caf32f3dc9c4a76fc1ed5eb59d2b040f75bc2431ba457bcf8301fbd8
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

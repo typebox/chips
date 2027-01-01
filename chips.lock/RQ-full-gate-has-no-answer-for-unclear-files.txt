@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-full-gate-has-no-answer-for-unclear-files
+requirement-sha256: faecf5f60c493734fb8ee8de5d3d353c52431db94f36c79c14b46dc2567bffab
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

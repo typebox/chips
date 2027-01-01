@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-full-gate-refuses-a-folder-it-does-not-know
+requirement-sha256: 270e275ec92d08b2618fa09b5c71feea3724a911e0c85dd0c0c76e6fd1ba41d3
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

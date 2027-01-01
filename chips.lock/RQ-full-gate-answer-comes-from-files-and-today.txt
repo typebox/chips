@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-full-gate-answer-comes-from-files-and-today
+requirement-sha256: d9276823777a0a03114c753a33a62a10845bad0165f0a5cc7f75fd42b0eacfe9
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

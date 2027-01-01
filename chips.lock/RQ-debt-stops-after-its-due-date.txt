@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-debt-stops-after-its-due-date
+requirement-sha256: 579ec634b460c29d4c07a1a047564eb2b1ae8eeae7ba15de0d472dbde1e60012
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

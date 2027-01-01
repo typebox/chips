@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-full-gate-asks-everything
+requirement-sha256: 211c0d64bff4139f3dbad4059302077e1cbd841a485215de8f9a7cdf13462b52
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

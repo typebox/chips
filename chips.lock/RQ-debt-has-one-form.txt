@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-debt-has-one-form
+requirement-sha256: 90d5236116523fee48b188c9c0c09909093ad2c7b076c48d8164acab290c08a3
+build-sha256: 1067f20ea167d804ed53e24fb99fc0e8961654813890aacdb6fd59858df34c65
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
