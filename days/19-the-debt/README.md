@@ -61,8 +61,8 @@ So before she changes the words, she writes down what the team still owes, and w
   gone is wrong too: somebody must say if the team still owes it.
 - A debt with another form is wrong. What is owed has the limits of a title since day 4: it is not
   empty, and it cannot start with `-` or `[`. The line on standard error has the form of day 18,
-  with the number of the first wrong line. As for a waiver, there is no number for a debt that is
-  larger than 1 MiB, that is not UTF-8, or that is for another id.
+  with the number of the first wrong line. As with a waiver, some debts have no number. Such a debt
+  is larger than 1 MiB, is not UTF-8, or is for another id.
 - **A folder that your build does not know** is wrong: read the next part.
 - When chips refuses one or more of them, it ends with 3, with one line for each. First come the
   lines for the lock, then those for the waivers, the debts, the folders that it does not know,
@@ -103,8 +103,8 @@ come between those for the waivers and `<build>`. Let the code that reads a fold
 with no signatures. And use one function for "this date is past", so that a waiver and a debt can
 never differ.
 
-No case can show a build with a part left out. So write unit tests for the full gate: one with an
-empty list of gate questions, and one with a finding for an id that is not in the list.
+No case can show a build with a part left out. So write two unit tests for the full gate. One has an
+empty list of gate questions. The other has a finding for an id that is not in the list.
 
 **Check it with tools that know nothing about chips**
 

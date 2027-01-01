@@ -10,8 +10,8 @@ A finding is the id of a requirement and a text, and the full gate writes the li
 an id that is not in the list still makes the answer no. Its line comes after all others. A line for
 a yes with such an id is wrong, so it becomes a finding too.
 
-The name of its folder is `chips.` and then one or more small letters from `a` to `z`. The folder
-has the rules of the lock for its own name: the gate question refuses a link, a file, and the same
+The name of its folder is `chips.` and then one or more small letters from `a` to `z`. The rules of
+the lock are also the rules for this name. So the gate question refuses a link, a file, and the same
 name with a capital. The lines of more than one gate question come in the order of the list in the
 build.
 
