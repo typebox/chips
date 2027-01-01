@@ -4,7 +4,7 @@ Read this page first. It says what chips is for, and how its documents work toge
 knowledge of the code.
 
 chips is a tool, and this repository is a course in which you write it yourself. There is a finished
-example of days 0 to 12. It cannot check a whole repository yet, so do not use it for real work.
+example of each open day. It is not ready yet, so do not use it for real work.
 
 **Today, the example build of chips can take fingerprints, check signatures, read a requirement,
 write evidence and write a receipt. It can also say who signed a receipt, and if the receipt is
@@ -23,6 +23,13 @@ place, the test is in another place, and the result of the test is gone. Perhaps
 after the test. Perhaps the test ran on another version.
 
 chips ties the parts together, and tells you when one of them changes.
+
+Do you know a programming language with static types? There, a tool stops you when two parts of the
+code do not agree. You can think of chips as static types for business requirements. It stops a
+release when a requirement and the program do not agree any more.
+
+Do you write no code? [The website](https://typebox.github.io/chips/follow/) explains each day
+without code.
 
 ## The idea
 
