@@ -1,0 +1,1376 @@
+From c12affbe22890829178fb7c7218c18dc703a0a11 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 01:17:20 +1100
+Subject: [PATCH 1/2] Day 23, try 1: chips graph answers what is behind one
+ line
+
+Add the crate chips-graph and the command `chips graph <folder> <traces> <file> <line>`. It
+prints one line of JSON: the requirements behind the line (by document, by test, or by a current
+trace that ran it), the tests of each one, the files of its current trace, and each requirement
+that has no current trace (missing or old).
+
+chips-trace now keeps the runs of lines of a trace, and it has one comparison of a trace with
+today (`compare`, `Today`) that `chips check-trace` and `chips graph` share; each file is read
+once. chips-approvals keeps the line of each test, apart from the fingerprint.
+
+Checks run on Windows: `cargo test --offline -q -p chips --test days` (all days pass, the cases
+with linux.sh are skipped here), `cargo test --offline -q --workspace` (pass),
+`cargo fmt --check` (pass), `cargo clippy --offline --all-targets -- -D warnings` (pass).
+The linux.sh cases of day 23 were not run; they were read against the code.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |  14 ++
+ crates/chips-approvals/src/lib.rs    |  24 ++-
+ crates/chips-graph/Cargo.toml        |  19 +++
+ crates/chips-graph/src/answer.rs     | 141 ++++++++++++++++
+ crates/chips-graph/src/lib.rs        | 230 +++++++++++++++++++++++++++
+ crates/chips-graph/src/traces.rs     |  94 +++++++++++
+ crates/chips-trace/src/lib.rs        |  94 ++++++-----
+ crates/chips-trace/src/today.rs      | 109 +++++++++++++
+ crates/chips-trace/src/trace_file.rs |  22 ++-
+ crates/chips/Cargo.toml              |   1 +
+ crates/chips/src/main.rs             |   4 +-
+ 11 files changed, 703 insertions(+), 49 deletions(-)
+ create mode 100644 crates/chips-graph/Cargo.toml
+ create mode 100644 crates/chips-graph/src/answer.rs
+ create mode 100644 crates/chips-graph/src/lib.rs
+ create mode 100644 crates/chips-graph/src/traces.rs
+ create mode 100644 crates/chips-trace/src/today.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 9482a6bf..abf7198f 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -28,6 +28,7 @@ dependencies = [
+  "chips-find",
+  "chips-full-gate",
+  "chips-gate",
++ "chips-graph",
+  "chips-lock",
+  "chips-plugin",
+  "chips-python-tests",
+@@ -105,6 +106,19 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-graph"
++version = "0.0.0"
++dependencies = [
++ "chips-approvals",
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++ "chips-tests",
++ "chips-trace",
++ "serde_json",
++]
++
+ [[package]]
+ name = "chips-lock"
+ version = "0.0.0"
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index 7d7068a4..fac1439b 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -58,6 +58,9 @@ pub struct Tests {
+     files: BTreeMap<String, Vec<u8>>,
+     /// The paths of the files with a test of each requirement, in the order of the bytes.
+     by_id: BTreeMap<String, BTreeSet<String>>,
++    /// The path and the line of each test of each requirement. The graph needs the lines, and the
++    /// fingerprint does not, so the lines are kept apart from `by_id`.
++    places: BTreeMap<String, BTreeSet<(String, usize)>>,
+ }
+ 
+ impl Tests {
+@@ -66,6 +69,17 @@ impl Tests {
+         self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
+     }
+ 
++    /// Each test of the requirement `id`, as its path and its line, in the order of the bytes of the
++    /// paths, then of the lines. A requirement with no test gives nothing.
++    pub fn places(&self, id: &str) -> Vec<(&str, usize)> {
++        self.places
++            .get(id)
++            .into_iter()
++            .flatten()
++            .map(|(path, line)| (path.as_str(), *line))
++            .collect()
++    }
++
+     /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
+     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
+     /// the bytes of the paths. A requirement with no test has an empty list.
+@@ -123,11 +137,16 @@ pub fn read_tests(
+     let mut tests = Tests {
+         files: BTreeMap::new(),
+         by_id: BTreeMap::new(),
++        places: BTreeMap::new(),
+     };
+     for listing in listings {
+         for requirement in listing.requirements {
+-            let paths = tests.by_id.entry(requirement.id).or_default();
+-            paths.extend(requirement.tests.into_iter().map(|test| test.path));
++            let paths = tests.by_id.entry(requirement.id.clone()).or_default();
++            let places = tests.places.entry(requirement.id).or_default();
++            for test in requirement.tests {
++                paths.insert(test.path.clone());
++                places.insert((test.path, test.line));
++            }
+         }
+         tests.files.extend(listing.files);
+     }
+@@ -449,6 +468,7 @@ mod tests {
+         let tests = Tests {
+             files: BTreeMap::new(),
+             by_id: BTreeMap::new(),
++            places: BTreeMap::new(),
+         };
+         assert_eq!(
+             tests.fingerprint("RQ-one-door").unwrap(),
+diff --git a/crates/chips-graph/Cargo.toml b/crates/chips-graph/Cargo.toml
+new file mode 100644
+index 00000000..50eb60b2
+--- /dev/null
++++ b/crates/chips-graph/Cargo.toml
+@@ -0,0 +1,19 @@
++[package]
++name = "chips-graph"
++description = "The command chips graph: the requirements behind one line of a file, with their tests and the lines that ran, as JSON"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-approvals = { path = "../chips-approvals" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
++chips-trace = { path = "../chips-trace" }
++serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+diff --git a/crates/chips-graph/src/answer.rs b/crates/chips-graph/src/answer.rs
+new file mode 100644
+index 00000000..ca12318c
+--- /dev/null
++++ b/crates/chips-graph/src/answer.rs
+@@ -0,0 +1,141 @@
++//! The answer of `chips graph`: one object of JSON on one line. chips writes it in only this way,
++//! so two answers can be compared byte for byte.
++
++use chips_trace::TraceFile;
++use std::io::{self, Write};
++
++/// One requirement behind the line: its words of `because`, its tests, and the files of its trace
++/// when the trace is current. `code` is `None` when there is no current trace.
++pub struct Entry<'a> {
++    /// The id of the requirement.
++    pub id: &'a str,
++    /// The reasons, in their order: `document`, `test` and `code`.
++    pub because: Vec<&'static str>,
++    /// The path of the document of the requirement.
++    pub document: &'a str,
++    /// The path and the line of each test of the requirement.
++    pub tests: Vec<(&'a str, usize)>,
++    /// Each file of the current trace, in the order of the trace.
++    pub code: Option<&'a [TraceFile]>,
++}
++
++/// Writes the answer. `unknown` has the id and the word `why` of each requirement with no current
++/// trace, and `requirements` the entries behind the line, in the order that they are given.
++///
++/// # Errors
++///
++/// The error of writing to `out`.
++pub fn write(
++    out: &mut dyn Write,
++    file: &str,
++    line: u64,
++    unknown: &[(&str, &str)],
++    requirements: &[Entry<'_>],
++) -> io::Result<()> {
++    out.write_all(b"{\"graph\":1,\"file\":")?;
++    text(out, file)?;
++    write!(out, ",\"line\":{line},\"unknown\":[")?;
++    items(out, unknown, |out, (id, why)| {
++        out.write_all(b"{\"id\":")?;
++        text(out, id)?;
++        out.write_all(b",\"why\":")?;
++        text(out, why)?;
++        out.write_all(b"}")
++    })?;
++    out.write_all(b"],\"requirements\":[")?;
++    items(out, requirements, |out, req| {
++        out.write_all(b"{\"id\":")?;
++        text(out, req.id)?;
++        out.write_all(b",\"because\":[")?;
++        items(out, &req.because, |out, word| text(out, word))?;
++        out.write_all(b"],\"document\":")?;
++        text(out, req.document)?;
++        out.write_all(b",\"tests\":[")?;
++        items(out, &req.tests, |out, (path, line)| {
++            out.write_all(b"{\"file\":")?;
++            text(out, path)?;
++            write!(out, ",\"line\":{line}}}")
++        })?;
++        out.write_all(b"],\"code\":")?;
++        match req.code {
++            None => out.write_all(b"null")?,
++            Some(files) => {
++                out.write_all(b"[")?;
++                items(out, files, |out, file| {
++                    out.write_all(b"{\"file\":")?;
++                    text(out, &file.path)?;
++                    out.write_all(b",\"lines\":[")?;
++                    items(out, &file.lines, |out, (first, last)| {
++                        write!(out, "[{first},{last}]")
++                    })?;
++                    out.write_all(b"]}")
++                })?;
++                out.write_all(b"]")?;
++            }
++        }
++        out.write_all(b"}")
++    })?;
++    out.write_all(b"]}\n")
++}
++
++/// Writes each item, with a comma before each one after the first.
++fn items<T>(
++    out: &mut dyn Write,
++    list: &[T],
++    mut each: impl FnMut(&mut dyn Write, &T) -> io::Result<()>,
++) -> io::Result<()> {
++    for (i, item) in list.iter().enumerate() {
++        if i > 0 {
++            out.write_all(b",")?;
++        }
++        each(out, item)?;
++    }
++    Ok(())
++}
++
++/// Writes a string as JSON. `serde_json` gives the escapes, so `"` and `\` are written as they must
++/// be, and each other character is written as it is.
++fn text(out: &mut dyn Write, value: &str) -> io::Result<()> {
++    serde_json::to_writer(&mut *out, value)?;
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn an_answer_with_no_current_trace_has_null_and_the_strings_are_escaped() {
++        let tests = [("features/a\"b\\c.feature", 3)];
++        let entries = [Entry {
++            id: "RQ-one-door",
++            because: vec!["test"],
++            document: "docs/requirements/RQ-one-door.md",
++            tests: tests.to_vec(),
++            code: None,
++        }];
++        let mut out = Vec::new();
++        write(
++            &mut out,
++            "src/door.rs",
++            5,
++            &[("RQ-back-door", "missing")],
++            &entries,
++        )
++        .unwrap();
++        assert_eq!(
++            String::from_utf8(out).unwrap(),
++            "{\"graph\":1,\"file\":\"src/door.rs\",\"line\":5,\"unknown\":[{\"id\":\"RQ-back-door\",\"why\":\"missing\"}],\"requirements\":[{\"id\":\"RQ-one-door\",\"because\":[\"test\"],\"document\":\"docs/requirements/RQ-one-door.md\",\"tests\":[{\"file\":\"features/a\\\"b\\\\c.feature\",\"line\":3}],\"code\":null}]}\n"
++        );
++    }
++
++    #[test]
++    fn a_nothing_behind_the_line_is_two_empty_lists_and_a_line_end() {
++        let mut out = Vec::new();
++        write(&mut out, "a", 1, &[], &[]).unwrap();
++        assert_eq!(
++            out,
++            b"{\"graph\":1,\"file\":\"a\",\"line\":1,\"unknown\":[],\"requirements\":[]}\n"
++        );
++    }
++}
+diff --git a/crates/chips-graph/src/lib.rs b/crates/chips-graph/src/lib.rs
+new file mode 100644
+index 00000000..8a171b80
+--- /dev/null
++++ b/crates/chips-graph/src/lib.rs
+@@ -0,0 +1,230 @@
++//! The graph of day 23: `chips graph <folder> <traces> <file> <line>` says which requirements are
++//! behind one line of a file. It joins the documents of the requirements, their tests and the
++//! current traces of day 21, and it answers in JSON. It names each requirement with no current
++//! trace too, because an empty list alone would look as if nothing can break.
++//!
++//! The answer is made each time. chips writes no file, starts no program, uses no network and does
++//! not ask the clock.
++
++mod answer;
++mod traces;
++
++use answer::Entry;
++use chips_approvals::read_tests;
++use chips_plugin::{Exit, Plugin, report};
++use chips_tests::Finder;
++use chips_trace::{Look, Today, compare, file_of};
++use std::collections::{BTreeSet, HashSet};
++use std::ffi::{OsStr, OsString};
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips graph <folder> <traces> <file> <line>";
++
++/// The largest line number that chips reads: 18 digits, so that it fits in a number of 64 bits.
++const LINE_DIGITS: usize = 18;
++
++/// The plugin of `chips graph`. It holds the finders of the build, which are the second parts of
++/// the commands that find tests.
++pub struct Graph<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl Plugin for Graph<'_> {
++    fn name(&self) -> &'static str {
++        "graph"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the requirements behind one line of a file, with their tests and their traces, as JSON"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, traces, file, line] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The line is checked before any file is read, so a wrong line is the answer of the command.
++        let Some(line) = number(line) else {
++            writeln!(
++                err,
++                "line: the word is not a number from 1, with no 0 before it and at most {LINE_DIGITS} digits"
++            )?;
++            return Ok(Exit::Usage);
++        };
++        graph(
++            Path::new(folder),
++            Path::new(traces),
++            file,
++            line,
++            self.finders,
++            out,
++            err,
++        )
++    }
++}
++
++/// A line number of the command line: digits with no 0 before them, from 1 to 18 digits.
++fn number(word: &OsStr) -> Option<u64> {
++    let bytes = word.as_encoded_bytes();
++    let ok = (1..=LINE_DIGITS).contains(&bytes.len())
++        && bytes[0] != b'0'
++        && bytes.iter().all(u8::is_ascii_digit);
++    if ok {
++        std::str::from_utf8(bytes).ok()?.parse().ok()
++    } else {
++        None
++    }
++}
++
++/// Answers the question. Each step stops the command with its lines when it has something to say,
++/// in the order of the steps of the puzzle: the list of requirements, the tests, the folder of the
++/// traces, the file and the line, and then the files of the traces.
++fn graph(
++    folder: &Path,
++    traces: &Path,
++    file: &OsStr,
++    line: u64,
++    finders: &[Finder],
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let tests = match read_tests(folder, &ids, finders) {
++        Ok(tests) => tests,
++        Err(lines) => return report(err, &lines),
++    };
++    let found = match traces::read(traces) {
++        Ok(found) => found,
++        Err(lines) => return report(err, &lines),
++    };
++    let Some(shown) = file.to_str() else {
++        let line = format!("{}: the name is not UTF-8", file.to_string_lossy());
++        return report(err, &[line]);
++    };
++    let mut forms = None;
++    let rel = match file_of(folder, shown, &mut forms) {
++        Ok(rel) => rel,
++        Err(reason) => return report(err, &[format!("{shown}: {reason}")]),
++    };
++    // Each file is looked at one time, however many traces and questions name it.
++    let mut today = Today::new(folder);
++    match today.look(&rel) {
++        Look::Gone(words) => return report(err, &[format!("{shown}: {words}")]),
++        Look::Unclear(words) => return report(err, &[format!("{shown}: {words}")]),
++        Look::Read { lines, .. } if line > *lines => {
++            let text = format!("{shown}:{line}: the file has no such line");
++            return report(err, &[text]);
++        }
++        Look::Read { .. } => {}
++    }
++    // The files of the traces of the list are read before any answer, and each unreadable one is
++    // a line. A trace for an id that is not in the list does not count.
++    let listed: Vec<_> = rows
++        .iter()
++        .filter_map(|row| found.get(&row.id).map(|trace| (row, trace)))
++        .collect();
++    let paths: BTreeSet<&str> = listed
++        .iter()
++        .flat_map(|(_, trace)| trace.files.iter().map(|file| file.path.as_str()))
++        .collect();
++    let mut unclear = Vec::new();
++    for path in paths {
++        if let Look::Unclear(words) = today.look(path) {
++            unclear.push(format!("{path}: {words}"));
++        }
++    }
++    if !unclear.is_empty() {
++        return report(err, &unclear);
++    }
++    let mut unknown = Vec::new();
++    let mut entries = Vec::new();
++    for row in &rows {
++        // A trace that is not current says nothing, so only a current trace is used below.
++        let current = match found.get(&row.id) {
++            None => {
++                unknown.push((row.id.as_str(), "missing"));
++                None
++            }
++            Some(trace) => {
++                let diff = compare(trace, true, &tests, &mut today)?;
++                if diff.lines.is_empty() && diff.unclear.is_empty() {
++                    Some(trace)
++                } else {
++                    unknown.push((row.id.as_str(), "old"));
++                    None
++                }
++            }
++        };
++        let places = tests.places(&row.id);
++        let mut because = Vec::new();
++        if row.path == rel {
++            because.push("document");
++        }
++        if places.iter().any(|(path, _)| *path == rel) {
++            because.push("test");
++        }
++        let has_line = current.is_some_and(|trace| {
++            trace.files.iter().any(|f| {
++                f.path == rel
++                    && f.lines
++                        .iter()
++                        .any(|(first, last)| *first <= line && line <= *last)
++            })
++        });
++        if has_line {
++            because.push("code");
++        }
++        if !because.is_empty() {
++            entries.push(Entry {
++                id: &row.id,
++                because,
++                document: &row.path,
++                tests: places,
++                code: current.map(|trace| trace.files.as_slice()),
++            });
++        }
++    }
++    answer::write(out, &rel, line, &unknown, &entries)?;
++    Ok(Exit::Pass)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_line_is_digits_from_1_with_no_0_first_and_at_most_18_digits() {
++        assert_eq!(number(OsStr::new("5")), Some(5));
++        assert_eq!(
++            number(OsStr::new("999999999999999999")),
++            Some(999_999_999_999_999_999)
++        );
++        for bad in [
++            "",
++            "0",
++            "05",
++            "-5",
++            "+5",
++            "5a",
++            " 5",
++            "5 ",
++            "1000000000000000000",
++            "٥",
++        ] {
++            assert_eq!(number(OsStr::new(bad)), None, "{bad}");
++        }
++    }
++}
+diff --git a/crates/chips-graph/src/traces.rs b/crates/chips-graph/src/traces.rs
+new file mode 100644
+index 00000000..c0e40b58
+--- /dev/null
++++ b/crates/chips-graph/src/traces.rs
+@@ -0,0 +1,94 @@
++//! The folder of the traces that `chips graph` reads. Each name in it is `<id>.txt`, and it is a
++//! trace for that id. A name that breaks this is one line for standard error, and chips answers
++//! nothing.
++
++use chips_core::is_id;
++use chips_trace::{ReadTrace, read_trace_file};
++use std::collections::HashMap;
++use std::ffi::OsString;
++use std::fs;
++use std::io;
++use std::path::Path;
++
++/// Reads the folder `traces`, and gives each trace by the id of its requirement. A name that starts
++/// with a dot is not looked at. The lines are in the order of the bytes of the names, and a name
++/// that is not UTF-8 or has a control character gets one line together, which comes first.
++///
++/// # Errors
++///
++/// The lines for standard error, when a name is wrong or the folder cannot be listed.
++pub fn read(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
++    let shown = traces.to_string_lossy().into_owned();
++    let names = match list(traces) {
++        Ok(names) => names,
++        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
++    };
++    let mut lines = Vec::new();
++    let mut found = HashMap::new();
++    let mut unclear = false;
++    for name in &names {
++        let Some(text) = name
++            .to_str()
++            .filter(|text| !text.chars().any(char::is_control))
++        else {
++            unclear = true;
++            continue;
++        };
++        let shown_name = format!("{shown}/{text}");
++        match check(&traces.join(name), &shown_name, text) {
++            Ok((id, trace)) => {
++                found.insert(id, trace);
++            }
++            Err(line) => lines.push(line),
++        }
++    }
++    if unclear {
++        lines.insert(
++            0,
++            format!("{shown}: a name in this folder is not UTF-8 or has a control character"),
++        );
++    }
++    if lines.is_empty() {
++        Ok(found)
++    } else {
++        Err(lines)
++    }
++}
++
++/// The names in `traces` that do not start with a dot, in the order of their bytes.
++fn list(traces: &Path) -> io::Result<Vec<OsString>> {
++    let mut names: Vec<OsString> = fs::read_dir(traces)?
++        .map(|entry| entry.map(|found| found.file_name()))
++        .collect::<io::Result<_>>()?;
++    names.retain(|name| name.as_encoded_bytes().first() != Some(&b'.'));
++    names.sort_by(|a, b| a.as_encoded_bytes().cmp(b.as_encoded_bytes()));
++    Ok(names)
++}
++
++/// Checks one name of the folder, whose text is `name` and whose path is `path`. `shown` is the
++/// name as the command line has it, with the folder first. It gives the id and the trace, or the
++/// line that refuses the name.
++fn check(path: &Path, shown: &str, name: &str) -> Result<(String, ReadTrace), String> {
++    let id = name
++        .strip_suffix(".txt")
++        .filter(|id| is_id(id.as_bytes()))
++        .ok_or_else(|| format!("{shown}: the name is not <id>.txt"))?;
++    // The kind is read before the file is opened, because a pipe can wait for data for ever.
++    let meta = fs::symlink_metadata(path).map_err(|e| format!("{shown}: cannot read it: {e}"))?;
++    if meta.file_type().is_symlink() {
++        return Err(format!(
++            "{shown}: it is a link, and chips does not follow a link"
++        ));
++    }
++    if meta.is_dir() {
++        return Err(format!("{shown}: it is a folder"));
++    }
++    if !meta.is_file() {
++        return Err(format!("{shown}: it is not a regular file"));
++    }
++    let trace = read_trace_file(path, shown)?;
++    if trace.requirement != id {
++        return Err(format!("{shown}:2: the trace is for another requirement"));
++    }
++    Ok((id.to_string(), trace))
++}
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+index e69a893b..ab902b97 100644
+--- a/crates/chips-trace/src/lib.rs
++++ b/crates/chips-trace/src/lib.rs
+@@ -8,8 +8,12 @@
+ 
+ mod coverage;
+ mod paths;
++mod today;
+ mod trace_file;
+ 
++pub use today::{Difference, Look, Today, compare};
++pub use trace_file::{ReadTrace, TraceFile};
++
+ use chips_approvals::{Tests, read_tests};
+ use chips_core::{file_bytes, is_id};
+ use chips_plugin::{Exit, Plugin, report};
+@@ -146,9 +150,8 @@ fn wrong(shown: &str, bad: &Bad) -> String {
+ }
+ 
+ /// Reads a report or a trace as text. A file that cannot be read, is not UTF-8 or is larger than
+-/// 64 MiB gives its line, which has no line number.
+-fn read_text(path: &Path) -> Result<String, String> {
+-    let shown = path.display();
++/// 64 MiB gives its line, which has no line number. `shown` is the path as the command line has it.
++fn read_text(path: &Path, shown: &str) -> Result<String, String> {
+     let bytes = file_bytes(path, LARGEST).map_err(|e| format!("{shown}: {e}"))?;
+     if bytes.len() > LARGEST {
+         return Err(format!("{shown}: larger than 64 MiB"));
+@@ -156,9 +159,20 @@ fn read_text(path: &Path) -> Result<String, String> {
+     String::from_utf8(bytes).map_err(|_| format!("{shown}: not UTF-8"))
+ }
+ 
++/// Reads the trace at `path` in its one form, and gives each refusal as its line for standard
++/// error. `shown` is the path as the command line has it, and it starts each line.
++///
++/// # Errors
++///
++/// The line for standard error: the file cannot be read, or a line of it is not of the form.
++pub fn read_trace_file(path: &Path, shown: &str) -> Result<ReadTrace, String> {
++    let text = read_text(path, shown)?;
++    read_trace(&text).map_err(|bad| wrong(shown, &bad))
++}
++
+ /// The path of a record of the report, as a path in the folder with `/` between its parts. A full
+ /// path must start with the folder, in one of the forms that the folder has.
+-fn file_of(
++pub fn file_of(
+     folder: &Path,
+     path: &str,
+     forms: &mut Option<Vec<String>>,
+@@ -213,7 +227,7 @@ fn trace(
+         Err(lines) => return report(err, &lines),
+     };
+     let shown = report_path.display().to_string();
+-    let text = match read_text(report_path) {
++    let text = match read_text(report_path, &shown) {
+         Ok(text) => text,
+         Err(line) => return report(err, &[line]),
+     };
+@@ -329,43 +343,20 @@ fn check(
+         Err(lines) => return report(err, &lines),
+     };
+     let shown = trace_path.display().to_string();
+-    let text = match read_text(trace_path) {
+-        Ok(text) => text,
+-        Err(line) => return report(err, &[line]),
+-    };
+-    let trace = match read_trace(&text) {
++    let trace = match read_trace_file(trace_path, &shown) {
+         Ok(trace) => trace,
+-        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
++        Err(line) => return report(err, &[line]),
+     };
+-    let mut disk = Disk::new(folder);
+-    let mut lines = Vec::new();
+-    let mut unclear = Vec::new();
+-    if !rows.iter().any(|row| row.id == trace.requirement) {
+-        lines.push("requirement: the requirement is not in the list any more".to_string());
+-    } else if tests.fingerprint(&trace.requirement)? != trace.tests_sha256 {
+-        lines.push("tests: they changed after the trace".to_string());
+-    }
+-    for file in &trace.files {
+-        match disk.locate(&file.path) {
+-            Err(Missing::Unreadable(e)) => {
+-                unclear.push(format!("{}: cannot read the file: {e}", file.path));
+-            }
+-            Err(missing) => lines.push(format!("file: {}: {}", file.path, missing.words())),
+-            Ok(path) => match read_counted(&path) {
+-                Ok((sha256, _)) if sha256 == file.sha256 => {}
+-                Ok(_) => lines.push(format!("file: {}: it changed after the trace", file.path)),
+-                Err(e) => unclear.push(format!("{}: cannot read the file: {e}", file.path)),
+-            },
+-        }
+-    }
+-    if !unclear.is_empty() {
+-        return report(err, &unclear);
++    let listed = rows.iter().any(|row| row.id == trace.requirement);
++    let diff = compare(&trace, listed, &tests, &mut Today::new(folder))?;
++    if !diff.unclear.is_empty() {
++        return report(err, &diff.unclear);
+     }
+-    if lines.is_empty() {
++    if diff.lines.is_empty() {
+         writeln!(out, "{}  current", trace.requirement)?;
+         return Ok(Exit::Pass);
+     }
+-    for line in &lines {
++    for line in &diff.lines {
+         writeln!(err, "{line}")?;
+     }
+     Ok(Exit::Fail)
+@@ -389,6 +380,33 @@ mod tests {
+         list.iter().map(|text| text.to_string()).collect()
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn a_full_path_with_the_drive_letter_in_either_case_is_a_path_in_the_folder() {
++        // No case can give a full path on Windows, so this test gives one. The folder is given as
++        // the system has it, and the same path with the other case of its drive letter is the same
++        // file. Both are written with `\`, as a person types them on Windows.
++        let folder = test_folder("drive-letter");
++        let given = std::path::absolute(&folder).unwrap();
++        let given = given.to_str().unwrap();
++        let mut chars = given.chars();
++        let first = chars.next().unwrap();
++        let other = if first.is_ascii_uppercase() {
++            first.to_ascii_lowercase()
++        } else {
++            first.to_ascii_uppercase()
++        };
++        for drive in [first.to_string(), other.to_string()] {
++            let full = format!("{drive}{}\\src\\door.rs", chars.as_str());
++            let mut forms = None;
++            assert_eq!(
++                file_of(&folder, &full, &mut forms).as_deref(),
++                Ok("src/door.rs"),
++                "{full}"
++            );
++        }
++    }
++
+     #[test]
+     fn a_full_path_matches_the_folder_with_a_small_or_a_large_drive_letter() {
+         // The folder of the system has a large letter, and the tool writes a small one. The rest is
+@@ -541,11 +559,11 @@ mod tests {
+         let folder = test_folder("large");
+         let large = folder.join("large.info");
+         std::fs::write(&large, vec![b'a'; LARGEST + 1]).unwrap();
+-        let line = read_text(&large).err().unwrap();
++        let line = read_text(&large, "large.info").err().unwrap();
+         assert!(line.ends_with(": larger than 64 MiB"), "{line}");
+         let bad = folder.join("bad.info");
+         std::fs::write(&bad, [0xff, b'\n']).unwrap();
+-        let line = read_text(&bad).err().unwrap();
++        let line = read_text(&bad, "bad.info").err().unwrap();
+         assert!(line.ends_with(": not UTF-8"), "{line}");
+     }
+ 
+diff --git a/crates/chips-trace/src/today.rs b/crates/chips-trace/src/today.rs
+new file mode 100644
+index 00000000..9767469b
+--- /dev/null
++++ b/crates/chips-trace/src/today.rs
+@@ -0,0 +1,109 @@
++//! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`
++//! and `chips graph` both ask these questions, so each one is answered here, and each file is read
++//! one time however many traces name it.
++
++use crate::paths::{Disk, Missing, read_counted};
++use crate::trace_file::ReadTrace;
++use chips_approvals::Tests;
++use std::collections::HashMap;
++use std::io;
++use std::path::Path;
++
++/// What chips found for one path of the folder today.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum Look {
++    /// A regular file: its SHA-256 and its number of lines.
++    Read {
++        /// The SHA-256 of the file, as 64 lowercase hex digits.
++        sha256: String,
++        /// The number of lines. A last line with no line end counts too.
++        lines: u64,
++    },
++    /// Not a regular file that chips can use, with the words of why, such as `it is not there`.
++    Gone(&'static str),
++    /// The disk does not say what is there, or the file cannot be read. These are the words after
++    /// the path, and such a path is no answer at all.
++    Unclear(String),
++}
++
++/// The files of one folder as they are now. Each path is looked at one time.
++pub struct Today {
++    /// The folder, with the listings that the disk gives for it.
++    disk: Disk,
++    /// What was found for each path that was asked for, by its path with `/` between its parts.
++    looked: HashMap<String, Look>,
++}
++
++impl Today {
++    /// The files below `folder`, with nothing read yet.
++    pub fn new(folder: &Path) -> Today {
++        Today {
++            disk: Disk::new(folder),
++            looked: HashMap::new(),
++        }
++    }
++
++    /// What the path `rel` is today, read the first time that it is asked for.
++    pub fn look(&mut self, rel: &str) -> &Look {
++        if !self.looked.contains_key(rel) {
++            let look = self.read(rel);
++            self.looked.insert(rel.to_string(), look);
++        }
++        &self.looked[rel]
++    }
++
++    /// Reads the path `rel` on the disk, without the cache.
++    fn read(&mut self, rel: &str) -> Look {
++        match self.disk.locate(rel) {
++            Err(Missing::Unreadable(e)) => Look::Unclear(format!("cannot read the file: {e}")),
++            Err(missing) => Look::Gone(missing.words()),
++            Ok(path) => match read_counted(&path) {
++                Ok((sha256, lines)) => Look::Read { sha256, lines },
++                Err(e) => Look::Unclear(format!("cannot read the file: {e}")),
++            },
++        }
++    }
++}
++
++/// How a trace differs from today. `lines` are the reasons that it is not current, in the words of
++/// `chips check-trace`. `unclear` are the files that chips cannot read, and then there is no answer.
++#[derive(Debug, Default)]
++pub struct Difference {
++    /// Each reason that the trace is not current, in the order that it was found.
++    pub lines: Vec<String>,
++    /// Each file of the trace that cannot be read, with its path first.
++    pub unclear: Vec<String>,
++}
++
++/// Compares a trace with today: its requirement, its tests and its files. `listed` says whether the
++/// requirement is in the list. A requirement that is not listed has no tests to compare.
++///
++/// # Errors
++///
++/// The error of the fingerprint of the tests.
++pub fn compare(
++    trace: &ReadTrace,
++    listed: bool,
++    tests: &Tests,
++    today: &mut Today,
++) -> io::Result<Difference> {
++    let mut diff = Difference::default();
++    if !listed {
++        diff.lines
++            .push("requirement: the requirement is not in the list any more".to_string());
++    } else if tests.fingerprint(&trace.requirement)? != trace.tests_sha256 {
++        diff.lines
++            .push("tests: they changed after the trace".to_string());
++    }
++    for file in &trace.files {
++        match today.look(&file.path) {
++            Look::Unclear(words) => diff.unclear.push(format!("{}: {words}", file.path)),
++            Look::Gone(words) => diff.lines.push(format!("file: {}: {words}", file.path)),
++            Look::Read { sha256, .. } if *sha256 == file.sha256 => {}
++            Look::Read { .. } => diff
++                .lines
++                .push(format!("file: {}: it changed after the trace", file.path)),
++        }
++    }
++    Ok(diff)
++}
+diff --git a/crates/chips-trace/src/trace_file.rs b/crates/chips-trace/src/trace_file.rs
+index 9b266cf8..253a389c 100644
+--- a/crates/chips-trace/src/trace_file.rs
++++ b/crates/chips-trace/src/trace_file.rs
+@@ -6,8 +6,8 @@ use crate::paths::clear_form;
+ use chips_core::{is_fingerprint, is_id};
+ use std::collections::BTreeSet;
+ 
+-/// A trace that is read: its requirement, the fingerprint of its tests, and each file.
+-pub struct Trace {
++/// A trace as its form says it: its requirement, the fingerprint of its tests, and each file.
++pub struct ReadTrace {
+     /// The id of the requirement.
+     pub requirement: String,
+     /// The SHA-256 of the list of the tests of the requirement.
+@@ -22,6 +22,9 @@ pub struct TraceFile {
+     pub path: String,
+     /// The SHA-256 of the file when the trace was made.
+     pub sha256: String,
++    /// The runs of lines that ran, each as its first and its last number, in the order of the file.
++    /// A single line `n` is `(n, n)`.
++    pub lines: Vec<(u64, u64)>,
+ }
+ 
+ /// The lines of a text, with their numbers. A last line that has no line end is wrong at its own
+@@ -71,7 +74,7 @@ impl<'a> Cursor<'a> {
+ ///
+ /// The first line that is not of the form, with its number. A last line with no line end is wrong
+ /// at its own number.
+-pub fn read_trace(text: &str) -> Result<Trace, Bad> {
++pub fn read_trace(text: &str) -> Result<ReadTrace, Bad> {
+     let mut cursor = Cursor::new(text);
+     let (n, line) = cursor.take_line()?;
+     if line != "trace: 1" {
+@@ -101,13 +104,14 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
+         let (n, line) = cursor.take_line()?;
+         let sha256 = sha_field(n, line, "file-sha256: ")?;
+         let (n, line) = cursor.take_line()?;
+-        check_lines(n, line)?;
++        let lines = lines_of(n, line)?;
+         files.push(TraceFile {
+             path: path.to_string(),
+             sha256,
++            lines,
+         });
+     }
+-    Ok(Trace {
++    Ok(ReadTrace {
+         requirement,
+         tests_sha256,
+         files,
+@@ -125,10 +129,10 @@ fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
+     }
+ }
+ 
+-/// Checks the `lines:` line. Its numbers go from small to large, with one space between them. A
++/// Reads the `lines:` line. Its numbers go from small to large, with one space between them. A
+ /// part `a-b` has `a` below `b`, and two parts must not follow each other, because they would be
+ /// one part.
+-fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
++fn lines_of(n: usize, line: &str) -> Result<Vec<(u64, u64)>, Bad> {
+     let wrong = || {
+         Bad::at(
+             n,
+@@ -137,6 +141,7 @@ fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
+     };
+     let parts = line.strip_prefix("lines: ").ok_or_else(wrong)?;
+     let mut last: Option<u64> = None;
++    let mut runs = Vec::new();
+     for token in parts.split(' ') {
+         let (first, end) = match token.split_once('-') {
+             Some((a, b)) => match (number(a), number(b)) {
+@@ -152,8 +157,9 @@ fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
+             return Err(wrong());
+         }
+         last = Some(end);
++        runs.push((first, end));
+     }
+-    Ok(())
++    Ok(runs)
+ }
+ 
+ /// A number of a trace: digits with no 0 before them, at most 18 digits, and not 0.
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 2070337e..fd3f8e50 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -19,6 +19,7 @@ chips-waivers = { path = "../chips-waivers" }
+ chips-debts = { path = "../chips-debts" }
+ chips-approvals = { path = "../chips-approvals" }
+ chips-trace = { path = "../chips-trace" }
++chips-graph = { path = "../chips-graph" }
+ chips-full-gate = { path = "../chips-full-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-rust-tests = { path = "../chips-rust-tests" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 21e8408d..7526bd56 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -25,12 +25,13 @@ fn main() -> ExitCode {
+     let approval = chips_approvals::Approval { finders: &finders };
+     let trace = chips_trace::Trace { finders: &finders };
+     let check_trace = chips_trace::CheckTrace { finders: &finders };
++    let graph = chips_graph::Graph { finders: &finders };
+     // The gate questions of this build. The full gate asks each one before it answers.
+     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 22] = [
++    let plugins: [&dyn Plugin; 23] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -53,6 +54,7 @@ fn main() -> ExitCode {
+         &approval,
+         &trace,
+         &check_trace,
++        &graph,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+From 4aed52258ce466bad42ba7b2bff56277969453a0 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 01:46:53 +1100
+Subject: [PATCH 2/2] Day 23, try 2: repair the review points of chips graph
+
+- A name that a good listing does not have is not there, whatever error the disk gives for it,
+  so `a?b.rs` on Windows is `old`, not unclear (Disk::locate). Test added: it fails before the
+  repair on Windows and passes after.
+- chips graph uses chips_trace::number, the one rule for a line number; its copy is gone.
+- chips-approvals keeps only `places`; the distinct paths are taken from it.
+- The folder and pipe checks of the traces are left to read_trace_file, which refuses them before
+  it opens them; only the link check stays, with its reason.
+- Comments fixed: file_of, Tests, and the name MAX_DIGITS for the digits of a line.
+- The test of the trace form now asserts the lines of the file.
+
+Checks run on Windows: `cargo test --offline -q -p chips --test days` (all days pass),
+`cargo test --offline -q --workspace` (pass), `cargo fmt --check` (pass),
+`cargo clippy --offline --all-targets -- -D warnings` (pass). The new locate test was run
+against the old code and it failed.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-approvals/src/lib.rs    | 28 ++++++++--------
+ crates/chips-graph/src/lib.rs        | 50 +++-------------------------
+ crates/chips-graph/src/traces.rs     |  9 ++---
+ crates/chips-trace/src/lib.rs        | 14 ++++++--
+ crates/chips-trace/src/paths.rs      | 14 +++++++-
+ crates/chips-trace/src/trace_file.rs | 30 +++++++++++++++--
+ 6 files changed, 74 insertions(+), 71 deletions(-)
+
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index fac1439b..85967c0f 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -51,22 +51,20 @@ fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal
+     })
+ }
+ 
+-/// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
+-/// paths of the files with a test of each requirement.
++/// The tests of the list, as the approvals and the graph need them: the bytes of each file with a
++/// test, and each test of each requirement with the path and the line that its finder gave.
+ pub struct Tests {
+     /// The bytes of each file with a test, by its path in the list.
+     files: BTreeMap<String, Vec<u8>>,
+-    /// The paths of the files with a test of each requirement, in the order of the bytes.
+-    by_id: BTreeMap<String, BTreeSet<String>>,
+-    /// The path and the line of each test of each requirement. The graph needs the lines, and the
+-    /// fingerprint does not, so the lines are kept apart from `by_id`.
++    /// The path and the line of each test of each requirement, in the order of the bytes of the
++    /// paths, then of the lines. The fingerprint takes the distinct paths from it.
+     places: BTreeMap<String, BTreeSet<(String, usize)>>,
+ }
+ 
+ impl Tests {
+     /// Whether some test has the tag of the requirement `id`.
+     pub fn has_test(&self, id: &str) -> bool {
+-        self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
++        self.places.get(id).is_some_and(|places| !places.is_empty())
+     }
+ 
+     /// Each test of the requirement `id`, as its path and its line, in the order of the bytes of the
+@@ -84,12 +82,20 @@ impl Tests {
+     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
+     /// the bytes of the paths. A requirement with no test has an empty list.
+     pub fn fingerprint(&self, id: &str) -> io::Result<String> {
++        // A file with two tests of the requirement is one row, so the paths are made distinct.
++        let paths: BTreeSet<&str> = self
++            .places
++            .get(id)
++            .into_iter()
++            .flatten()
++            .map(|(path, _)| path.as_str())
++            .collect();
+         let mut rows = Vec::new();
+-        for path in self.by_id.get(id).into_iter().flatten() {
++        for path in paths {
+             let Some(bytes) = self.files.get(path) else {
+                 return Err(io::Error::other("a file with a test is not read"));
+             };
+-            rows.push((sha256_hex(&bytes[..])?, path.as_str()));
++            rows.push((sha256_hex(&bytes[..])?, path));
+         }
+         let files: Vec<(&str, &str)> = rows
+             .iter()
+@@ -136,15 +142,12 @@ pub fn read_tests(
+     }
+     let mut tests = Tests {
+         files: BTreeMap::new(),
+-        by_id: BTreeMap::new(),
+         places: BTreeMap::new(),
+     };
+     for listing in listings {
+         for requirement in listing.requirements {
+-            let paths = tests.by_id.entry(requirement.id.clone()).or_default();
+             let places = tests.places.entry(requirement.id).or_default();
+             for test in requirement.tests {
+-                paths.insert(test.path.clone());
+                 places.insert((test.path, test.line));
+             }
+         }
+@@ -467,7 +470,6 @@ mod tests {
+     fn a_requirement_with_no_test_has_the_fingerprint_of_no_bytes() {
+         let tests = Tests {
+             files: BTreeMap::new(),
+-            by_id: BTreeMap::new(),
+             places: BTreeMap::new(),
+         };
+         assert_eq!(
+diff --git a/crates/chips-graph/src/lib.rs b/crates/chips-graph/src/lib.rs
+index 8a171b80..94f8ae52 100644
+--- a/crates/chips-graph/src/lib.rs
++++ b/crates/chips-graph/src/lib.rs
+@@ -22,8 +22,9 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips graph <folder> <traces> <file> <line>";
+ 
+-/// The largest line number that chips reads: 18 digits, so that it fits in a number of 64 bits.
+-const LINE_DIGITS: usize = 18;
++/// The most digits that the line on the command line can have. It is the rule of
++/// [`chips_trace::number`], which the traces use as well.
++const MAX_DIGITS: usize = 18;
+ 
+ /// The plugin of `chips graph`. It holds the finders of the build, which are the second parts of
+ /// the commands that find tests.
+@@ -53,10 +54,10 @@ impl Plugin for Graph<'_> {
+             return Ok(Exit::Usage);
+         };
+         // The line is checked before any file is read, so a wrong line is the answer of the command.
+-        let Some(line) = number(line) else {
++        let Some(line) = line.to_str().and_then(chips_trace::number) else {
+             writeln!(
+                 err,
+-                "line: the word is not a number from 1, with no 0 before it and at most {LINE_DIGITS} digits"
++                "line: the word is not a number from 1, with no 0 before it and at most {MAX_DIGITS} digits"
+             )?;
+             return Ok(Exit::Usage);
+         };
+@@ -72,19 +73,6 @@ impl Plugin for Graph<'_> {
+     }
+ }
+ 
+-/// A line number of the command line: digits with no 0 before them, from 1 to 18 digits.
+-fn number(word: &OsStr) -> Option<u64> {
+-    let bytes = word.as_encoded_bytes();
+-    let ok = (1..=LINE_DIGITS).contains(&bytes.len())
+-        && bytes[0] != b'0'
+-        && bytes.iter().all(u8::is_ascii_digit);
+-    if ok {
+-        std::str::from_utf8(bytes).ok()?.parse().ok()
+-    } else {
+-        None
+-    }
+-}
+-
+ /// Answers the question. Each step stops the command with its lines when it has something to say,
+ /// in the order of the steps of the puzzle: the list of requirements, the tests, the folder of the
+ /// traces, the file and the line, and then the files of the traces.
+@@ -200,31 +188,3 @@ fn graph(
+     answer::write(out, &rel, line, &unknown, &entries)?;
+     Ok(Exit::Pass)
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn a_line_is_digits_from_1_with_no_0_first_and_at_most_18_digits() {
+-        assert_eq!(number(OsStr::new("5")), Some(5));
+-        assert_eq!(
+-            number(OsStr::new("999999999999999999")),
+-            Some(999_999_999_999_999_999)
+-        );
+-        for bad in [
+-            "",
+-            "0",
+-            "05",
+-            "-5",
+-            "+5",
+-            "5a",
+-            " 5",
+-            "5 ",
+-            "1000000000000000000",
+-            "٥",
+-        ] {
+-            assert_eq!(number(OsStr::new(bad)), None, "{bad}");
+-        }
+-    }
+-}
+diff --git a/crates/chips-graph/src/traces.rs b/crates/chips-graph/src/traces.rs
+index c0e40b58..8e2ff6cf 100644
+--- a/crates/chips-graph/src/traces.rs
++++ b/crates/chips-graph/src/traces.rs
+@@ -73,19 +73,14 @@ fn check(path: &Path, shown: &str, name: &str) -> Result<(String, ReadTrace), St
+         .strip_suffix(".txt")
+         .filter(|id| is_id(id.as_bytes()))
+         .ok_or_else(|| format!("{shown}: the name is not <id>.txt"))?;
+-    // The kind is read before the file is opened, because a pipe can wait for data for ever.
++    // A link is refused before the file is read, because read_trace_file would follow the link.
++    // Folders and pipes are refused by read_trace_file itself, before it opens them.
+     let meta = fs::symlink_metadata(path).map_err(|e| format!("{shown}: cannot read it: {e}"))?;
+     if meta.file_type().is_symlink() {
+         return Err(format!(
+             "{shown}: it is a link, and chips does not follow a link"
+         ));
+     }
+-    if meta.is_dir() {
+-        return Err(format!("{shown}: it is a folder"));
+-    }
+-    if !meta.is_file() {
+-        return Err(format!("{shown}: it is not a regular file"));
+-    }
+     let trace = read_trace_file(path, shown)?;
+     if trace.requirement != id {
+         return Err(format!("{shown}:2: the trace is for another requirement"));
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+index ab902b97..f0f0db80 100644
+--- a/crates/chips-trace/src/lib.rs
++++ b/crates/chips-trace/src/lib.rs
+@@ -12,7 +12,7 @@ mod today;
+ mod trace_file;
+ 
+ pub use today::{Difference, Look, Today, compare};
+-pub use trace_file::{ReadTrace, TraceFile};
++pub use trace_file::{ReadTrace, TraceFile, number};
+ 
+ use chips_approvals::{Tests, read_tests};
+ use chips_core::{file_bytes, is_id};
+@@ -170,8 +170,15 @@ pub fn read_trace_file(path: &Path, shown: &str) -> Result<ReadTrace, String> {
+     read_trace(&text).map_err(|bad| wrong(shown, &bad))
+ }
+ 
+-/// The path of a record of the report, as a path in the folder with `/` between its parts. A full
+-/// path must start with the folder, in one of the forms that the folder has.
++/// The path of a file, as a report or the command line gives it, as a path in the folder with `/`
++/// between its parts. A full path is taken as a path in the folder only when it starts with one of
++/// the forms of the folder, which `forms` holds: it is filled the first time that a full path needs
++/// it, so one command reads the forms of its folder once.
++///
++/// # Errors
++///
++/// The reason, in words, when the full path is not in the folder, or when the path is not of the
++/// form of a path in the folder, such as an empty part, a part ending in a dot, or a drive letter.
+ pub fn file_of(
+     folder: &Path,
+     path: &str,
+@@ -514,6 +521,7 @@ mod tests {
+         let trace = read_trace(&text).ok().unwrap();
+         assert_eq!(trace.requirement, "RQ-one-door");
+         assert_eq!(trace.files[0].path, "src/door.rs");
++        assert_eq!(trace.files[0].lines, [(4, 6), (9, 9)]);
+         for bad in [
+             "lines: 4 5",
+             "lines: 4-4",
+diff --git a/crates/chips-trace/src/paths.rs b/crates/chips-trace/src/paths.rs
+index 8a5d4ebf..2b4b953a 100644
+--- a/crates/chips-trace/src/paths.rs
++++ b/crates/chips-trace/src/paths.rs
+@@ -183,9 +183,11 @@ impl Disk {
+                 .iter()
+                 .any(|name| name.as_os_str() == OsStr::new(part))
+             {
++                // The listing is good and it does not have the name. Another error from the disk,
++                // such as one for a name that Windows cannot hold, still means that it is not there.
+                 return Err(match fs::symlink_metadata(at.join(part)) {
+                     Ok(_) => Missing::OtherCapitals,
+-                    Err(e) => not_there(e),
++                    Err(_) => Missing::NotThere,
+                 });
+             }
+             let next = at.join(part);
+@@ -299,6 +301,16 @@ mod tests {
+         ));
+     }
+ 
++    #[test]
++    fn a_name_the_listing_does_not_have_is_not_there_even_when_the_disk_refuses_the_name() {
++        // Windows gives another error than NotFound for a name that it cannot hold, such as `a?b.rs`.
++        // The listing is good and it has no such name, so the file is not there.
++        let root = test_folder("not-listed-name");
++        fs::create_dir_all(root.join("src")).unwrap();
++        let mut disk = Disk::new(&root);
++        assert!(matches!(disk.locate("src/a?b.rs"), Err(Missing::NotThere)));
++    }
++
+     #[test]
+     fn a_refused_listing_is_no_answer_and_not_a_missing_file() {
+         // The disk can refuse to list a folder, which is not the same as the folder being gone. The
+diff --git a/crates/chips-trace/src/trace_file.rs b/crates/chips-trace/src/trace_file.rs
+index 253a389c..ad9957d7 100644
+--- a/crates/chips-trace/src/trace_file.rs
++++ b/crates/chips-trace/src/trace_file.rs
+@@ -162,8 +162,9 @@ fn lines_of(n: usize, line: &str) -> Result<Vec<(u64, u64)>, Bad> {
+     Ok(runs)
+ }
+ 
+-/// A number of a trace: digits with no 0 before them, at most 18 digits, and not 0.
+-fn number(text: &str) -> Option<u64> {
++/// A number of a trace, and of the line of `chips graph`: digits with no 0 before them, at most 18
++/// digits, and not 0. Eighteen digits are the most that fit in 64 bits with room to spare.
++pub fn number(text: &str) -> Option<u64> {
+     let bytes = text.as_bytes();
+     let ok = !bytes.is_empty()
+         && bytes.len() <= 18
+@@ -194,3 +195,28 @@ pub fn ranges(lines: &BTreeSet<u64>) -> String {
+         .collect::<Vec<String>>()
+         .join(" ")
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::number;
++
++    #[test]
++    fn a_number_is_digits_from_1_with_no_0_first_and_at_most_18_digits() {
++        assert_eq!(number("5"), Some(5));
++        assert_eq!(number("999999999999999999"), Some(999_999_999_999_999_999));
++        for bad in [
++            "",
++            "0",
++            "05",
++            "-5",
++            "+5",
++            "5a",
++            " 5",
++            "5 ",
++            "1000000000000000000",
++            "٥",
++        ] {
++            assert_eq!(number(bad), None, "{bad}");
++        }
++    }
++}
+-- 
+2.45.1.windows.1
+
