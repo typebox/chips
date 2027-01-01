@@ -224,12 +224,14 @@ You learn to say "we know, and we accept it until this date".
 - **Needs:** days 10 and 13.
 
 ### Day 19. The debt
-You learn the difference between "we did not check" and "we shipped less than we promised".
-- **Requirement:** a debt names what is owed and when it is due. A debt past its date stops the
-  gate. The hook grows here: a plugin can now add findings to [the
-  gate](epics/gate/decisions/DD-gate-has-its-own-rule.md).
-- **Cases:** before the date; after it; a debt for a requirement that is gone.
-- **New words:** debt.
+You learn the difference between "we cannot show it yet" and "we shipped less than we promised".
+- **Requirement:** a debt names what is owed and when it is due. A debt past its due date stops the
+  full gate, which also takes waivers. The hook grows here: [a gate question can add a
+  finding](epics/debt/decisions/DD-gate-questions-only-add.md), and it can take nothing away.
+- **Cases:** before the due date; the date itself; after it; a debt for a requirement that is gone;
+  a folder that this build does not know.
+- **Judge:** `sha256sum`, `ssh-keygen` and the calendar of Python, on random repositories.
+- **New words:** debt, gate question.
 - **Needs:** day 18.
 
 ### Day 20. The approval

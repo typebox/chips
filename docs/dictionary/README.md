@@ -16,12 +16,14 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
 | [current](current.md) | 8 | What a receipt is when the requirement, the build and the signature all still agree with it. A waiver is current when the requirement, the signature and the last date agree. |
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
+| [debt](debt.md) | 19 | A file that says what the team still owes for a requirement, and when it is due. After that date, the full gate says no. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
 | [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
 | [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
-| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. |
+| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts. |
+| [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt is one. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |

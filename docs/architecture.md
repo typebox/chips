@@ -5,7 +5,7 @@
 | Crate | What it is | May depend on |
 |---|---|---|
 | `chips-core` | The part that you must trust: hash, verify, read a requirement, tie evidence to a build | No other crate of chips |
-| `chips-plugin` | The one hook: the trait `Plugin`, and the code that starts the right one | No other crate of chips |
+| `chips-plugin` | The one hook: the trait `Plugin`, the code that starts the right one, and the trait for a gate question | No other crate of chips |
 | a plugin, from day 9 on | One feature | `chips-core`, `chips-plugin`, and the plugins of earlier days |
 | `chips-tag` | The attribute `requirement` for tests in Rust. It is for the tests of other packages, and not a part of a build of chips. | No other crate |
 | `chips` | The default build: a list of plugins | All of them |
@@ -77,6 +77,18 @@ impl Plugin for Hello {
     }
 }
 ```
+
+## Write a gate question
+
+A plugin adds a command. A **gate question**, since day 19, is a part of a build too.
+`chips full-gate` asks it before it answers. It has one folder of its own in the repository, such as
+`chips.debts`. The trait for it is next to `Plugin`, in the crate `chips-plugin`.
+
+The full gate gives it the folder, the ids of the requirements and the date of today. It gives back
+a line for each unclear file, its findings, and its lines for a yes. The name of the folder is
+`chips.` and then only small letters, so that a build without this gate question refuses it. [It can
+take nothing away](epics/debt/decisions/DD-gate-questions-only-add.md). Your build gives the full
+gate the list of its gate questions, as it gives `main` the list of its plugins.
 
 ## Make your own build
 
