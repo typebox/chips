@@ -1,7 +1,8 @@
 //! The command `chips gate <folder> <build> <signers>`: says yes only when each requirement of the
 //! list of `chips find` has a current receipt in the lock of `<folder>`. It reads the files that
-//! chips needs, each one time, and gives the same answer for the same files. The rule of one
-//! requirement, [`judge_receipt`], is also the rule of `chips gate-with-waivers`.
+//! chips needs, each one time, and gives the same answer for the same files. The comparison of one
+//! requirement, [`compare_receipt`], and the reading and the answer that it uses, are also those of
+//! `chips gate-with-waivers`.
 
 use chips_core::{
     Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
@@ -51,56 +52,95 @@ impl Plugin for Gate {
     }
 }
 
-/// One point of a requirement that does not agree: a word for the point, and a reason. The gate
-/// writes it as `<id>: <word>: <reason>`.
+/// One point of a requirement that does not agree. The gate writes it as the line `<id>: <word>:
+/// <reason>`, with [`Finding::line`].
 pub struct Finding {
+    /// The id of the requirement, such as `RQ-one-door`.
+    pub id: String,
     /// The word of the point, such as `receipt` or `signature`.
     pub word: &'static str,
     /// What is wrong, in words that say no more than chips knows.
     pub reason: String,
 }
 
-/// The answer of one judge for one requirement: the name of the signer when the requirement is
-/// current, or each point that does not agree.
-pub enum Judged<'a> {
-    /// The requirement is current, and this listed person signed it.
+impl Finding {
+    /// The line for standard error: the id, a colon, a space, the word, a colon, a space and the
+    /// reason.
+    pub fn line(&self) -> String {
+        format!("{}: {}: {}", self.id, self.word, self.reason)
+    }
+}
+
+/// The answer of one comparison for one requirement: the name of the signer when the receipt or
+/// the waiver is current, or each point that does not agree.
+pub enum Compared<'a> {
+    /// The receipt or the waiver is current, and this listed person signed that file.
     Current(&'a str),
-    /// The requirement is not current, for each of these points.
+    /// The receipt or the waiver is not current, for each of these points.
     Findings(Vec<Finding>),
 }
 
-/// Judges the receipt of one requirement, as `chips gate` does. `receipt` is the receipt in the
-/// lock, and `signature` is the signature next to it, when chips reads one. The build is given by
-/// its fingerprint, and the list of signers by its names and keys.
+/// The files that the gate reads after the lock: the build, as its fingerprint, and the list of
+/// signers.
+pub struct Inputs {
+    /// The SHA-256 of the build, as 64 lowercase hex digits.
+    pub build_sha256: String,
+    /// The listed persons, with their keys.
+    pub signers: Vec<Signer>,
+}
+
+/// Checks that a listed person signed `file` for `purpose`. The answer is the name of the signer,
+/// or the reason that nobody did. `noun` names the file in that reason when there is no signature,
+/// such as `receipt` or `waiver`.
 ///
 /// # Errors
 ///
-/// The error of reading the signed bytes. The receipt is in memory, so this does not happen in
-/// practice.
-pub fn judge_receipt<'a>(
+/// The error of reading the signed bytes. The file is in memory, so this does not happen in practice.
+pub fn check_signed<'a>(
+    signature: Option<&Signature>,
+    signers: &'a [Signer],
+    purpose: &[u8],
+    file: &[u8],
+    noun: &str,
+) -> io::Result<Result<&'a str, String>> {
+    let Some(signature) = signature else {
+        return Ok(Err(format!("there is no signature next to the {noun}")));
+    };
+    match check_signature(signature, signers, purpose, file)? {
+        Check::Yes(name) => Ok(Ok(name)),
+        Check::No(reason) => Ok(Err(reason.why().to_string())),
+    }
+}
+
+/// Compares the receipt of one requirement with the files of today, as `chips gate` does. `receipt`
+/// is the receipt in the lock, and `signature` is the signature next to it, when chips reads one.
+///
+/// # Errors
+///
+/// The error of reading the signed bytes, as [`check_signed`].
+pub fn compare_receipt<'a>(
     row: &Row,
     build_sha256: &str,
     receipt: Option<&Stored<ReceiptValues>>,
     signature: Option<&Signature>,
     signers: &'a [Signer],
-) -> io::Result<Judged<'a>> {
+) -> io::Result<Compared<'a>> {
     let Some(stored) = receipt else {
         let finding = Finding {
+            id: row.id.clone(),
             word: "receipt",
             reason: "there is no receipt in the lock".into(),
         };
-        return Ok(Judged::Findings(vec![finding]));
+        return Ok(Compared::Findings(vec![finding]));
     };
     // The signature is checked with the bytes of the receipt, as they were read.
-    let (signer, reason) = match signature {
-        None => (None, Some("there is no signature next to the receipt")),
-        Some(signature) => {
-            match check_signature(signature, signers, RECEIPT_PURPOSE, &stored.bytes[..])? {
-                Check::Yes(name) => (Some(name), None),
-                Check::No(reason) => (None, Some(reason.why())),
-            }
-        }
-    };
+    let signed = check_signed(
+        signature,
+        signers,
+        RECEIPT_PURPOSE,
+        &stored.bytes,
+        "receipt",
+    )?;
     let receipt = Points {
         id: row.id.as_bytes(),
         requirement_sha256: stored.values.requirement_sha256.as_bytes(),
@@ -111,35 +151,76 @@ pub fn judge_receipt<'a>(
         requirement_sha256: row.sha256.as_bytes(),
         build_sha256: build_sha256.as_bytes(),
     };
-    let agreed = agreement(&receipt, &today, signer.is_some());
+    let agreed = agreement(&receipt, &today, signed.is_ok());
     let mut findings = Vec::new();
-    if !agreed.requirement {
+    let mut point = |word: &'static str, reason: String| {
         findings.push(Finding {
-            word: "requirement",
-            reason: "this is not the requirement of the receipt".into(),
+            id: row.id.clone(),
+            word,
+            reason,
         });
+    };
+    if !agreed.requirement {
+        point(
+            "requirement",
+            "this is not the requirement of the receipt".into(),
+        );
     }
     if !agreed.build {
-        findings.push(Finding {
-            word: "build",
-            reason: "this is not the build of the receipt".into(),
-        });
+        point("build", "this is not the build of the receipt".into());
     }
-    if let Some(reason) = reason {
-        findings.push(Finding {
-            word: "signature",
-            reason: reason.into(),
-        });
+    if let Err(reason) = &signed {
+        point("signature", reason.clone());
     }
-    match signer {
-        Some(name) if findings.is_empty() => Ok(Judged::Current(name)),
-        _ => Ok(Judged::Findings(findings)),
+    match signed {
+        Ok(name) if findings.is_empty() => Ok(Compared::Current(name)),
+        _ => Ok(Compared::Findings(findings)),
     }
+}
+
+/// Reads the build and the list of signers, each one time. Each wrong one adds its line to `wrong`,
+/// after the lines that are there already. It returns the inputs when `wrong` is still empty, and
+/// nothing when there is one or more lines.
+pub fn read_inputs(build: &Path, signers: &Path, wrong: &mut Vec<String>) -> Option<Inputs> {
+    let build_sha256 = read_build(build).map_err(|line| wrong.push(line));
+    let signers = read_list(signers).map_err(|line| wrong.push(line));
+    match (build_sha256, signers, wrong.is_empty()) {
+        (Ok(build_sha256), Ok(signers), true) => Some(Inputs {
+            build_sha256,
+            signers,
+        }),
+        _ => None,
+    }
+}
+
+/// Writes the answer of a gate whose files are all read. When there are findings, each one goes to
+/// standard error and the answer is no, with exit 1. Otherwise each line of `yes` goes to standard
+/// output and the answer is yes, with exit 0.
+///
+/// # Errors
+///
+/// A failed write to `out` or `err`.
+pub fn write_answer(
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    yes: &[String],
+    findings: &[Finding],
+) -> io::Result<Exit> {
+    if !findings.is_empty() {
+        for finding in findings {
+            writeln!(err, "{}", finding.line())?;
+        }
+        return Ok(Exit::Fail);
+    }
+    for line in yes {
+        writeln!(out, "{line}")?;
+    }
+    Ok(Exit::Pass)
 }
 
 /// Reads the build, which is a file of any size: it is read in parts, and the answer is its
 /// fingerprint. The error is the line for standard error, which starts with the path as typed.
-pub fn read_build(build: &Path) -> Result<String, String> {
+fn read_build(build: &Path) -> Result<String, String> {
     open_regular(build)
         .and_then(sha256_hex)
         .map_err(|e| format!("{}: {e}", build.display()))
@@ -147,7 +228,7 @@ pub fn read_build(build: &Path) -> Result<String, String> {
 
 /// Reads the list of signers. The error is the line for standard error, which starts with the name
 /// of the file as typed.
-pub fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
+fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
     let text = read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))?;
     parse_signers(&text).ok_or_else(|| {
         format!(
@@ -157,9 +238,10 @@ pub fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
     })
 }
 
-/// Gives the answer of the gate. The documents come first. Then each file of the lock, the build
-/// and the list of signers are read, and when one of them is wrong there is no answer. Otherwise
-/// each requirement is judged, and the answer is yes or no.
+/// Gives the answer of the gate. The requirements come first, as `chips find` reads them, and when
+/// it has no list, its messages are the only ones. Then the lock, the build and the list of signers
+/// are read, and when one of them is wrong there is no answer. Otherwise each requirement is
+/// compared, and the answer is yes or no.
 fn gate(
     folder: &Path,
     build: &Path,
@@ -167,7 +249,6 @@ fn gate(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<Exit> {
-    // The list of day 9 comes first. When it has no list, its messages are the only ones.
     let rows = match chips_find::find(folder) {
         Ok(rows) => rows,
         Err(lines) => return report(err, &lines),
@@ -175,56 +256,25 @@ fn gate(
     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
     let mut lock = read_lock(folder, &ids);
     let signatures = read_signatures(&mut lock);
-    let build_hash = read_build(build);
-    let list = read_list(signers);
-    // Each wrong file has its line, the lock first, then the build, then the list of signers.
+    // Each wrong file has its line: the lock first, then the build, then the list of signers.
     let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
-    let build_hash = match build_hash {
-        Ok(hash) => Some(hash),
-        Err(line) => {
-            wrong.push(line);
-            None
-        }
-    };
-    let list = match list {
-        Ok(list) => Some(list),
-        Err(line) => {
-            wrong.push(line);
-            None
-        }
-    };
-    let (Some(build_hash), Some(list), true) = (build_hash, list, wrong.is_empty()) else {
+    let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
         return report(err, &wrong);
     };
     let mut findings = Vec::new();
     let mut yes = Vec::new();
     for row in &rows {
         let id = row.id.as_str();
-        match judge_receipt(
+        match compare_receipt(
             row,
-            &build_hash,
+            &inputs.build_sha256,
             lock.docs.get(id),
             signatures.get(id),
-            &list,
+            &inputs.signers,
         )? {
-            Judged::Current(name) => yes.push(format!("{id}  {name}")),
-            Judged::Findings(found) => {
-                findings.extend(
-                    found
-                        .iter()
-                        .map(|f| format!("{id}: {}: {}", f.word, f.reason)),
-                );
-            }
+            Compared::Current(name) => yes.push(format!("{id}  {name}")),
+            Compared::Findings(found) => findings.extend(found),
         }
     }
-    if !findings.is_empty() {
-        for line in &findings {
-            writeln!(err, "{line}")?;
-        }
-        return Ok(Exit::Fail);
-    }
-    for line in &yes {
-        writeln!(out, "{line}")?;
-    }
-    Ok(Exit::Pass)
+    write_answer(out, err, &yes, &findings)
 }

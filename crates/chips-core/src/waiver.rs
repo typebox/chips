@@ -2,7 +2,7 @@
 //! receipt for some time. chips reads them as it reads the lines of a receipt, with the number of
 //! the first wrong line.
 
-use crate::receipt::{is_fingerprint, line};
+use crate::receipt::{any, is_fingerprint, line};
 use crate::{Refusal, check_document, is_date, is_id};
 
 /// The purpose of a signed waiver, in these exact letters. A receipt has its own purpose, so one
@@ -49,20 +49,15 @@ pub fn read_waiver(text: &[u8]) -> Result<Waiver<'_>, Refusal> {
         is_fingerprint,
         "the fingerprint is not 64 characters from 0 to 9 and a to f",
     )?;
-    // The reason has the limits of a title, which `evidence_value` checks. An empty reason, or one
-    // that starts with `-` or `[`, has no value, so the line is named as that.
-    let Some((reason, rest)) = crate::evidence_value(b"reason", rest) else {
-        return Err(Refusal::Line {
-            line: 4,
-            reason: "the reason is empty, or it has a character that a reason cannot start with",
-        });
-    };
+    // The reason has the limits of a title, and `line` checks them through `evidence_value`. So
+    // `any` adds no check, and a reason that breaks a limit is the same wrong line as a missing one.
+    let (reason, rest) = line(rest, 4, "reason", any, "the reason is not a title")?;
     let (last_date, rest) = line(
         rest,
         5,
         "last-date",
         is_date,
-        "the date is not in the calendar",
+        "the date is not YYYY-MM-DD, or it is not in the calendar",
     )?;
     if !rest.is_empty() {
         return Err(Refusal::Line {
@@ -104,12 +99,14 @@ mod tests {
     }
 
     #[test]
-    fn a_good_waiver_gives_its_five_values() {
+    fn a_good_waiver_gives_its_four_values() {
         let waiver = read_waiver(GOOD).unwrap();
         assert_eq!(waiver.requirement, b"RQ-fire-exit");
-        assert_eq!(waiver.last_date, b"2027-03-31");
+        // The fingerprint of GOOD is 63 zeros and a one, which is 64 characters.
+        let fingerprint = format!("{}1", "0".repeat(63));
+        assert_eq!(waiver.requirement_sha256, fingerprint.as_bytes());
         assert_eq!(waiver.reason, b"the new lamp comes in March");
-        assert_eq!(waiver.requirement_sha256.len(), 64);
+        assert_eq!(waiver.last_date, b"2027-03-31");
     }
 
     #[test]
@@ -118,7 +115,7 @@ mod tests {
             refused(&with_line(5, "last-date: 2027-02-29\n")),
             Refusal::Line {
                 line: 5,
-                reason: "the date is not in the calendar",
+                reason: "the date is not YYYY-MM-DD, or it is not in the calendar",
             }
         );
         assert_eq!(
@@ -156,10 +153,38 @@ mod tests {
         }
         // A hash with no space before it is allowed in a title, so it is allowed in a reason.
         assert!(read_waiver(&with_line(4, "reason: a#b\n")).is_ok());
-        assert!(matches!(
-            refused(&with_line(4, "reason: a # b\n")),
-            Refusal::Line { line: 4, .. }
-        ));
+    }
+
+    #[test]
+    fn a_reason_with_a_space_and_a_hash_is_line_four_with_the_full_text() {
+        for reason in ["reason: the lamp #7\n", "reason: the door: later\n"] {
+            assert_eq!(
+                refused(&with_line(4, reason)),
+                Refusal::Line {
+                    line: 4,
+                    reason: "the line is missing, or it has another name or another value",
+                },
+                "{reason:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_line_four_is_line_four_with_the_full_text() {
+        // GOOD without its fourth line: the fifth line is then where line four must be.
+        let text: Vec<u8> = GOOD
+            .split_inclusive(|b| *b == b'\n')
+            .enumerate()
+            .filter(|(i, _)| *i != 3)
+            .flat_map(|(_, l)| l.to_vec())
+            .collect();
+        assert_eq!(
+            refused(&text),
+            Refusal::Line {
+                line: 4,
+                reason: "the line is missing, or it has another name or another value",
+            }
+        );
     }
 
     #[test]

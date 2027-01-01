@@ -4,7 +4,7 @@
 
 mod lock;
 
-pub use lock::{Kind, Lock, ReceiptValues, Stored, read_folder, read_lock, read_signatures};
+pub use lock::{Folder, Kind, ReceiptValues, Stored, read_folder, read_lock, read_signatures};
 
 use chips_core::{RECEIPT_MAX, check_document, file_bytes, read_receipt, refusal_message};
 use chips_plugin::{Exit, Plugin, report};

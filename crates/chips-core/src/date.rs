@@ -46,7 +46,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_date_is_in_the_calendar_and_each_year_keeps_its_own_rule() {
+    fn the_leap_year_rule_is_the_same_in_every_year() {
         for date in [
             "0001-01-01",
             "0004-02-29",

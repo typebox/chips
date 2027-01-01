@@ -1,10 +1,9 @@
-//! Reads a folder of one file for each requirement, such as the lock `chips.lock` of the receipts,
-//! and the folder `chips.waivers` of the waivers. It is read for `chips save`, `chips gate` and
-//! `chips gate-with-waivers`. It also writes one receipt into the lock.
+//! Reads a folder that holds one file for each requirement: the lock `chips.lock` of the receipts,
+//! and the folder `chips.waivers` of the waivers. `chips save` reads the lock and writes one receipt
+//! into it. `chips gate` and `chips gate-with-waivers` only read.
 
 use chips_core::{
-    RECEIPT_MAX, Refusal, Signature, check_document, file_bytes, is_id, parse_signature,
-    read_limited, read_receipt, refusal_message,
+    RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -12,14 +11,14 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-/// One kind of folder: the name of the folder, and how each of its files is read.
+/// One kind of folder: its name, and how each of its files is read.
 pub struct Kind<T> {
     /// The name of the folder in `<folder>`, such as `chips.lock`.
     pub name: &'static str,
     /// The word for one file in a message, such as `receipt` or `waiver`.
     pub noun: &'static str,
-    /// What the folder holds, in a message about one of its names, such as `the lock`.
-    pub holds: &'static str,
+    /// The words that a message uses for the folder, after `a name in`, such as `the lock`.
+    pub words: &'static str,
     /// The largest file, in bytes. A larger file is refused.
     pub max: usize,
     /// Reads the bytes of one file, which must be the document of the requirement `id`. It gives
@@ -39,14 +38,14 @@ pub struct ReceiptValues {
 const LOCK: Kind<ReceiptValues> = Kind {
     name: "chips.lock",
     noun: "receipt",
-    holds: "the lock",
+    words: "the lock",
     max: RECEIPT_MAX,
     read: read_receipt_values,
 };
 
-/// What a folder holds, as the commands read it. The problems and the signatures are read from
-/// the files of the folder, and the documents are kept with their bytes.
-pub struct Lock<T> {
+/// What a folder holds, as the commands read it: the wrong files, the documents that chips reads
+/// with no problem, and the paths of the signatures next to them.
+pub struct Folder<T> {
     /// The name of the folder, which starts each path in a message.
     pub name: &'static str,
     /// Each wrong file, with the path that it starts with, and its line for standard error. The
@@ -56,7 +55,7 @@ pub struct Lock<T> {
     /// Each document that chips reads with no problem, by the id of its requirement.
     pub docs: BTreeMap<String, Stored<T>>,
     /// The path of each signature that is a regular file with its document next to it, by the id
-    /// of the document. `read_folder` does not open these: a caller that needs one opens it.
+    /// of the document. `read_folder` does not open these: [`read_signatures`] does.
     pub signatures: BTreeMap<String, PathBuf>,
 }
 
@@ -70,29 +69,29 @@ pub struct Stored<T> {
 
 /// Reads the whole lock of `folder`. `ids` holds the ids of the list. A folder with no lock has no
 /// problem. The receipts are read, and the signatures are only named.
-pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Lock<ReceiptValues> {
+pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Folder<ReceiptValues> {
     read_folder(folder, &LOCK, ids)
 }
 
-/// Reads the folder of `kind` in `folder`, as [`read_lock`] reads the lock. The rules are the same
-/// for each kind: a name is `<id>.txt` or `<id>.txt.sig`, and a signature needs its document next
-/// to it.
-pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Lock<T> {
-    let mut lock = Lock {
+/// Reads the folder of `kind` in `folder`. The rules are the same for each kind: a name is
+/// `<id>.txt` or `<id>.txt.sig`, and a signature needs its document next to it. `ids` holds the ids
+/// of the list.
+pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Folder<T> {
+    let mut read = Folder {
         name: kind.name,
         problems: Vec::new(),
         docs: BTreeMap::new(),
         signatures: BTreeMap::new(),
     };
-    fill(folder, kind, ids, &mut lock);
+    fill(folder, kind, ids, &mut read);
     // Every way that `fill` ends comes here, so the problems are in one order for each one.
-    lock.problems.sort();
-    lock
+    read.problems.sort();
+    read
 }
 
-/// Reads the folder of `kind` in `folder` into `lock`. Each `return` of this function is one way
-/// for the read to end, and [`read_folder`] sorts the problems after each one.
-fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T>) {
+/// Reads the folder of `kind` in `folder` into `dir`. Each `return` of this function is one way for
+/// the read to end, and [`read_folder`] sorts the problems after each one.
+fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, dir: &mut Folder<T>) {
     let name = kind.name;
     // When the folder cannot be read, chips does not know whether there is a folder of this name.
     let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
@@ -103,7 +102,7 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
         Ok(entries) => entries,
         Err(e) => {
             let line = format!("{name}: cannot read the folder {}: {e}", folder.display());
-            lock.problems.push((name.into(), line));
+            dir.problems.push((name.into(), line));
             return;
         }
     };
@@ -114,7 +113,7 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
             && text.eq_ignore_ascii_case(name)
         {
             let line = format!("{text}: the name must be {name}, in small letters");
-            lock.problems.push((text.to_string(), line));
+            dir.problems.push((text.to_string(), line));
         }
     }
     // Only the name exactly as it is decides whether there is a folder.
@@ -125,18 +124,18 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_symlink() => {
             let line = format!("{name}: is a link, and chips does not follow a link");
-            lock.problems.push((name.into(), line));
+            dir.problems.push((name.into(), line));
             return;
         }
         Ok(meta) if !meta.is_dir() => {
-            lock.problems
+            dir.problems
                 .push((name.into(), format!("{name}: is not a folder")));
             return;
         }
         Ok(_) => {}
         Err(e) => {
             let line = format!("{name}: cannot read: {e}");
-            lock.problems.push((name.into(), line));
+            dir.problems.push((name.into(), line));
             return;
         }
     }
@@ -144,7 +143,7 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
         Ok(listing) => listing,
         Err(e) => {
             let line = format!("{name}: cannot read the folder: {e}");
-            lock.problems.push((name.into(), line));
+            dir.problems.push((name.into(), line));
             return;
         }
     };
@@ -154,7 +153,7 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
             Ok(entry) => entry,
             Err(e) => {
                 let line = format!("{name}: cannot read a name: {e}");
-                lock.problems.push((name.into(), line));
+                dir.problems.push((name.into(), line));
                 continue;
             }
         };
@@ -165,12 +164,12 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
         }
         match raw.to_str() {
             None => {
-                let line = format!("{name}: a name in {} is not UTF-8", kind.holds);
-                lock.problems.push((name.into(), line));
+                let line = format!("{name}: a name in {} is not UTF-8", kind.words);
+                dir.problems.push((name.into(), line));
             }
             Some(file) if file.chars().any(char::is_control) => {
-                let line = format!("{name}: a name in {} has a control character", kind.holds);
-                lock.problems.push((name.into(), line));
+                let line = format!("{name}: a name in {} has a control character", kind.words);
+                dir.problems.push((name.into(), line));
             }
             Some(file) => items.push((file.to_string(), entry.path())),
         }
@@ -178,15 +177,15 @@ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, lock: &mut Lock<T
     let names: HashSet<&str> = items.iter().map(|(file, _)| file.as_str()).collect();
     for (file, disk) in &items {
         let rel = format!("{name}/{file}");
-        check_entry(lock, kind, &rel, file, disk, &names, ids);
+        check_entry(dir, kind, &rel, file, disk, &names, ids);
     }
 }
 
 /// Checks one file of a folder. `rel` is its path, `file` its name, and `names` the names of all
-/// files of the folder. A good document is kept in `lock.docs`, and a signature is named in
-/// `lock.signatures`.
+/// files of the folder. A good document is kept in `dir.docs`, and a signature is named in
+/// `dir.signatures`.
 fn check_entry<T>(
-    lock: &mut Lock<T>,
+    dir: &mut Folder<T>,
     kind: &Kind<T>,
     rel: &str,
     file: &str,
@@ -199,43 +198,43 @@ fn check_entry<T>(
     } else if let Some(id) = file.strip_suffix(".txt") {
         (id, true)
     } else {
-        return refuse(lock, rel, "the name is not <id>.txt or <id>.txt.sig");
+        return refuse(dir, rel, "the name is not <id>.txt or <id>.txt.sig");
     };
     if !is_id(id.as_bytes()) {
-        return refuse(lock, rel, "the name has no requirement id");
+        return refuse(dir, rel, "the name has no requirement id");
     }
     if !ids.contains(id) {
-        return refuse(lock, rel, "no requirement of the list has this id");
+        return refuse(dir, rel, "no requirement of the list has this id");
     }
     let meta = match fs::symlink_metadata(disk) {
         Ok(meta) => meta,
-        Err(e) => return refuse(lock, rel, &format!("cannot read: {e}")),
+        Err(e) => return refuse(dir, rel, &format!("cannot read: {e}")),
     };
     if meta.is_symlink() {
-        return refuse(lock, rel, "is a link, and chips does not follow a link");
+        return refuse(dir, rel, "is a link, and chips does not follow a link");
     }
     if !meta.is_file() {
-        return refuse(lock, rel, "is not a regular file");
+        return refuse(dir, rel, "is not a regular file");
     }
     // A signature is not opened here. It needs its document next to it, and nothing else.
     if !is_doc {
         if !names.contains(format!("{id}.txt").as_str()) {
             let reason = format!("its {} {id}.txt is not there", kind.noun);
-            return refuse(lock, rel, &reason);
+            return refuse(dir, rel, &reason);
         }
-        lock.signatures.insert(id.to_string(), disk.to_path_buf());
+        dir.signatures.insert(id.to_string(), disk.to_path_buf());
         return;
     }
     let bytes = match file_bytes(disk, kind.max) {
         Ok(bytes) => bytes,
-        Err(e) => return refuse(lock, rel, &format!("cannot read the file: {e}")),
+        Err(e) => return refuse(dir, rel, &format!("cannot read the file: {e}")),
     };
     match (kind.read)(&bytes, id) {
-        Err(refusal) => lock
+        Err(refusal) => dir
             .problems
             .push((rel.to_string(), refusal_message(rel, &refusal))),
         Ok(values) => {
-            lock.docs.insert(id.to_string(), Stored { bytes, values });
+            dir.docs.insert(id.to_string(), Stored { bytes, values });
         }
     }
 }
@@ -255,35 +254,34 @@ fn read_receipt_values(text: &[u8], id: &str) -> Result<ReceiptValues, Refusal> 
 }
 
 /// Records a wrong file. The line starts with its path, a colon and a space.
-fn refuse<T>(lock: &mut Lock<T>, rel: &str, reason: &str) {
-    lock.problems
+fn refuse<T>(dir: &mut Folder<T>, rel: &str, reason: &str) {
+    dir.problems
         .push((rel.to_string(), format!("{rel}: {reason}")));
 }
 
-/// Reads each signature that the lock names, and parses it. A signature that chips does not read
-/// becomes a problem of the lock, and the problems stay in the order of the path and then of the
+/// Reads each signature that the folder names, and parses it. A signature that chips does not read
+/// becomes a problem of the folder, and the problems stay in the order of the path and then of the
 /// line. The result holds each good signature by the id of its document.
-pub fn read_signatures<T>(lock: &mut Lock<T>) -> BTreeMap<String, Signature> {
+pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::Signature> {
     let mut signatures = BTreeMap::new();
-    for (id, path) in &lock.signatures {
-        let rel = format!("{}/{id}.txt.sig", lock.name);
+    for (id, path) in &dir.signatures {
+        let rel = format!("{}/{id}.txt.sig", dir.name);
         match read_signature(path) {
             Ok(signature) => {
                 signatures.insert(id.clone(), signature);
             }
-            Err(reason) => lock
-                .problems
-                .push((rel.clone(), format!("{rel}: {reason}"))),
+            Err(reason) => dir.problems.push((rel.clone(), format!("{rel}: {reason}"))),
         }
     }
-    lock.problems.sort();
+    dir.problems.sort();
     signatures
 }
 
 /// Reads the signature at `path` and parses it. The error is the reason for standard error.
-fn read_signature(path: &Path) -> Result<Signature, String> {
-    let text = read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
-    parse_signature(&text).ok_or_else(|| "not an SSH signature of the form chips reads".to_string())
+fn read_signature(path: &Path) -> Result<chips_core::Signature, String> {
+    let text = chips_core::read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
+    chips_core::parse_signature(&text)
+        .ok_or_else(|| "not an SSH signature of the form chips reads".to_string())
 }
 
 /// How many names a save tries for its new file. A name that a stopped save left is skipped.
