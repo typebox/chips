@@ -1,0 +1,10 @@
+{
+  "name": "chips",
+  "image": "mcr.microsoft.com/devcontainers/rust:2-1-trixie",
+  "updateContentCommand": "cargo test -q -p chips --test days --no-run",
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["days/00-the-empty-tool/GUIDE.md"]
+    }
+  }
+}

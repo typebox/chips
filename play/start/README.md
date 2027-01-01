@@ -17,6 +17,8 @@ New here? [The introduction](../../docs/introduction.md) says what chips is for.
 
 ## What you need
 
+- Nothing but a browser and an account on GitHub, when you [code in the
+  browser](#code-in-the-browser). The points below are for your own computer.
 - Git, and a [Rust toolchain](https://rustup.rs). You need Rust to run the cases, also when you
   write chips in another language. Do you have Rust already? Run `rustup update` first.
 - For the checks by hand: `sha256sum`, and from day 4 on Python with PyYAML. No case needs them. On
@@ -51,6 +53,17 @@ cd chips-play
 
 Each commit shows your name and your address to everybody. GitHub has a private address for you, in
 Settings, at "Emails".
+
+## Code in the browser
+
+GitHub Codespaces gives you an editor and a terminal in the browser, and Rust is there already. So
+you can leave out step 3 above.
+
+1. In your fork, press **Code**, then **Codespaces**, and then "Create codespace on main".
+2. Use the commands for "each other shell", because the terminal is not PowerShell.
+3. Commit and push in the same way. The codespace knows who you are.
+4. Stop the codespace when you finish. The time counts on your own account, and [GitHub says how
+   much is free](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces).
 
 ## Or start without a fork
 

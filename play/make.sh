@@ -22,6 +22,8 @@ git update-index --add --cacheinfo "100644,$(git rev-parse "$from:play/start/Car
 # The guide moves two folders up, so its links do too.
 guide=$(git show "$from:play/start/README.md" | sed 's#](../../#](#g' | git hash-object -w --stdin)
 git update-index --add --cacheinfo "100644,$guide,README.md"
+# GitHub reads this file when a player opens chips-play in the browser.
+git read-tree --prefix=.devcontainer/ "$from:play/start/.devcontainer"
 tree=$(git write-tree); unset GIT_INDEX_FILE
 
 parent=$(git -C "$to" rev-parse -q --verify HEAD || true)
