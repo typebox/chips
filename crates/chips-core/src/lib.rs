@@ -17,10 +17,13 @@
 //! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
 //! the crate `chips`. Day 18 adds the date, [`is_date`], and the reading of a waiver,
 //! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`]. Day 19 adds the test that a date is past,
-//! [`is_past`], and the reading of a debt, [`read_debt`].
+//! [`is_past`], and the reading of a debt, [`read_debt`]. Day 20 adds the reading of an approval,
+//! [`read_approval`], with its purpose, [`APPROVAL_PURPOSE`], and the bytes of a list of files,
+//! [`list_of`], which the hash of a list and the approvals both use.
 //! `docs/plan.md` has the order.
 
 mod agreement;
+mod approval;
 mod base64;
 mod date;
 mod debt;
@@ -35,6 +38,7 @@ mod tree;
 mod waiver;
 
 pub use agreement::{Agreement, Points, agreement};
+pub use approval::{APPROVAL_MAX, APPROVAL_PURPOSE, Approval, read_approval};
 pub use date::{is_date, is_past};
 pub use debt::{DEBT_MAX, Debt, read_debt};
 pub use evidence::{evidence_line, evidence_value};
@@ -93,6 +97,23 @@ pub fn list_line(fingerprint: &[u8], name: &[u8], line: &mut [u8]) -> Option<usi
     Some(len)
 }
 
+/// The bytes of a list of files: one line of [`list_line`] for each file, in the order of `files`.
+/// Each file is given as its fingerprint and its name. The caller gives the files in the order that
+/// the list must have.
+///
+/// # Errors
+///
+/// `None` for a name that [`list_line`] refuses.
+pub fn list_of(files: &[(&str, &str)]) -> Option<Vec<u8>> {
+    let mut list = Vec::new();
+    for (fingerprint, name) in files {
+        let mut line = vec![0; fingerprint.len() + name.len() + 3];
+        let n = list_line(fingerprint.as_bytes(), name.as_bytes(), &mut line)?;
+        list.extend_from_slice(&line[..n]);
+    }
+    Some(list)
+}
+
 /// Reads every byte of `reader` and returns its SHA-256 fingerprint: 64 lowercase hex digits.
 ///
 /// The bytes are taken as they are. Nothing is tidied, so a file with Windows line ends and the
@@ -134,6 +155,15 @@ mod tests {
             sha256_hex(&million[..]).unwrap(),
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
+    }
+
+    #[test]
+    fn a_list_is_the_lines_of_its_files_in_the_order_given() {
+        assert_eq!(
+            list_of(&[("ab", "a b"), ("cd", "c")]).unwrap(),
+            b"ab  a b\ncd  c\n"
+        );
+        assert_eq!(list_of(&[("ab", "a\\b")]), None);
     }
 
     #[test]

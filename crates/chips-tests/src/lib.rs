@@ -2,9 +2,13 @@
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
 //! test. The command `chips verdicts` uses the same list through [`list`]. The commands
 //! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
-//! [`list_with`] and [`command`].
-//! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
+//! [`tests_of`] and [`command`].
+//! The command `chips dotnet-tests` uses [`tests_of_together`], because a tag of one file can need
 //! a constant of another file.
+//!
+//! Each command that finds tests has two parts. The first one is `chips find`, which gives the
+//! requirements. The second one, a [`Finder`], gets those requirements and gives their tests. The
+//! approvals of day 20 take the second part of each command, so that they read each file once.
 
 mod gherkin;
 
@@ -22,6 +26,15 @@ const USAGE: &str = "chips tests <folder>";
 
 /// The tests of each requirement, as the id, the path and the line of each one.
 type Places = BTreeSet<(String, String, usize)>;
+
+/// The lines that a command refuses, each with the path of its file first. The path is kept apart
+/// from the line, because when two commands refuse one path, only the line of the first stays.
+pub type Wrong = Vec<(String, String)>;
+
+/// The second part of a command that finds tests. It gets the folder and the ids of the requirements
+/// that `chips find` read, and it gives the tests of those requirements, or each line that it
+/// refuses.
+pub type Finder = fn(&Path, &HashSet<&str>) -> Result<Listing, Wrong>;
 
 /// The bytes of each file with a test, by its path in the list.
 type Files = BTreeMap<String, Vec<u8>>;
@@ -128,49 +141,71 @@ pub fn command(
 ///
 /// The lines for standard error, when chips cannot give the list.
 pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
-    list_with(folder, &["features"], ".feature", gherkin::scenarios)
+    from_find(folder, tests_for)
 }
 
-/// Lists each requirement of `chips find` with the tests that name it. `dirs` are the folders
-/// below `folder` to read, and each file whose name ends with `ext` is read with `scan`, one file
-/// at a time.
+/// The second part of `chips tests`: the scenarios below `features` that name each of `ids`.
+///
+/// # Errors
+///
+/// The lines that chips refuses, each with its path.
+pub fn tests_for(folder: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
+    tests_of(folder, ids, &["features"], ".feature", gherkin::scenarios)
+}
+
+/// The first part and the second part of a command that finds tests: `chips find` gives the
+/// requirements, and `finder` gives their tests. The lines of the second part are the lines of the
+/// command.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
-pub fn list_with(
+pub fn from_find(folder: &Path, finder: Finder) -> Result<Listing, Vec<String>> {
+    // The list of day 9 comes first. When it has no list, its messages are the only ones.
+    let rows = chips_find::find(folder)?;
+    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    finder(folder, &ids).map_err(|wrong| wrong.into_iter().map(|(_, line)| line).collect())
+}
+
+/// The tests of the requirements `ids`, in files below `dirs` whose names end with `ext`. Each file
+/// is read with `scan`, one file at a time.
+///
+/// # Errors
+///
+/// The lines that chips refuses, each with its path.
+pub fn tests_of(
     folder: &Path,
+    ids: &HashSet<&str>,
     dirs: &[&str],
     ext: &str,
     scan: Scan,
-) -> Result<Listing, Vec<String>> {
-    list_read_together(folder, dirs, ext, &|texts, ids| {
+) -> Result<Listing, Wrong> {
+    tests_of_together(folder, ids, dirs, ext, &|texts, ids| {
         texts.iter().map(|text| scan(text, ids)).collect()
     })
 }
 
-/// Lists each requirement of `chips find` with the tests that name it. All files are read together
-/// first, and `scan` gets all their texts at once, so a tag can need a constant of another file.
+/// The same as [`tests_of`], but all files are read together first, and `scan` gets all their
+/// texts at once, so a tag can need a constant of another file.
 ///
 /// # Errors
 ///
-/// The lines for standard error, when chips cannot give the list.
-pub fn list_read_together(
+/// The lines that chips refuses, each with its path.
+pub fn tests_of_together(
     folder: &Path,
+    ids: &HashSet<&str>,
     dirs: &[&str],
     ext: &str,
     scan: &ScanAll<'_>,
-) -> Result<Listing, Vec<String>> {
-    // The list of day 9 comes first. When it has no list, its messages are the only ones.
-    let rows = chips_find::find(folder)?;
-    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let (places, files) = tagged(folder, dirs, ext, scan, &ids)?;
-    let requirements = rows
-        .iter()
-        .map(|row| {
-            let id = &row.id;
+) -> Result<Listing, Wrong> {
+    let (places, files) = tagged(folder, dirs, ext, scan, ids)?;
+    let mut sorted: Vec<&str> = ids.iter().copied().collect();
+    sorted.sort_unstable();
+    let requirements = sorted
+        .into_iter()
+        .map(|id| {
             let tests = places
-                .range((id.clone(), String::new(), 0)..)
+                .range((id.to_string(), String::new(), 0)..)
                 .take_while(|(tagged, _, _)| tagged == id)
                 .map(|(_, path, line)| Test {
                     path: path.clone(),
@@ -178,7 +213,7 @@ pub fn list_read_together(
                 })
                 .collect();
             Requirement {
-                id: id.clone(),
+                id: id.to_string(),
                 tests,
             }
         })
@@ -199,8 +234,8 @@ fn tagged(
     ext: &str,
     scan: &ScanAll<'_>,
     ids: &HashSet<&str>,
-) -> Result<(Places, Files), Vec<String>> {
-    let mut wrong = Vec::new();
+) -> Result<(Places, Files), Wrong> {
+    let mut wrong: Wrong = Vec::new();
     // Every file is read and checked as text first, because a tag can need a constant of another
     // file. Each kept file keeps its path and its text, with the U+FEFF at its start if it has one.
     let mut kept: Vec<(String, String)> = Vec::new();
@@ -243,7 +278,7 @@ fn tagged(
             results.len(),
             kept.len()
         );
-        return Err(vec![line]);
+        return Err(vec![("chips".to_string(), line)]);
     }
     let mut places = BTreeSet::new();
     let mut files = BTreeMap::new();
@@ -260,7 +295,7 @@ fn tagged(
     }
     if !wrong.is_empty() {
         wrong.sort();
-        return Err(wrong.into_iter().map(|(_, line)| line).collect());
+        return Err(wrong);
     }
     Ok((places, files))
 }

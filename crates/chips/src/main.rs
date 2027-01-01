@@ -13,12 +13,22 @@ use chips_plugin::{GateQuestion, Plugin};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // The second part of each command that finds tests. The approvals read the tests through these,
+    // so a new language needs its entry here as well, or its tests are missing from each approval.
+    let finders: [chips_tests::Finder; 4] = [
+        chips_tests::tests_for,
+        chips_rust_tests::tests_for,
+        chips_dotnet_tests::tests_for,
+        chips_python_tests::tests_for,
+    ];
+    let approvals = chips_approvals::Approvals { finders: &finders };
+    let approval = chips_approvals::Approval { finders: &finders };
     // The gate questions of this build. The full gate asks each one before it answers.
-    let questions: [&dyn GateQuestion; 1] = [&chips_debts::Debts];
+    let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 19] = [
+    let plugins: [&dyn Plugin; 20] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -38,6 +48,7 @@ fn main() -> ExitCode {
         &chips_python_tests::PythonTests,
         &chips_verdicts::Verdicts,
         &chips_words::Words,
+        &approval,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }

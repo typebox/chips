@@ -5,6 +5,7 @@
 mod reader;
 
 use chips_plugin::{Exit, Plugin};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -32,12 +33,24 @@ impl Plugin for RustTests {
     }
 }
 
-/// Lists each requirement of `chips find` with the tests in Rust that name it. Each file with a
-/// name that ends with `.rs` below `src`, `tests` or `crates` is read once.
+/// Lists each requirement of `chips find` with the tests in Rust that name it.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
 fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
-    chips_tests::list_with(folder, &FOLDERS, ".rs", reader::tagged_tests)
+    chips_tests::from_find(folder, tests_for)
+}
+
+/// The second part of [`list`]: the tests in Rust of the requirements `ids`. Each file with a name
+/// that ends with `.rs` below `src`, `tests` or `crates` is read once.
+///
+/// # Errors
+///
+/// The lines that chips refuses, each with its path.
+pub fn tests_for(
+    folder: &Path,
+    ids: &HashSet<&str>,
+) -> Result<chips_tests::Listing, chips_tests::Wrong> {
+    chips_tests::tests_of(folder, ids, &FOLDERS, ".rs", reader::tagged_tests)
 }

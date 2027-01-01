@@ -7,6 +7,7 @@ mod lex;
 mod reader;
 
 use chips_plugin::{Exit, Plugin};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -34,12 +35,24 @@ impl Plugin for PythonTests {
     }
 }
 
-/// Lists each requirement of `chips find` with the tests in Python that name it. Each file with a
-/// name that ends with `.py` below `src`, `test` or `tests` is read once.
+/// Lists each requirement of `chips find` with the tests in Python that name it.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when chips cannot give the list.
 fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
-    chips_tests::list_with(folder, &FOLDERS, ".py", reader::tagged_tests)
+    chips_tests::from_find(folder, tests_for)
+}
+
+/// The second part of [`list`]: the tests in Python of the requirements `ids`. Each file with a name
+/// that ends with `.py` below `src`, `test` or `tests` is read once.
+///
+/// # Errors
+///
+/// The lines that chips refuses, each with its path.
+pub fn tests_for(
+    folder: &Path,
+    ids: &HashSet<&str>,
+) -> Result<chips_tests::Listing, chips_tests::Wrong> {
+    chips_tests::tests_of(folder, ids, &FOLDERS, ".py", reader::tagged_tests)
 }

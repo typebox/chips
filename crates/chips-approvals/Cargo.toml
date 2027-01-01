@@ -1,0 +1,17 @@
+[package]
+name = "chips-approvals"
+description = "The command chips approval and the gate question of the folder chips.approvals: a person says yes to the text of a requirement and its tests"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-find = { path = "../chips-find" }
+chips-lock = { path = "../chips-lock" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }

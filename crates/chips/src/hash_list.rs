@@ -1,7 +1,7 @@
 //! The command `chips hash-list <file>...`: prints the SHA-256 of a list with one line for each file.
 
 use crate::hash::fingerprint_of;
-use chips_core::{list_line, sha256_hex};
+use chips_core::{list_line, list_of, sha256_hex};
 use chips_plugin::{Exit, Plugin};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -53,13 +53,12 @@ impl Plugin for HashList {
         }
         // The order of the bytes of the names. Names are unique, so the order is one order.
         rows.sort_by(|a, b| a.0.cmp(b.0));
-        let mut list = Vec::new();
-        for (name, hash) in &rows {
-            let mut line = vec![0; hash.len() + name.len() + 3];
-            let n = list_line(hash.as_bytes(), name.as_bytes(), &mut line)
-                .ok_or_else(|| io::Error::other(format!("cannot make a line for {name}")))?;
-            list.extend_from_slice(&line[..n]);
-        }
+        let files: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|(name, hash)| (hash.as_str(), *name))
+            .collect();
+        let list =
+            list_of(&files).ok_or_else(|| io::Error::other("cannot make a line of the list"))?;
         writeln!(out, "{}", sha256_hex(&list[..])?)?;
         Ok(Exit::Pass)
     }

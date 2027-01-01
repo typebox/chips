@@ -1,0 +1,570 @@
+//! The approvals of day 20: a person says yes to the exact text of a requirement and its tests.
+//!
+//! The command `chips approval <folder> <id>` prints the four lines of an approval for the files of
+//! today. It signs nothing. The gate question of the folder `chips.approvals` asks, for each
+//! requirement, whether a person in the list of signers approved the text that is there now. The
+//! tests come from the parts of the four commands that find them, which the build gives here.
+
+use chips_core::{
+    APPROVAL_MAX, APPROVAL_PURPOSE, Check, Refusal, check_signature, is_id, list_of, parse_signers,
+    read_approval, sha256_hex,
+};
+use chips_lock::{Kind, read_folder, read_signatures};
+use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
+use chips_tests::{Finder, Wrong};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
+
+/// The words of the command line, as the help and the usage show them.
+const USAGE: &str = "chips approval <folder> <id>";
+
+/// The kind of the folder `chips.approvals`: one approval for each requirement, with a signature.
+const APPROVALS: Kind<ApprovalValues> = Kind {
+    name: "chips.approvals",
+    noun: "approval",
+    words: "the approvals folder",
+    max: APPROVAL_MAX,
+    signed: true,
+    read: read_approval_values,
+};
+
+/// The values of an approval of the folder, as the question compares them.
+struct ApprovalValues {
+    /// The SHA-256 of the requirement, as the approval has it.
+    requirement_sha256: String,
+    /// The SHA-256 of the list of the files with the tests, as the approval has it.
+    tests_sha256: String,
+}
+
+/// The values of an approval, read from its bytes. The approval must be for the requirement `id`.
+fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal> {
+    let approval = read_approval(text)?;
+    if approval.requirement != id.as_bytes() {
+        return Err(Refusal::Document("the approval is for another requirement"));
+    }
+    Ok(ApprovalValues {
+        requirement_sha256: String::from_utf8_lossy(approval.requirement_sha256).into_owned(),
+        tests_sha256: String::from_utf8_lossy(approval.tests_sha256).into_owned(),
+    })
+}
+
+/// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
+/// paths of the files with a test of each requirement.
+struct Tests {
+    /// The bytes of each file with a test, by its path in the list.
+    files: BTreeMap<String, Vec<u8>>,
+    /// The paths of the files with a test of each requirement, in the order of the bytes.
+    by_id: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Tests {
+    /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
+    /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
+    /// the bytes of the paths. A requirement with no test has an empty list.
+    fn fingerprint(&self, id: &str) -> io::Result<String> {
+        let mut rows = Vec::new();
+        for path in self.by_id.get(id).into_iter().flatten() {
+            let Some(bytes) = self.files.get(path) else {
+                return Err(io::Error::other("a file with a test is not read"));
+            };
+            rows.push((sha256_hex(&bytes[..])?, path.as_str()));
+        }
+        let files: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|(fingerprint, path)| (fingerprint.as_str(), *path))
+            .collect();
+        // The backslash is refused before this, so each name has a line.
+        let list = list_of(&files).ok_or_else(|| io::Error::other("a name has no line"))?;
+        sha256_hex(&list[..])
+    }
+}
+
+/// Finds the tests of the requirements `ids` with each finder, which is the second part of one
+/// command that finds tests. Each finder runs, even after another one refuses a file, so that the
+/// lines of every command are there.
+///
+/// When some command refuses a file, the answer is the lines of the commands in their order. Two
+/// commands that refuse one path give one line, the first one. When no command refuses a file, a
+/// file with a test whose path has a `\` is refused, and these lines are in the order of the paths.
+///
+/// # Errors
+///
+/// The lines for standard error, when there is no answer about the tests.
+fn read_tests(
+    folder: &Path,
+    ids: &HashSet<&str>,
+    finders: &[Finder],
+) -> Result<Tests, Vec<String>> {
+    let mut wrong: Wrong = Vec::new();
+    let mut listings = Vec::new();
+    for finder in finders {
+        match finder(folder, ids) {
+            Ok(listing) => listings.push(listing),
+            Err(lines) => wrong.extend(lines),
+        }
+    }
+    if !wrong.is_empty() {
+        let mut seen = HashSet::new();
+        let lines = wrong
+            .into_iter()
+            .filter(|(path, _)| seen.insert(path.clone()))
+            .map(|(_, line)| line)
+            .collect();
+        return Err(lines);
+    }
+    let mut tests = Tests {
+        files: BTreeMap::new(),
+        by_id: BTreeMap::new(),
+    };
+    for listing in listings {
+        for requirement in listing.requirements {
+            let paths = tests.by_id.entry(requirement.id).or_default();
+            paths.extend(requirement.tests.into_iter().map(|test| test.path));
+        }
+        tests.files.extend(listing.files);
+    }
+    let backslashes: Vec<String> = tests
+        .files
+        .keys()
+        .filter(|path| path.contains('\\'))
+        .map(|path| format!("{path}: the name has a backslash, and a list cannot hold it"))
+        .collect();
+    if !backslashes.is_empty() {
+        return Err(backslashes);
+    }
+    Ok(tests)
+}
+
+/// Whether `folder` has an entry whose name is `chips.approvals` in any capitals. Such an entry,
+/// as a link or a file, counts as the folder here, so that the question reads it and says why it is
+/// wrong.
+fn folder_named(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|listing| {
+        listing.flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(APPROVALS.name))
+        })
+    })
+}
+
+/// The plugin of `chips approval`. It holds the finders of the build, which are the second parts of
+/// the commands that find tests.
+pub struct Approval<'a> {
+    /// The second parts of the commands that find tests, in the order of the build.
+    pub finders: &'a [Finder],
+}
+
+impl Plugin for Approval<'_> {
+    fn name(&self) -> &'static str {
+        "approval"
+    }
+
+    fn summary(&self) -> &'static str {
+        "Print the four lines of the approval of a requirement, for the files of today. It signs nothing"
+    }
+
+    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
+        if let [arg] = args
+            && arg == "--help"
+        {
+            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
+            return Ok(Exit::Pass);
+        }
+        let [folder, id] = args else {
+            writeln!(err, "chips: usage: {USAGE}")?;
+            return Ok(Exit::Usage);
+        };
+        // The id is checked before any file is read.
+        let Some(id) = id.to_str().filter(|text| is_id(text.as_bytes())) else {
+            writeln!(err, "id: the word is not the form of an id")?;
+            return Ok(Exit::Usage);
+        };
+        let folder = Path::new(folder);
+        // The list of day 9 comes first. When it has no list, its messages are the only ones.
+        let rows = match chips_find::find(folder) {
+            Ok(rows) => rows,
+            Err(lines) => return report(err, &lines),
+        };
+        let Some(row) = rows.iter().find(|row| row.id == id) else {
+            writeln!(
+                err,
+                "{id}: there is no requirement with this id in the list"
+            )?;
+            return Ok(Exit::Error);
+        };
+        let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+        let tests = match read_tests(folder, &ids, self.finders) {
+            Ok(tests) => tests,
+            Err(lines) => return report(err, &lines),
+        };
+        let tests_sha256 = tests.fingerprint(id)?;
+        writeln!(out, "approval: 1")?;
+        writeln!(out, "requirement: {id}")?;
+        writeln!(out, "requirement-sha256: {}", row.sha256)?;
+        writeln!(out, "tests-sha256: {tests_sha256}")?;
+        Ok(Exit::Pass)
+    }
+}
+
+/// The gate question of the folder `chips.approvals`. When there is such a folder, each requirement
+/// needs an approval whose two fingerprints are those of today, and whose signature a listed person
+/// made for the purpose `chips-approval`.
+pub struct Approvals<'a> {
+    /// The second parts of the commands that find tests, in the order of the build.
+    pub finders: &'a [Finder],
+}
+
+impl GateQuestion for Approvals<'_> {
+    fn folder(&self) -> &'static str {
+        APPROVALS.name
+    }
+
+    /// Reads the folder, then the tests, and compares each approval with today. The tests are read
+    /// only when the folder is there. A finding has the word of its point and its reason, and a yes
+    /// has the name of the signer.
+    fn ask(&self, input: &Input<'_>) -> Answer {
+        if !folder_named(input.folder) {
+            return Answer::default();
+        }
+        let ids: HashSet<&str> = input
+            .requirements
+            .iter()
+            .map(|req| req.id.as_str())
+            .collect();
+        let mut folder = read_folder(input.folder, &APPROVALS, &ids);
+        let signatures = read_signatures(&mut folder);
+        let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
+        let tests = match read_tests(input.folder, &ids, self.finders) {
+            Ok(tests) => tests,
+            Err(lines) => {
+                unclear.extend(lines);
+                return Answer {
+                    unclear,
+                    ..Answer::default()
+                };
+            }
+        };
+        if !unclear.is_empty() {
+            return Answer {
+                unclear,
+                ..Answer::default()
+            };
+        }
+        let signers = parse_signers(input.signers).unwrap_or_default();
+        let (mut findings, mut yes) = (Vec::new(), Vec::new());
+        for req in input.requirements {
+            let id = req.id.as_str();
+            let mut points: Vec<(&str, String)> = Vec::new();
+            let mut approved = None;
+            match folder.docs.get(id) {
+                None => points.push(("approval", "nobody approved this requirement".into())),
+                Some(stored) => {
+                    if stored.values.requirement_sha256 != req.sha256 {
+                        points.push((
+                            "approval-requirement",
+                            "the requirement changed after the approval".into(),
+                        ));
+                    }
+                    match tests.fingerprint(id) {
+                        Ok(fingerprint) if fingerprint == stored.values.tests_sha256 => {}
+                        Ok(_) => points.push((
+                            "approval-tests",
+                            "the tests changed after the approval".into(),
+                        )),
+                        Err(e) => points.push(("approval-tests", format!("cannot read them: {e}"))),
+                    }
+                    match signatures.get(id) {
+                        None => points.push((
+                            "approval-signature",
+                            "there is no signature next to the approval".into(),
+                        )),
+                        Some(signature) => match check_signature(
+                            signature,
+                            &signers,
+                            APPROVAL_PURPOSE,
+                            &stored.bytes[..],
+                        ) {
+                            Ok(Check::Yes(name)) => approved = Some(name.to_string()),
+                            Ok(Check::No(reason)) => {
+                                points.push(("approval-signature", reason.why().into()));
+                            }
+                            Err(e) => points.push((
+                                "approval-signature",
+                                format!("cannot read the approval: {e}"),
+                            )),
+                        },
+                    }
+                }
+            }
+            // A requirement with a point is no yes, so its approval is named only when it has none.
+            let clear = points.is_empty();
+            for (word, reason) in points {
+                findings.push(Line {
+                    id: id.to_string(),
+                    text: format!("{word}: {reason}"),
+                });
+            }
+            if let (true, Some(name)) = (clear, approved) {
+                yes.push(Line {
+                    id: id.to_string(),
+                    text: format!("approved by {name}"),
+                });
+            }
+        }
+        Answer {
+            unclear: Vec::new(),
+            findings,
+            yes,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chips_plugin::{Line, Requirement};
+    use chips_tests::{Listing, Test};
+    use std::path::PathBuf;
+
+    /// The fingerprint of `text`, as `sha256sum` prints it.
+    fn fp(text: &[u8]) -> String {
+        sha256_hex(text).unwrap()
+    }
+
+    /// A folder for one test, below the target folder of this build. It is made empty first.
+    fn test_folder(name: &str) -> PathBuf {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/approval-tests");
+        let folder = folder.join(name);
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// A finder that finds no test, for each requirement of the list.
+    fn no_tests(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
+        Ok(Listing {
+            requirements: ids
+                .iter()
+                .map(|id| chips_tests::Requirement {
+                    id: id.to_string(),
+                    tests: Vec::new(),
+                })
+                .collect(),
+            files: BTreeMap::new(),
+        })
+    }
+
+    /// A finder that refuses `src`, which is a file and not a folder.
+    fn refuses_src(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        Err(vec![("src".into(), "src: is not a folder".into())])
+    }
+
+    /// A finder that refuses `src` with other words, and a test file.
+    fn refuses_src_and_a_test(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        Err(vec![
+            ("src".into(), "src: another reason".into()),
+            ("tests/a.rs".into(), "tests/a.rs:2: a reason".into()),
+        ])
+    }
+
+    /// A finder that finds one test in a file whose path has a backslash.
+    fn test_with_a_backslash(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        let path = "features/a\\b.feature";
+        Ok(Listing {
+            requirements: vec![chips_tests::Requirement {
+                id: "RQ-one-door".into(),
+                tests: vec![Test {
+                    path: path.into(),
+                    line: 1,
+                }],
+            }],
+            files: BTreeMap::from([(path.to_string(), b"text".to_vec())]),
+        })
+    }
+
+    /// A finder that must not run. A question with no folder of approvals reads no test.
+    fn must_not_run(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        panic!("the tests are read")
+    }
+
+    fn requirement(id: &str, sha256: &str) -> Requirement {
+        Requirement {
+            id: id.into(),
+            sha256: sha256.into(),
+        }
+    }
+
+    fn input<'a>(folder: &'a Path, requirements: &'a [Requirement]) -> Input<'a> {
+        Input {
+            folder,
+            requirements,
+            signers: &[],
+            today: b"2027-03-01",
+        }
+    }
+
+    fn line(id: &str, text: &str) -> Line {
+        Line {
+            id: id.into(),
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_requirement_with_no_test_has_the_fingerprint_of_no_bytes() {
+        let tests = Tests {
+            files: BTreeMap::new(),
+            by_id: BTreeMap::new(),
+        };
+        assert_eq!(
+            tests.fingerprint("RQ-one-door").unwrap(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+
+    #[test]
+    fn the_list_of_the_tests_has_each_file_once_in_the_order_of_the_paths() {
+        let files = BTreeMap::from([
+            ("src/b.rs".to_string(), b"B".to_vec()),
+            ("features/a.feature".to_string(), b"A".to_vec()),
+        ]);
+        let paths: BTreeSet<String> = ["src/b.rs", "features/a.feature"].map(String::from).into();
+        let tests = Tests {
+            files,
+            by_id: BTreeMap::from([("RQ-one-door".to_string(), paths)]),
+        };
+        // The list is the text that `chips hash-list` writes, one line for each file.
+        let list = format!("{}  features/a.feature\n{}  src/b.rs\n", fp(b"A"), fp(b"B"));
+        assert_eq!(
+            tests.fingerprint("RQ-one-door").unwrap(),
+            fp(list.as_bytes())
+        );
+    }
+
+    #[test]
+    fn two_commands_that_refuse_one_path_give_the_line_of_the_first() {
+        let finders: [Finder; 2] = [refuses_src, refuses_src_and_a_test];
+        let ids = HashSet::from(["RQ-one-door"]);
+        let lines = read_tests(Path::new("."), &ids, &finders).err().unwrap();
+        assert_eq!(lines, ["src: is not a folder", "tests/a.rs:2: a reason"]);
+    }
+
+    #[test]
+    fn a_test_file_with_a_backslash_is_refused_when_the_commands_refuse_nothing() {
+        let finders: [Finder; 1] = [test_with_a_backslash];
+        let ids = HashSet::from(["RQ-one-door"]);
+        let lines = read_tests(Path::new("."), &ids, &finders).err().unwrap();
+        assert_eq!(
+            lines,
+            ["features/a\\b.feature: the name has a backslash, and a list cannot hold it"]
+        );
+    }
+
+    #[test]
+    fn without_a_folder_of_approvals_the_question_reads_no_test() {
+        let folder = test_folder("no-folder");
+        let finders: [Finder; 1] = [must_not_run];
+        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+        let question = Approvals { finders: &finders };
+        assert_eq!(
+            question.ask(&input(&folder, &requirements)),
+            Answer::default()
+        );
+    }
+
+    #[test]
+    fn a_requirement_with_no_approval_is_a_finding_and_no_yes() {
+        let folder = test_folder("nobody");
+        fs::create_dir(folder.join("chips.approvals")).unwrap();
+        let finders: [Finder; 1] = [no_tests];
+        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+        let question = Approvals { finders: &finders };
+        let answer = question.ask(&input(&folder, &requirements));
+        assert_eq!(
+            answer.findings,
+            [line(
+                "RQ-one-door",
+                "approval: nobody approved this requirement"
+            )]
+        );
+        assert!(answer.yes.is_empty() && answer.unclear.is_empty());
+    }
+
+    #[test]
+    fn a_changed_requirement_and_changed_tests_without_a_signature_are_three_findings_in_order() {
+        let folder = test_folder("three-points");
+        let approvals = folder.join("chips.approvals");
+        fs::create_dir(&approvals).unwrap();
+        let text = format!(
+            "approval: 1\nrequirement: RQ-one-door\nrequirement-sha256: {}\ntests-sha256: {}\n",
+            "1".repeat(64),
+            "2".repeat(64)
+        );
+        fs::write(approvals.join("RQ-one-door.txt"), text).unwrap();
+        let finders: [Finder; 1] = [no_tests];
+        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+        let question = Approvals { finders: &finders };
+        let answer = question.ask(&input(&folder, &requirements));
+        assert_eq!(
+            answer.findings,
+            [
+                line(
+                    "RQ-one-door",
+                    "approval-requirement: the requirement changed after the approval"
+                ),
+                line(
+                    "RQ-one-door",
+                    "approval-tests: the tests changed after the approval"
+                ),
+                line(
+                    "RQ-one-door",
+                    "approval-signature: there is no signature next to the approval"
+                ),
+            ]
+        );
+        assert!(answer.yes.is_empty());
+    }
+
+    #[test]
+    fn the_command_prints_the_four_lines_for_the_files_of_today() {
+        let folder = test_folder("command");
+        let requirements = folder.join("docs/epics/house/requirements");
+        fs::create_dir_all(&requirements).unwrap();
+        let text = "---\nid: RQ-one-door\ntitle: One door\n---\nThe door opens.\n";
+        fs::write(requirements.join("RQ-one-door.md"), text).unwrap();
+        let finders: [Finder; 1] = [no_tests];
+        let words = [folder.as_os_str().to_owned(), OsString::from("RQ-one-door")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = Approval { finders: &finders }
+            .run(&words, &mut out, &mut err)
+            .unwrap();
+        assert_eq!(exit, Exit::Pass);
+        let expected = format!(
+            "approval: 1\nrequirement: RQ-one-door\nrequirement-sha256: {}\ntests-sha256: {}\n",
+            fp(text.as_bytes()),
+            fp(b"")
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), expected);
+        assert!(err.is_empty());
+    }
+
+    #[test]
+    fn an_id_of_another_form_ends_with_2_and_reads_no_file() {
+        // The folder holds no docs, so a read of the list would give other lines.
+        let folder = test_folder("bad-id");
+        let finders: [Finder; 1] = [must_not_run];
+        let words = [folder.as_os_str().to_owned(), OsString::from("rq-one")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = Approval { finders: &finders }
+            .run(&words, &mut out, &mut err)
+            .unwrap();
+        assert_eq!(exit, Exit::Usage);
+        assert!(out.is_empty());
+        assert!(String::from_utf8(err).unwrap().starts_with("id: "));
+    }
+}

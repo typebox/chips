@@ -7,7 +7,6 @@
 //! A part of a build can also be a [`GateQuestion`]: a question that the full gate asks before it
 //! answers. It can add to the answer, and it can never take anything away from it.
 
-use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -70,18 +69,40 @@ pub struct Answer {
     pub yes: Vec<Line>,
 }
 
+/// One requirement of the list, with the fingerprint that the full gate read for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Requirement {
+    /// The id of the requirement, such as `RQ-fire-exit`.
+    pub id: String,
+    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
+    pub sha256: String,
+}
+
+/// What the full gate gives to each gate question. A question gets these values and no others, and
+/// the full gate reads each file one time, so a question never opens `<signers>` itself. Each
+/// value that a later day needs is added here.
+pub struct Input<'a> {
+    /// `<folder>` of the command.
+    pub folder: &'a Path,
+    /// Each requirement of the list, in the order of the bytes of the ids.
+    pub requirements: &'a [Requirement],
+    /// The bytes of `<signers>`. They are empty when chips cannot read the file, and then the full
+    /// gate has no answer anyway.
+    pub signers: &'a [u8],
+    /// The date of the command, as `YYYY-MM-DD`.
+    pub today: &'a [u8],
+}
+
 /// A question that the full gate asks before it answers. It has one folder of its own in the
-/// repository, such as `chips.debts`. It gets the folder, the ids of the requirements and the date
-/// of today, and it returns an [`Answer`]. It gets no finding of another question, and it can
-/// change no answer but its own.
+/// repository, such as `chips.debts`. It gets an [`Input`], and it returns an [`Answer`]. It gets no
+/// finding of another question, and it can change no answer but its own.
 pub trait GateQuestion {
     /// The name of its folder: `chips.` and then one or more small letters. For a name of another
     /// form, or for a name of a folder of chips itself, the full gate ends with 3 before it reads a
     /// file.
     fn folder(&self) -> &'static str;
 
-    /// Asks the question. `folder` is `<folder>` of the command, `ids` holds the id of each
-    /// requirement of the list, and `today` is the date of the command, as `YYYY-MM-DD`.
+    /// Asks the question about the folder of `input`.
     ///
     /// The question reads its own folder, and it must handle these cases itself, because the full
     /// gate leaves them to it. `chips_lock::read_folder` does all of them:
@@ -91,7 +112,7 @@ pub trait GateQuestion {
     ///
     /// `today` is already a date of the calendar. Compare dates with `chips_core::is_past`, and
     /// never ask the clock.
-    fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer;
+    fn ask(&self, input: &Input<'_>) -> Answer;
 }
 
 /// Runs a build of chips: the command line of this process, against these plugins.

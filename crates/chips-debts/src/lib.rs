@@ -4,9 +4,8 @@
 
 use chips_core::{DEBT_MAX, Refusal, is_past, read_debt};
 use chips_lock::{Kind, read_folder};
-use chips_plugin::{Answer, GateQuestion, Line};
+use chips_plugin::{Answer, GateQuestion, Input, Line};
 use std::collections::HashSet;
-use std::path::Path;
 
 /// The gate question of the folder `chips.debts`.
 pub struct Debts;
@@ -37,13 +36,14 @@ impl GateQuestion for Debts {
     /// Reads each debt of the folder, then asks whether its due date is past. A debt that is past
     /// is a finding. Any other debt is a line of a yes, which the full gate shows only when the
     /// answer is yes.
-    fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer {
-        let debts = read_folder(folder, &DEBTS, ids);
+    fn ask(&self, input: &Input<'_>) -> Answer {
+        let ids: HashSet<&str> = input.requirements.iter().map(|r| r.id.as_str()).collect();
+        let debts = read_folder(input.folder, &DEBTS, &ids);
         let unclear = debts.problems.into_iter().map(|(_, line)| line).collect();
         let (mut findings, mut yes) = (Vec::new(), Vec::new());
         for (id, stored) in debts.docs {
             let debt = stored.values;
-            if is_past(debt.due_date.as_bytes(), today) {
+            if is_past(debt.due_date.as_bytes(), input.today) {
                 let text = format!("debt: due on {}: {}", debt.due_date, debt.owed);
                 findings.push(Line { id, text });
             } else {
@@ -74,7 +74,9 @@ fn read_debt_values(text: &[u8], id: &str) -> Result<DebtValues, Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chips_plugin::Requirement;
     use std::fs;
+    use std::path::Path;
 
     /// A folder for one test, below the target folder of this build. It is made empty first.
     fn test_folder(name: &str) -> std::path::PathBuf {
@@ -83,6 +85,23 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("chips.debts")).unwrap();
         folder
+    }
+
+    /// The answer of the debts of `folder` for the requirements `ids`, on the day `today`.
+    fn ask(folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer {
+        let requirements: Vec<Requirement> = ids
+            .iter()
+            .map(|id| Requirement {
+                id: id.to_string(),
+                sha256: String::new(),
+            })
+            .collect();
+        Debts.ask(&Input {
+            folder,
+            requirements: &requirements,
+            signers: &[],
+            today,
+        })
     }
 
     /// A debt for `RQ-one-door` that is due on 2027-06-30.
@@ -94,7 +113,7 @@ mod tests {
         let folder = test_folder("due-date");
         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
         let ids: HashSet<&str> = ["RQ-one-door"].into();
-        let on_the_day = Debts.ask(&folder, &ids, b"2027-06-30");
+        let on_the_day = ask(&folder, &ids, b"2027-06-30");
         assert!(
             on_the_day.findings.is_empty(),
             "the due date itself is not late"
@@ -106,7 +125,7 @@ mod tests {
                 text: "debt until 2027-06-30: the door also opens from the outside".into(),
             }]
         );
-        let late = Debts.ask(&folder, &ids, b"2027-07-01");
+        let late = ask(&folder, &ids, b"2027-07-01");
         assert!(late.yes.is_empty(), "a late debt is no line of yes");
         assert_eq!(
             late.findings,
@@ -126,7 +145,7 @@ mod tests {
         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
         fs::write(folder.join("chips.debts/RQ-one-door.txt.sig"), b"sig").unwrap();
         let ids: HashSet<&str> = ["RQ-one-door"].into();
-        let answer = Debts.ask(&folder, &ids, b"2027-07-01");
+        let answer = ask(&folder, &ids, b"2027-07-01");
         assert_eq!(answer.unclear.len(), 2, "{:?}", answer.unclear);
         assert!(
             answer.unclear[0].starts_with("chips.debts/RQ-gone.txt: "),
@@ -153,7 +172,7 @@ mod tests {
         let folder = test_folder("none");
         fs::remove_dir(folder.join("chips.debts")).unwrap();
         let ids: HashSet<&str> = ["RQ-one-door"].into();
-        assert_eq!(Debts.ask(&folder, &ids, b"2027-07-01"), Answer::default());
+        assert_eq!(ask(&folder, &ids, b"2027-07-01"), Answer::default());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -3,8 +3,8 @@
 //! question has a finding. The gate questions come from the build, in the order of its list. This
 //! crate knows none of them, so a build without a gate question refuses its folder.
 
-use chips_gate::{read_inputs, write_answer};
-use chips_plugin::{Answer, Exit, GateQuestion, Plugin, report};
+use chips_gate::{Inputs, parse_signer_list, read_build, read_signer_bytes, write_answer};
+use chips_plugin::{Answer, Exit, GateQuestion, Input, Plugin, Requirement, report};
 use chips_waivers::{Comparison, KNOWN_FOLDERS, check_today, compare, read_files};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -104,24 +104,57 @@ fn gate(
         Err(lines) => return report(err, &lines),
     };
     let ids = files.ids();
+    let listed: Vec<Requirement> = files
+        .rows()
+        .iter()
+        .map(|row| Requirement {
+            id: row.id.clone(),
+            sha256: row.sha256.clone(),
+        })
+        .collect();
+    // The list of signers is read one time, and its bytes are given to the questions and then
+    // parsed. When it cannot be read, the questions get no bytes, and the answer has no yes.
+    let signer_bytes = read_signer_bytes(signers);
+    let signer_text: &[u8] = match &signer_bytes {
+        Ok(text) => text,
+        Err(_) => &[],
+    };
+    let input = Input {
+        folder,
+        requirements: &listed,
+        signers: signer_text,
+        today,
+    };
     // Each wrong file has its line: the lock, the waivers, the gate questions, the unknown folders,
     // then the build, then the list of signers.
     let mut wrong = files.problems();
     let mut asked = Vec::new();
     for question in questions {
-        let mut answer = question.ask(folder, &ids, today);
+        let mut answer = question.ask(&input);
         wrong.append(&mut answer.unclear);
         asked.push((question.folder(), answer));
     }
     let mut known: Vec<&str> = KNOWN_FOLDERS.to_vec();
     known.extend(questions.iter().map(|question| question.folder()));
     wrong.extend(unknown_names(folder, &known));
-    let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
-        return report(err, &wrong);
-    };
-    let found = compare(&files, &inputs, today)?;
-    let (yes, findings) = combine(&ids, found, asked);
-    write_answer(out, err, &yes, &findings)
+    let build_sha256 = read_build(build);
+    let list = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
+    match (build_sha256, list) {
+        (Ok(build_sha256), Ok(signers_list)) if wrong.is_empty() => {
+            let inputs = Inputs {
+                build_sha256,
+                signers: signers_list,
+            };
+            let found = compare(&files, &inputs, today)?;
+            let (yes, findings) = combine(&ids, found, asked);
+            write_answer(out, err, &yes, &findings)
+        }
+        (build_sha256, list) => {
+            wrong.extend(build_sha256.err());
+            wrong.extend(list.err());
+            report(err, &wrong)
+        }
+    }
 }
 
 /// Puts the answer of the gate with waivers and the answers of the gate questions together. It
@@ -277,7 +310,7 @@ mod tests {
             self.0
         }
 
-        fn ask(&self, _: &Path, _: &HashSet<&str>, _: &[u8]) -> Answer {
+        fn ask(&self, _: &Input<'_>) -> Answer {
             self.1.clone()
         }
     }
@@ -349,6 +382,42 @@ mod tests {
             "{err:?}"
         );
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A gate question that says what it got: the fingerprint of its first requirement, and the
+    /// bytes of the list of signers. Each is a finding, so the full gate shows them.
+    struct Echo;
+
+    impl GateQuestion for Echo {
+        fn folder(&self) -> &'static str {
+            "chips.echo"
+        }
+
+        fn ask(&self, input: &Input<'_>) -> Answer {
+            let first = &input.requirements[0];
+            let text = format!(
+                "echo: {} {:?}",
+                first.sha256,
+                String::from_utf8_lossy(input.signers)
+            );
+            Answer {
+                findings: vec![line(&first.id, &text)],
+                ..Answer::default()
+            }
+        }
+    }
+
+    #[test]
+    fn a_gate_question_gets_the_fingerprint_and_the_bytes_that_the_gate_read() {
+        // The fingerprint is that of the text of `one_requirement`, as `sha256sum` gives it, and the
+        // list of signers of that folder is empty.
+        let (exit, _, err) = run_with("echo-input", &[&Echo]);
+        assert_eq!(exit, Exit::Fail);
+        assert_eq!(
+            err,
+            "RQ-one-door: receipt: there is no receipt in the lock\n\
+             RQ-one-door: echo: 8e1087ecc43a6455d2d25fa10c5c38310348984a37a0941da2b66cabb1cef2d2 \"\"\n"
+        );
     }
 
     #[test]

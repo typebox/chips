@@ -176,6 +176,11 @@ impl Files {
         self.rows.iter().map(|row| row.id.as_str()).collect()
     }
 
+    /// The requirements of the list, with the fingerprint that `find` read for each one.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
     /// The line for each wrong file of the lock, and then for each wrong file of the waivers. The
     /// gate puts the other wrong files after these.
     pub fn problems(&self) -> Vec<String> {

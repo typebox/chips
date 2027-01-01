@@ -21,6 +21,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "chips"
 version = "0.0.0"
 dependencies = [
+ "chips-approvals",
  "chips-core",
  "chips-debts",
  "chips-dotnet-tests",
@@ -36,6 +37,17 @@ dependencies = [
  "chips-waivers",
  "chips-words",
  "sha2",
+]
+
+[[package]]
+name = "chips-approvals"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
+ "chips-lock",
+ "chips-plugin",
+ "chips-tests",
 ]
 
 [[package]]

@@ -220,22 +220,42 @@ pub fn write_answer(
 
 /// Reads the build, which is a file of any size: it is read in parts, and the answer is its
 /// fingerprint. The error is the line for standard error, which starts with the path as typed.
-fn read_build(build: &Path) -> Result<String, String> {
+pub fn read_build(build: &Path) -> Result<String, String> {
     open_regular(build)
         .and_then(sha256_hex)
         .map_err(|e| format!("{}: {e}", build.display()))
 }
 
-/// Reads the list of signers. The error is the line for standard error, which starts with the name
-/// of the file as typed.
-fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
-    let text = read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))?;
-    parse_signers(&text).ok_or_else(|| {
+/// Reads the bytes of the list of signers, which has at most 1 MiB. The error is the line for
+/// standard error, which starts with the name of the file as typed. The full gate reads the bytes
+/// once, and gives them to its gate questions as well.
+///
+/// # Errors
+///
+/// The line for standard error, when the file cannot be read or it is too large.
+pub fn read_signer_bytes(signers: &Path) -> Result<Vec<u8>, String> {
+    read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))
+}
+
+/// Reads the list of signers from the bytes of its file. The error is the line for standard error.
+///
+/// # Errors
+///
+/// The line for standard error, when the bytes are not a list of signers of the form chips reads.
+pub fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
+    parse_signers(text).ok_or_else(|| {
         format!(
             "{}: not a list of signers of the form chips reads",
             signers.display()
         )
     })
+}
+
+/// Reads the list of signers. The error is the line for standard error, which starts with the name
+/// of the file as typed.
+fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
+    let text = read_signer_bytes(signers)?;
+    parse_signer_list(signers, &text)
 }
 
 /// Gives the answer of the gate. The requirements come first, as `chips find` reads them, and when
