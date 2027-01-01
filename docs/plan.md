@@ -318,6 +318,10 @@ More plugins, in no order yet:
 - a warning for a decision that already exists
 - a command that moves a repository from an older chips
 
+An idea for the website: a console in which the real chips runs. Rust can compile this repository to
+WebAssembly, and the page gives it a small project in memory. A visitor asks the gate, changes one
+byte, and asks again. The console is then the same program, so it cannot give another answer.
+
 ## Decided
 
 - **A. Where does SHA-256 come from?** The crate `sha2`, version 0.11, as the one dependency of day
