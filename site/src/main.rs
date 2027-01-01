@@ -88,6 +88,8 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     if !lost.is_empty() {
         return Err(format!("links that go nowhere:\n{}", lost.join("\n")));
     }
+    write(out, "how-to-play.html", &how_to_play(&days, &docs))?;
+    write(out, "docs/index.html", &docs_index())?;
     write(out, "index.html", &front(&days, &later(plan, days.len())))
 }
 
@@ -512,7 +514,7 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <body class="{class}" data-up="{up}">
 <a class="skip" href="#main">Go to the text</a>
 <header><a class="home" href="{up}index.html">chips</a>
-<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}follow/index.html">Follow along</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a><a href="{up}docs/concepts/index.html">Concepts</a></nav></header>
+<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}how-to-play.html">How to play</a><a href="{up}follow/index.html">Follow along</a><a href="{up}docs/index.html">Docs</a></nav></header>
 <main id="main">
 {main}
 </main>
@@ -563,7 +565,14 @@ fn document(path: &str, text: &str, days: &[Day], docs: &Docs, lost: &mut Vec<St
     if path.ends_with("BUILD.md") {
         main += "<p class=\"warning\">This is the record of a solved mission. It has no code in it, but it says what went wrong. Solve the mission first if you want to find that yourself.</p>\n";
     }
-    main += &markdown(path, body, docs, lost);
+    let text = markdown(path, body, docs, lost);
+    // The introduction starts with its own words. Then the website shows who chips is for, and a picture.
+    main += &match text.split_once("<h2") {
+        Some((start, rest)) if path == "docs/introduction.md" => {
+            format!("{start}{}<h2{rest}", for_whom())
+        }
+        _ => text,
+    };
     if let Some(id) = field("id") {
         main += &places(path, id, days, docs);
     }
@@ -734,14 +743,14 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
-<p class="note where">You solve this in <a href="{up}index.html#play">your own copy of chips-play</a>.</p>
+<p class="note where">You solve this in <a href="{up}how-to-play.html">your own copy of chips-play</a>.</p>
 <p class="note">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a>.</p>
 {guide}{puzzle}
 </div>
 </div>
 <section class="after-puzzle open">
 <h2 id="cases">{count} cases say when you are done</h2>
-{untested}<p>Write the code in the folder <code>crates</code> of your copy, <a href="{up}index.html#play">chips-play</a>. Then run the cases of this day in that folder, in PowerShell:</p>
+{untested}<p>Write the code in the folder <code>crates</code> of your copy, <a href="{up}how-to-play.html">chips-play</a>. Then run the cases of this day in that folder, in PowerShell:</p>
 <pre><code>$env:CHIPS_DAY = {n}; cargo test -p chips --test days</code></pre>
 <p>Or in another shell:</p>
 <pre><code>CHIPS_DAY={n} cargo test -p chips --test days</code></pre>
@@ -757,10 +766,10 @@ git push</code></pre>
 </div>
 <div class="by-fork" role="status"></div>
 <p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
-<p class="choose" hidden><a class="button" href="{up}index.html#play">Follow your fork</a> <button type="button" class="quiet">I play without a fork</button></p>
+<p class="choose" hidden><a class="button" href="{up}how-to-play.html#in-your-fork">Follow your fork</a> <button type="button" class="quiet">I play without a fork</button></p>
 <div class="alone" hidden>
 <p><span class="result" role="status"></span> <button type="button" class="solve">All cases pass: mark day {n}</button></p>
-<p class="note">Without a fork, nobody runs the cases for you. This page believes you. Do you have a fork now? <a href="{up}index.html#play">Follow it</a>, and its pipeline decides.</p>
+<p class="note">Without a fork, nobody runs the cases for you. This page believes you. Do you have a fork now? <a href="{up}how-to-play.html#in-your-fork">Follow it</a>, and its pipeline decides.</p>
 </div>
 </section>
 <nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
@@ -1047,36 +1056,71 @@ fn follow_index(days: &[Day], docs: &Docs, lost: &mut Vec<String>) -> Result<Str
     ))
 }
 
-/// How many missions the front page shows before you ask for all of them.
-const SHOWN: usize = 4;
+/// How many missions the board of the front page shows: the open day and the next four.
+const SHOWN: usize = 5;
 
-/// The front page.
+/// The names of parts that were on the front page before. An old link finds the right button here, and
+/// the script sends it on to the page that has the part now.
+const OLD_NAMES: &str = r#"<span id="play"></span><span id="in-your-fork"></span><span id="without-a-fork"></span><span id="new-days"></span><span id="who"></span>"#;
+
+/// The front page. It does three things only: it says what chips asks, it lets you choose your way, and
+/// it shows the next missions. All the rest has a page of its own.
 fn front(days: &[Day], later: &[Later]) -> String {
-    let rows: Vec<String> = days
+    // Nobody solved a mission yet. The script changes that when a browser or a fork says more.
+    let mut rows: Vec<String> = days
         .iter()
-        .map(|day| format!(
-            "<li data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{} cases</span><span class=\"state\"></span></a></li>\n",
-            day.folder,
-            escape(&day.title),
-            day.cases.len(),
-            n = day.number,
-        ))
+        .enumerate()
+        .map(|(i, day)| {
+            let (class, state) = if i == 0 {
+                ("open-row", "open")
+            } else {
+                ("locked-row", "locked")
+            };
+            format!(
+                "<li class=\"{class}\" data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{}<span class=\"word\"> cases</span></span><span class=\"state {state}\">{state}</span></a><p class=\"serving\">^ Now serving. Start here</p></li>\n",
+                day.folder,
+                escape(&day.title),
+                day.cases.len(),
+                n = day.number,
+            )
+        })
         .collect();
-    let (shown, hidden) = rows.split_at(rows.len().min(SHOWN));
-    let mut soon = String::new();
+    let shown = rows[..rows.len().min(SHOWN)].concat();
     for day in later {
-        soon += &format!(
-            "<li><span class=\"n\">{:02}</span><span><span class=\"t\">{}</span><small>{}.</small></span></li>\n",
+        rows.push(format!(
+            "<li class=\"soon\"><span class=\"n\">{:02}</span><span class=\"t\">{}</span><span class=\"state\">not open</span><small>{}.</small></li>\n",
             day.number,
             escape(&day.title),
             escape(&day.hint)
-        );
+        ));
     }
-    let cases: usize = days.iter().map(|d| d.cases.len()).sum();
     let level = HeadingLevel::H1;
     let main = format!(
         r##"<section class="hero">
+<div class="pitch">
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
+<p class="promise">chips ties a promise, its test and a program together, and tells you when the promise or the program changes.</p>
+<p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
+<p class="dare">A small AI model solved the missions too. <a href="how-to-play.html#haiku">Can you beat Haiku?</a></p>
+</div>
+<section class="board" id="missions">
+<h2>Today's missions</h2>
+<p class="columns" aria-hidden="true"><span>Day</span><span>Cases</span></p>
+<ol class="missions now">
+{shown}</ol>
+<p id="score" role="status"></p>
+<div id="fork-state" role="status"></div>
+<details class="full"><summary>See the full menu: all {count} missions</summary>
+<ol class="missions">
+{rows}</ol>
+<p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
+</details>
+<p class="small">Solve one to open the next.</p>
+<p class="small">Take as long as you want.</p>
+</section>
+</section>
+<section class="try-it">
+<h2>Try it</h2>
 <div class="screen" id="terminal">
 <p class="bar">chips</p>
 <div class="lines">
@@ -1092,48 +1136,44 @@ ana
 </pre>
 <form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type here" aria-label="Command"></form>
 </div>
-<p class="try" hidden>Try it: <button type="button">help</button> <button type="button">ls</button> <button type="button">status</button></p>
+<p class="try" hidden><button type="button">help</button> <button type="button">ls</button> <button type="button">status</button></p>
 </div>
-<div class="pitch">
-<p>A <strong>promise</strong> is a business rule, written so that a tool can check it. chips ties each promise to its test and to the program. When the promise or the program changes, chips tells you.</p>
-<p class="calls"><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a class="button quiet" href="follow/index.html">Not a coder? Follow along</a></p>
-<p><a href="docs/introduction.html">What is chips?</a></p>
-</div>
-</section>
-<section id="who">
-<h2>Who is it for?</h2>
-<div>
-<p>chips is for people who want to understand how the code and the business rules change each other. It is a game to learn from, and a tool that you keep.</p>
-<ul class="pair">
-<li><h3>Developers build it</h3><p>To play the missions, you write code. You build your own chips, one mission at a time. Write it in any language. You need Rust too, because the cases run with Rust. At the end, you have a working chips, and you know how it works.</p><p><a href="#play">See how to play</a></p></li>
-<li><h3>Analysts follow it</h3><p>You write no code. You read the question that each day answers, why a business cares, and what went wrong on the way. At the end, you understand what chips tells you.</p><p><a href="follow/index.html">Follow along without coding</a></p></li>
-</ul>
-{DIAGRAM}
-<p class="dare"><strong>Can you beat Haiku?</strong> A small AI model solved the days from 1 on, with the same puzzles. It needed 1 try for some days, and 4 for others. The record of each day says where it went wrong.</p>
-</div>
-</section>
-<section id="missions">
-<h2>Missions</h2>
-<div>
-<p>Each mission is one day of the plan, and adds one part to your chips. Take as long as you want. A <strong>case</strong> gives your program a command, and says what must come out. There are {cases} cases. When you solve a day, the next one opens. <span id="score"></span></p>
-<details class="past" hidden><summary></summary><ol class="missions"></ol></details>
-<ol class="missions now">
-{shown}</ol>
-<details class="more"><summary>Show all {count} missions</summary><ol class="missions" start="{start}">
-{hidden}</ol></details>
-<h3>What you will have built</h3>
-<p>After the open days, you have your own working chips. It finds each promise of a project, and the tests that show it. It keeps signed receipts, and it says which ones are not true any more. Before a release, it gives one answer for the whole project: yes or no.</p>
-</div>
-</section>
-<section id="play">
-<h2>Three ways in</h2>
-<div>
-<ul class="ways">
-<li><h3>Play in your fork</h3><p>You write code. GitHub runs the cases and keeps the score.</p><a class="button" href="#in-your-fork">Set up your fork</a></li>
-<li><h3>Play without a fork</h3><p>You write code. All is on your own computer, and you keep the score.</p><a class="button" href="#without-a-fork">Set up your copy</a></li>
-<li><h3>Follow along</h3><p>You write no code. You need no account and no tools.</p><a class="button" href="follow/index.html">Start to read</a></li>
-</ul>
-<h3 id="in-your-fork">Play in your fork</h3>
+</section>"##,
+        rows = rows.concat(),
+        count = days.len(),
+    );
+    shell(
+        "",
+        "chips: build it yourself, one mission at a time",
+        "front",
+        &main,
+    )
+}
+
+/// How a person who writes code plays: two ways, one below the other. The style shows one at a time.
+fn how_to_play(days: &[Day], docs: &Docs) -> String {
+    let cases: usize = days.iter().map(|d| d.cases.len()).sum();
+    let records: String = days
+        .iter()
+        .filter(|d| docs.contains_key(&format!("{}/BUILD.md", d.folder)))
+        .map(|d| {
+            format!(
+                "<li><a href=\"{}/BUILD.html\">Day {}</a></li>\n",
+                d.folder, d.number
+            )
+        })
+        .collect();
+    let main = format!(
+        r##"<h1>How to play</h1>
+<p>Each mission is one day of the plan, and adds one part to your chips. Take as long as you want. A <strong>case</strong> gives your program a command, and says what must come out. There are {cases} cases. When you solve a day, the next one opens.</p>
+<p class="calls"><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <span id="score" role="status"></span></p>
+<p class="note">Not a coder? <a href="follow/index.html">Follow along</a>. You write no code. You need no account and no tools.</p>
+<nav class="tabs" id="play" aria-label="Two ways to play">
+<a class="tab-fork" href="#in-your-fork"><strong>Play in your fork</strong> <span>You write code. GitHub runs the cases and keeps the score.</span></a>
+<a class="tab-alone" href="#without-a-fork"><strong>Play without a fork</strong> <span>You write code. All is on your own computer, and you keep the score.</span></a>
+</nav>
+<section class="setup" id="in-your-fork">
+<h2>Play in your fork</h2>
 <p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub.</p>
 <p>A fork is your own copy of chips-play on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
 <ol>
@@ -1149,7 +1189,9 @@ cd chips-play</code></pre></li>
 <li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the day is solved, and the next one opens.</li>
 </ol>
 <p class="note">A day that you did not solve yet has no job, so the pipeline is red only when something broke. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
-<h3 id="without-a-fork">Play without a fork</h3>
+</section>
+<section class="setup" id="without-a-fork">
+<h2>Play without a fork</h2>
 <p>You need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>, and no account. All happens on your own computer.</p>
 <ol>
 <li>Get the files:
@@ -1163,13 +1205,14 @@ And in each other shell:
 <li>Do all cases pass? At the end of the page of the day, press "I play without a fork", and mark the day. Then the next one opens.</li>
 </ol>
 <p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p>
-<h3 id="new-days">Get new days</h3>
+</section>
+<section>
+<h2 id="new-days">Get new days</h2>
 <p>When a new day opens, commit your own work first. Then run this in the folder <code>chips-play</code>, with a fork or without one:</p>
 <pre><code>git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main</code></pre>
-</div>
 </section>
 <section class="rules">
-<h2>The rules of the game</h2>
+<h2 id="rules">The rules of the game</h2>
 <ul>
 <li><strong>Read the puzzle, then write the code.</strong> Any language is fine, and the cases run with Rust. They check your program from outside.</li>
 <li><strong>An outside tool says what is right.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
@@ -1177,24 +1220,47 @@ And in each other shell:
 </ul>
 </section>
 <section>
-<h2>Not open yet</h2>
-<div>
-<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
-<ol class="soon">
-{soon}</ol>
-</div>
+<h2 id="haiku">Can you beat Haiku?</h2>
+<p>A small AI model solved the days from 1 on, with the same puzzles. It needed 1 try for some days, and 4 for others. The record of each day says where it went wrong.</p>
+<ul class="records">
+{records}</ul>
 </section>"##,
         first = days.first().map_or("", |d| &d.folder),
         n = days.first().map_or(0, |d| d.number),
-        shown = shown.concat(),
-        hidden = hidden.concat(),
-        count = days.len(),
-        start = SHOWN + 1,
     );
-    shell(
-        "",
-        "chips: build it yourself, one mission at a time",
-        "front",
-        &main,
+    shell("", "How to play", "text howto", &main)
+}
+
+/// What the introduction shows below its first words: the readers, the picture and the result.
+fn for_whom() -> String {
+    format!(
+        r#"<h2 id="who">Who is it for?</h2>
+<p>chips is for people who want to understand how the code and the business rules change each other. It is a game to learn from, and a tool that you keep.</p>
+<ul class="pair">
+<li><h3>Developers build it</h3><p>To play the missions, you write code. You build your own chips, one mission at a time. Write it in any language. You need Rust too, because the cases run with Rust. At the end, you have a working chips, and you know how it works.</p><p><a href="../how-to-play.html">See how to play</a></p></li>
+<li><h3>Analysts follow it</h3><p>You write no code. You read the question that each day answers, why a business cares, and what went wrong on the way. At the end, you understand what chips tells you.</p><p><a href="../follow/index.html">Follow along without coding</a></p></li>
+</ul>
+<p>A <strong>promise</strong> is a business rule, written so that a tool can check it. chips ties each promise to its test and to the program. When the promise or the program changes, chips tells you.</p>
+{DIAGRAM}<h2 id="built">What you will have built</h2>
+<p>After the open days, you have your own working chips. It finds each promise of a project, and the tests that show it. It keeps signed receipts, and it says which ones are not true any more. Before a release, it gives one answer for the whole project: yes or no.</p>
+"#
     )
+}
+
+/// The first page of the documents. It names each group of pages one time.
+fn docs_index() -> String {
+    let main = r#"<h1>Docs</h1>
+<ul class="shelf">
+<li><h2><a href="introduction.html">Introduction</a></h2><p>What chips is for, and how its documents work together. Read this page first.</p></li>
+<li><h2><a href="epics/index.html">Requirements</a></h2><p>What must be true, and what we chose and why. Each one is explained to three readers.</p></li>
+<li><h2><a href="dictionary/index.html">Dictionary</a></h2><p>The words with a special meaning in chips.</p></li>
+<li><h2><a href="concepts/index.html">Concepts</a></h2><p>The idea of computer science behind each day.</p></li>
+</ul>
+<h2>For people who work on chips</h2>
+<ul>
+<li><a href="plan.html">The plan of days</a></li>
+<li><a href="architecture.html">The architecture</a></li>
+<li><a href="../CONTRIBUTING.html">How to help</a></li>
+</ul>"#;
+    shell("../", "Docs", "text", main)
 }

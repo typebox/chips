@@ -44,13 +44,13 @@ tr:target{background:var(--glass)}
 [hidden]{display:none!important}
 footer{color:var(--soft);font-size:14px;margin-top:72px;padding-block:20px 40px;border-top:1px solid var(--line)}
 
-.hero{display:grid;grid-template:"name screen" auto "pitch screen" 1fr/minmax(0,1fr) minmax(0,1.1fr);gap:0 clamp(24px,4vw,40px);padding-block:clamp(8px,4vw,40px) 0}
-.hero h1{grid-area:name;margin:0 0 .5em;font-size:clamp(28px,4.1vw,42px)}.hero h1 span{display:block}
-.pitch{grid-area:pitch}.hero .screen{grid-area:screen;align-self:start}
+.hero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px;padding-block:clamp(8px,4vw,40px) 0}
+.hero h1{margin:0 0 .5em;font-size:clamp(28px,4.1vw,42px)}.hero h1 span{display:block}
+.calls>span:empty{position:absolute}.board h2{margin-top:0}.serving{display:none}.now .open-row .serving{display:block}.columns{display:flex;justify-content:space-between}.board .state,.board .word{display:none}.full .state{display:inline}.missions a{grid-template-columns:3ch minmax(0,1fr) 5ch!important}.full .missions a{grid-template-columns:3ch minmax(0,1fr) 4ch 7ch!important}.soon{display:block!important}#without-a-fork.setup{display:none}#without-a-fork.setup:target{display:block}main:has(#without-a-fork:target) #in-your-fork{display:none}
 .hero p{font-size:17px}
 .calls{display:flex;flex-wrap:wrap;gap:12px}
 /* Each part of the front page has its name on the left, and one width for all that you read. */
-.front section:not(.hero){display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 40px;border-top:1px solid var(--line);margin-top:48px;padding-top:28px}
+.front main>section:not(.hero){display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 40px;border-top:1px solid var(--line);margin-top:48px;padding-top:28px}
 .front section>h2{margin:0;font-size:20px}.front section>h2+*{margin-top:0}.front section>div>:first-child{margin-top:0}
 .front section :is(p,ul,ol){max-width:none}
 .pair,.ways{list-style:none;padding:0;display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}.ways{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -108,7 +108,7 @@ summary{cursor:pointer;color:var(--glow);padding-block:10px}
 .steps a{border:1px solid var(--line);padding:12px 16px;text-decoration:none}.steps small{display:block}.steps a:hover small{color:inherit}.after{grid-column:2;text-align:end}
 .lenses div{display:grid;gap:16px}.lenses article{border-top:2px solid var(--line)}
 .lenses{margin-top:56px}
-@media(max-width:820px){.hero{display:flex;flex-direction:column}.hero .screen{align-self:stretch;margin-bottom:8px}.front section:not(.hero){display:block;padding-top:20px;margin-top:36px}.front section>h2{margin-bottom:.7em}}
+@media(max-width:820px){.hero{display:flex;flex-direction:column}.hero .screen{align-self:stretch;margin-bottom:8px}.front main>section:not(.hero){display:block;padding-top:20px;margin-top:36px}.front section>h2{margin-bottom:.7em}}
 @media(max-width:640px){.pair,.ways{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){header{display:block;padding-block:6px}header nav{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:0 8px;font-size:14px}header nav a{min-height:44px}
 .screen .long{display:none}.screen .short{display:inline}.screen pre{font-size:13px}.screen .lines,.screen .bar,.try{padding-inline:10px}

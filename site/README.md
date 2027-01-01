@@ -6,6 +6,19 @@ chips, when all days pass.
 The site shows the days as missions. A program reads `days/` and `docs/`, and writes the pages. So a
 change of a puzzle is a change of the site.
 
+## One page, one job
+
+| Page | Its job |
+|---|---|
+| `index.html` | It asks the question of chips, lets you choose your way, and shows the next missions |
+| `how-to-play.html` | How a person who writes code plays, with a fork or without one. The form for the fork is here. |
+| `follow/` | The path without code |
+| `docs/index.html` | The way to the introduction, the requirements, the dictionary and the concepts |
+
+- `src/main.rs` adds the readers of chips and the picture to the page of `docs/introduction.md`.
+- Some parts were on the front page before, such as `#play`. `static/site.js` sends such an old link
+  to the page that has the part now.
+
 ## The path without code
 
 `follow/` has one page for each day, for people who do not code, such as business analysts. Each page
@@ -48,7 +61,7 @@ server of ours.
 | `static/style.css` | The look |
 | `static/fork.js` | Asks GitHub how far a fork is. `node site/tests/fork.js` tests it. |
 | `static/card.png` | The picture that a chat shows next to a link |
-| `static/site.js` | The terminal and the list of solved missions. Each page works without it. |
+| `static/site.js` | The terminal, the form for the fork and the list of solved missions. Each page works without it. |
 
 - A page of a requirement or a decision has its three lenses below it.
 - A document can show another one. Write `<!-- show path.md -->` on a line of its own, with a link
