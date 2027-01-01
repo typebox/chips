@@ -1,0 +1,2284 @@
+From 538039b2e7d8b7ec59f28b654e3e36391953b999 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 17:52:10 +1100
+Subject: [PATCH 1/3] Day 20, try 1: the approval, with chips approval and the
+ gate question of chips.approvals
+
+- chips-approvals: the command `chips approval <folder> <id>` prints the four lines of an approval
+  for today, and the gate question of the folder chips.approvals. Each requirement needs an
+  approval with both fingerprints of today and a signature for the purpose chips-approval.
+- chips-core: read_approval (the four lines, with the number of the first wrong line), the purpose
+  and the size limit, and list_of, which chips hash-list now uses too.
+- chips-plugin: a gate question gets an Input with the fingerprint of each requirement, the bytes
+  of the list of signers and today. The full gate reads the signers once and passes the bytes on.
+- chips-tests and the rust, dotnet and python test plugins: each command is cut in two, so that the
+  approvals give the requirements to the second part. Its refusals have a path, so that two
+  commands that refuse one path give one line.
+- chips main.rs: the four finders go to the approvals, in one list.
+
+Checks run on Windows:
+- cargo build --offline --workspace: ok
+- CHIPS_DAY=20 cargo test --offline -q -p chips --test days: ok, all cases except the 22 with linux.sh
+- cargo test --offline -q -p chips --test days: ok, all days except the cases with linux.sh
+- cargo test --offline -q --workspace: ok, including new unit tests in chips-approvals,
+  chips-core and chips-full-gate
+- cargo fmt --check: ok
+- cargo clippy --offline --all-targets -- -D warnings: ok
+
+Not run: the 22 cases with linux.sh (links, pipes, backslashes, full disk) were not run, because
+this machine cannot make symlinks or run them on Linux. They were checked by reading.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |  12 +
+ crates/chips-approvals/Cargo.toml    |  17 +
+ crates/chips-approvals/src/lib.rs    | 570 +++++++++++++++++++++++++++
+ crates/chips-core/src/approval.rs    | 120 ++++++
+ crates/chips-core/src/lib.rs         |  32 +-
+ crates/chips-debts/src/lib.rs        |  37 +-
+ crates/chips-dotnet-tests/src/lib.rs |  19 +-
+ crates/chips-full-gate/src/lib.rs    |  89 ++++-
+ crates/chips-gate/src/lib.rs         |  32 +-
+ crates/chips-plugin/src/lib.rs       |  35 +-
+ crates/chips-python-tests/src/lib.rs |  19 +-
+ crates/chips-rust-tests/src/lib.rs   |  19 +-
+ crates/chips-tests/src/lib.rs        |  91 +++--
+ crates/chips-waivers/src/lib.rs      |   5 +
+ crates/chips/Cargo.toml              |   1 +
+ crates/chips/src/hash_list.rs        |  15 +-
+ crates/chips/src/main.rs             |  15 +-
+ 17 files changed, 1048 insertions(+), 80 deletions(-)
+ create mode 100644 crates/chips-approvals/Cargo.toml
+ create mode 100644 crates/chips-approvals/src/lib.rs
+ create mode 100644 crates/chips-core/src/approval.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index a7bda5e8..96e9ce71 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -21,6 +21,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+ name = "chips"
+ version = "0.0.0"
+ dependencies = [
++ "chips-approvals",
+  "chips-core",
+  "chips-debts",
+  "chips-dotnet-tests",
+@@ -38,6 +39,17 @@ dependencies = [
+  "sha2",
+ ]
+ 
++[[package]]
++name = "chips-approvals"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-lock",
++ "chips-plugin",
++ "chips-tests",
++]
++
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
+diff --git a/crates/chips-approvals/Cargo.toml b/crates/chips-approvals/Cargo.toml
+new file mode 100644
+index 00000000..2ed52df9
+--- /dev/null
++++ b/crates/chips-approvals/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "chips-approvals"
++description = "The command chips approval and the gate question of the folder chips.approvals: a person says yes to the text of a requirement and its tests"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-lock = { path = "../chips-lock" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+new file mode 100644
+index 00000000..cd108ee4
+--- /dev/null
++++ b/crates/chips-approvals/src/lib.rs
+@@ -0,0 +1,570 @@
++//! The approvals of day 20: a person says yes to the exact text of a requirement and its tests.
++//!
++//! The command `chips approval <folder> <id>` prints the four lines of an approval for the files of
++//! today. It signs nothing. The gate question of the folder `chips.approvals` asks, for each
++//! requirement, whether a person in the list of signers approved the text that is there now. The
++//! tests come from the parts of the four commands that find them, which the build gives here.
++
++use chips_core::{
++    APPROVAL_MAX, APPROVAL_PURPOSE, Check, Refusal, check_signature, is_id, list_of, parse_signers,
++    read_approval, sha256_hex,
++};
++use chips_lock::{Kind, read_folder, read_signatures};
++use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
++use chips_tests::{Finder, Wrong};
++use std::collections::{BTreeMap, BTreeSet, HashSet};
++use std::ffi::OsString;
++use std::fs;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips approval <folder> <id>";
++
++/// The kind of the folder `chips.approvals`: one approval for each requirement, with a signature.
++const APPROVALS: Kind<ApprovalValues> = Kind {
++    name: "chips.approvals",
++    noun: "approval",
++    words: "the approvals folder",
++    max: APPROVAL_MAX,
++    signed: true,
++    read: read_approval_values,
++};
++
++/// The values of an approval of the folder, as the question compares them.
++struct ApprovalValues {
++    /// The SHA-256 of the requirement, as the approval has it.
++    requirement_sha256: String,
++    /// The SHA-256 of the list of the files with the tests, as the approval has it.
++    tests_sha256: String,
++}
++
++/// The values of an approval, read from its bytes. The approval must be for the requirement `id`.
++fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal> {
++    let approval = read_approval(text)?;
++    if approval.requirement != id.as_bytes() {
++        return Err(Refusal::Document("the approval is for another requirement"));
++    }
++    Ok(ApprovalValues {
++        requirement_sha256: String::from_utf8_lossy(approval.requirement_sha256).into_owned(),
++        tests_sha256: String::from_utf8_lossy(approval.tests_sha256).into_owned(),
++    })
++}
++
++/// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
++/// paths of the files with a test of each requirement.
++struct Tests {
++    /// The bytes of each file with a test, by its path in the list.
++    files: BTreeMap<String, Vec<u8>>,
++    /// The paths of the files with a test of each requirement, in the order of the bytes.
++    by_id: BTreeMap<String, BTreeSet<String>>,
++}
++
++impl Tests {
++    /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
++    /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
++    /// the bytes of the paths. A requirement with no test has an empty list.
++    fn fingerprint(&self, id: &str) -> io::Result<String> {
++        let mut rows = Vec::new();
++        for path in self.by_id.get(id).into_iter().flatten() {
++            let Some(bytes) = self.files.get(path) else {
++                return Err(io::Error::other("a file with a test is not read"));
++            };
++            rows.push((sha256_hex(&bytes[..])?, path.as_str()));
++        }
++        let files: Vec<(&str, &str)> = rows
++            .iter()
++            .map(|(fingerprint, path)| (fingerprint.as_str(), *path))
++            .collect();
++        // The backslash is refused before this, so each name has a line.
++        let list = list_of(&files).ok_or_else(|| io::Error::other("a name has no line"))?;
++        sha256_hex(&list[..])
++    }
++}
++
++/// Finds the tests of the requirements `ids` with each finder, which is the second part of one
++/// command that finds tests. Each finder runs, even after another one refuses a file, so that the
++/// lines of every command are there.
++///
++/// When some command refuses a file, the answer is the lines of the commands in their order. Two
++/// commands that refuse one path give one line, the first one. When no command refuses a file, a
++/// file with a test whose path has a `\` is refused, and these lines are in the order of the paths.
++///
++/// # Errors
++///
++/// The lines for standard error, when there is no answer about the tests.
++fn read_tests(
++    folder: &Path,
++    ids: &HashSet<&str>,
++    finders: &[Finder],
++) -> Result<Tests, Vec<String>> {
++    let mut wrong: Wrong = Vec::new();
++    let mut listings = Vec::new();
++    for finder in finders {
++        match finder(folder, ids) {
++            Ok(listing) => listings.push(listing),
++            Err(lines) => wrong.extend(lines),
++        }
++    }
++    if !wrong.is_empty() {
++        let mut seen = HashSet::new();
++        let lines = wrong
++            .into_iter()
++            .filter(|(path, _)| seen.insert(path.clone()))
++            .map(|(_, line)| line)
++            .collect();
++        return Err(lines);
++    }
++    let mut tests = Tests {
++        files: BTreeMap::new(),
++        by_id: BTreeMap::new(),
++    };
++    for listing in listings {
++        for requirement in listing.requirements {
++            let paths = tests.by_id.entry(requirement.id).or_default();
++            paths.extend(requirement.tests.into_iter().map(|test| test.path));
++        }
++        tests.files.extend(listing.files);
++    }
++    let backslashes: Vec<String> = tests
++        .files
++        .keys()
++        .filter(|path| path.contains('\\'))
++        .map(|path| format!("{path}: the name has a backslash, and a list cannot hold it"))
++        .collect();
++    if !backslashes.is_empty() {
++        return Err(backslashes);
++    }
++    Ok(tests)
++}
++
++/// Whether `folder` has an entry whose name is `chips.approvals` in any capitals. Such an entry,
++/// as a link or a file, counts as the folder here, so that the question reads it and says why it is
++/// wrong.
++fn folder_named(folder: &Path) -> bool {
++    fs::read_dir(folder).is_ok_and(|listing| {
++        listing.flatten().any(|entry| {
++            entry
++                .file_name()
++                .to_str()
++                .is_some_and(|name| name.eq_ignore_ascii_case(APPROVALS.name))
++        })
++    })
++}
++
++/// The plugin of `chips approval`. It holds the finders of the build, which are the second parts of
++/// the commands that find tests.
++pub struct Approval<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl Plugin for Approval<'_> {
++    fn name(&self) -> &'static str {
++        "approval"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the four lines of the approval of a requirement, for the files of today. It signs nothing"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, id] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The id is checked before any file is read.
++        let Some(id) = id.to_str().filter(|text| is_id(text.as_bytes())) else {
++            writeln!(err, "id: the word is not the form of an id")?;
++            return Ok(Exit::Usage);
++        };
++        let folder = Path::new(folder);
++        // The list of day 9 comes first. When it has no list, its messages are the only ones.
++        let rows = match chips_find::find(folder) {
++            Ok(rows) => rows,
++            Err(lines) => return report(err, &lines),
++        };
++        let Some(row) = rows.iter().find(|row| row.id == id) else {
++            writeln!(
++                err,
++                "{id}: there is no requirement with this id in the list"
++            )?;
++            return Ok(Exit::Error);
++        };
++        let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++        let tests = match read_tests(folder, &ids, self.finders) {
++            Ok(tests) => tests,
++            Err(lines) => return report(err, &lines),
++        };
++        let tests_sha256 = tests.fingerprint(id)?;
++        writeln!(out, "approval: 1")?;
++        writeln!(out, "requirement: {id}")?;
++        writeln!(out, "requirement-sha256: {}", row.sha256)?;
++        writeln!(out, "tests-sha256: {tests_sha256}")?;
++        Ok(Exit::Pass)
++    }
++}
++
++/// The gate question of the folder `chips.approvals`. When there is such a folder, each requirement
++/// needs an approval whose two fingerprints are those of today, and whose signature a listed person
++/// made for the purpose `chips-approval`.
++pub struct Approvals<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl GateQuestion for Approvals<'_> {
++    fn folder(&self) -> &'static str {
++        APPROVALS.name
++    }
++
++    /// Reads the folder, then the tests, and compares each approval with today. The tests are read
++    /// only when the folder is there. A finding has the word of its point and its reason, and a yes
++    /// has the name of the signer.
++    fn ask(&self, input: &Input<'_>) -> Answer {
++        if !folder_named(input.folder) {
++            return Answer::default();
++        }
++        let ids: HashSet<&str> = input
++            .requirements
++            .iter()
++            .map(|req| req.id.as_str())
++            .collect();
++        let mut folder = read_folder(input.folder, &APPROVALS, &ids);
++        let signatures = read_signatures(&mut folder);
++        let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
++        let tests = match read_tests(input.folder, &ids, self.finders) {
++            Ok(tests) => tests,
++            Err(lines) => {
++                unclear.extend(lines);
++                return Answer {
++                    unclear,
++                    ..Answer::default()
++                };
++            }
++        };
++        if !unclear.is_empty() {
++            return Answer {
++                unclear,
++                ..Answer::default()
++            };
++        }
++        let signers = parse_signers(input.signers).unwrap_or_default();
++        let (mut findings, mut yes) = (Vec::new(), Vec::new());
++        for req in input.requirements {
++            let id = req.id.as_str();
++            let mut points: Vec<(&str, String)> = Vec::new();
++            let mut approved = None;
++            match folder.docs.get(id) {
++                None => points.push(("approval", "nobody approved this requirement".into())),
++                Some(stored) => {
++                    if stored.values.requirement_sha256 != req.sha256 {
++                        points.push((
++                            "approval-requirement",
++                            "the requirement changed after the approval".into(),
++                        ));
++                    }
++                    match tests.fingerprint(id) {
++                        Ok(fingerprint) if fingerprint == stored.values.tests_sha256 => {}
++                        Ok(_) => points.push((
++                            "approval-tests",
++                            "the tests changed after the approval".into(),
++                        )),
++                        Err(e) => points.push(("approval-tests", format!("cannot read them: {e}"))),
++                    }
++                    match signatures.get(id) {
++                        None => points.push((
++                            "approval-signature",
++                            "there is no signature next to the approval".into(),
++                        )),
++                        Some(signature) => match check_signature(
++                            signature,
++                            &signers,
++                            APPROVAL_PURPOSE,
++                            &stored.bytes[..],
++                        ) {
++                            Ok(Check::Yes(name)) => approved = Some(name.to_string()),
++                            Ok(Check::No(reason)) => {
++                                points.push(("approval-signature", reason.why().into()));
++                            }
++                            Err(e) => points.push((
++                                "approval-signature",
++                                format!("cannot read the approval: {e}"),
++                            )),
++                        },
++                    }
++                }
++            }
++            // A requirement with a point is no yes, so its approval is named only when it has none.
++            let clear = points.is_empty();
++            for (word, reason) in points {
++                findings.push(Line {
++                    id: id.to_string(),
++                    text: format!("{word}: {reason}"),
++                });
++            }
++            if let (true, Some(name)) = (clear, approved) {
++                yes.push(Line {
++                    id: id.to_string(),
++                    text: format!("approved by {name}"),
++                });
++            }
++        }
++        Answer {
++            unclear: Vec::new(),
++            findings,
++            yes,
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use chips_plugin::{Line, Requirement};
++    use chips_tests::{Listing, Test};
++    use std::path::PathBuf;
++
++    /// The fingerprint of `text`, as `sha256sum` prints it.
++    fn fp(text: &[u8]) -> String {
++        sha256_hex(text).unwrap()
++    }
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/approval-tests");
++        let folder = folder.join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    /// A finder that finds no test, for each requirement of the list.
++    fn no_tests(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
++        Ok(Listing {
++            requirements: ids
++                .iter()
++                .map(|id| chips_tests::Requirement {
++                    id: id.to_string(),
++                    tests: Vec::new(),
++                })
++                .collect(),
++            files: BTreeMap::new(),
++        })
++    }
++
++    /// A finder that refuses `src`, which is a file and not a folder.
++    fn refuses_src(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        Err(vec![("src".into(), "src: is not a folder".into())])
++    }
++
++    /// A finder that refuses `src` with other words, and a test file.
++    fn refuses_src_and_a_test(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        Err(vec![
++            ("src".into(), "src: another reason".into()),
++            ("tests/a.rs".into(), "tests/a.rs:2: a reason".into()),
++        ])
++    }
++
++    /// A finder that finds one test in a file whose path has a backslash.
++    fn test_with_a_backslash(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        let path = "features/a\\b.feature";
++        Ok(Listing {
++            requirements: vec![chips_tests::Requirement {
++                id: "RQ-one-door".into(),
++                tests: vec![Test {
++                    path: path.into(),
++                    line: 1,
++                }],
++            }],
++            files: BTreeMap::from([(path.to_string(), b"text".to_vec())]),
++        })
++    }
++
++    /// A finder that must not run. A question with no folder of approvals reads no test.
++    fn must_not_run(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        panic!("the tests are read")
++    }
++
++    fn requirement(id: &str, sha256: &str) -> Requirement {
++        Requirement {
++            id: id.into(),
++            sha256: sha256.into(),
++        }
++    }
++
++    fn input<'a>(folder: &'a Path, requirements: &'a [Requirement]) -> Input<'a> {
++        Input {
++            folder,
++            requirements,
++            signers: &[],
++            today: b"2027-03-01",
++        }
++    }
++
++    fn line(id: &str, text: &str) -> Line {
++        Line {
++            id: id.into(),
++            text: text.into(),
++        }
++    }
++
++    #[test]
++    fn a_requirement_with_no_test_has_the_fingerprint_of_no_bytes() {
++        let tests = Tests {
++            files: BTreeMap::new(),
++            by_id: BTreeMap::new(),
++        };
++        assert_eq!(
++            tests.fingerprint("RQ-one-door").unwrap(),
++            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
++        );
++    }
++
++    #[test]
++    fn the_list_of_the_tests_has_each_file_once_in_the_order_of_the_paths() {
++        let files = BTreeMap::from([
++            ("src/b.rs".to_string(), b"B".to_vec()),
++            ("features/a.feature".to_string(), b"A".to_vec()),
++        ]);
++        let paths: BTreeSet<String> = ["src/b.rs", "features/a.feature"].map(String::from).into();
++        let tests = Tests {
++            files,
++            by_id: BTreeMap::from([("RQ-one-door".to_string(), paths)]),
++        };
++        // The list is the text that `chips hash-list` writes, one line for each file.
++        let list = format!("{}  features/a.feature\n{}  src/b.rs\n", fp(b"A"), fp(b"B"));
++        assert_eq!(
++            tests.fingerprint("RQ-one-door").unwrap(),
++            fp(list.as_bytes())
++        );
++    }
++
++    #[test]
++    fn two_commands_that_refuse_one_path_give_the_line_of_the_first() {
++        let finders: [Finder; 2] = [refuses_src, refuses_src_and_a_test];
++        let ids = HashSet::from(["RQ-one-door"]);
++        let lines = read_tests(Path::new("."), &ids, &finders).err().unwrap();
++        assert_eq!(lines, ["src: is not a folder", "tests/a.rs:2: a reason"]);
++    }
++
++    #[test]
++    fn a_test_file_with_a_backslash_is_refused_when_the_commands_refuse_nothing() {
++        let finders: [Finder; 1] = [test_with_a_backslash];
++        let ids = HashSet::from(["RQ-one-door"]);
++        let lines = read_tests(Path::new("."), &ids, &finders).err().unwrap();
++        assert_eq!(
++            lines,
++            ["features/a\\b.feature: the name has a backslash, and a list cannot hold it"]
++        );
++    }
++
++    #[test]
++    fn without_a_folder_of_approvals_the_question_reads_no_test() {
++        let folder = test_folder("no-folder");
++        let finders: [Finder; 1] = [must_not_run];
++        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
++        let question = Approvals { finders: &finders };
++        assert_eq!(
++            question.ask(&input(&folder, &requirements)),
++            Answer::default()
++        );
++    }
++
++    #[test]
++    fn a_requirement_with_no_approval_is_a_finding_and_no_yes() {
++        let folder = test_folder("nobody");
++        fs::create_dir(folder.join("chips.approvals")).unwrap();
++        let finders: [Finder; 1] = [no_tests];
++        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
++        let question = Approvals { finders: &finders };
++        let answer = question.ask(&input(&folder, &requirements));
++        assert_eq!(
++            answer.findings,
++            [line(
++                "RQ-one-door",
++                "approval: nobody approved this requirement"
++            )]
++        );
++        assert!(answer.yes.is_empty() && answer.unclear.is_empty());
++    }
++
++    #[test]
++    fn a_changed_requirement_and_changed_tests_without_a_signature_are_three_findings_in_order() {
++        let folder = test_folder("three-points");
++        let approvals = folder.join("chips.approvals");
++        fs::create_dir(&approvals).unwrap();
++        let text = format!(
++            "approval: 1\nrequirement: RQ-one-door\nrequirement-sha256: {}\ntests-sha256: {}\n",
++            "1".repeat(64),
++            "2".repeat(64)
++        );
++        fs::write(approvals.join("RQ-one-door.txt"), text).unwrap();
++        let finders: [Finder; 1] = [no_tests];
++        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
++        let question = Approvals { finders: &finders };
++        let answer = question.ask(&input(&folder, &requirements));
++        assert_eq!(
++            answer.findings,
++            [
++                line(
++                    "RQ-one-door",
++                    "approval-requirement: the requirement changed after the approval"
++                ),
++                line(
++                    "RQ-one-door",
++                    "approval-tests: the tests changed after the approval"
++                ),
++                line(
++                    "RQ-one-door",
++                    "approval-signature: there is no signature next to the approval"
++                ),
++            ]
++        );
++        assert!(answer.yes.is_empty());
++    }
++
++    #[test]
++    fn the_command_prints_the_four_lines_for_the_files_of_today() {
++        let folder = test_folder("command");
++        let requirements = folder.join("docs/epics/house/requirements");
++        fs::create_dir_all(&requirements).unwrap();
++        let text = "---\nid: RQ-one-door\ntitle: One door\n---\nThe door opens.\n";
++        fs::write(requirements.join("RQ-one-door.md"), text).unwrap();
++        let finders: [Finder; 1] = [no_tests];
++        let words = [folder.as_os_str().to_owned(), OsString::from("RQ-one-door")];
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = Approval { finders: &finders }
++            .run(&words, &mut out, &mut err)
++            .unwrap();
++        assert_eq!(exit, Exit::Pass);
++        let expected = format!(
++            "approval: 1\nrequirement: RQ-one-door\nrequirement-sha256: {}\ntests-sha256: {}\n",
++            fp(text.as_bytes()),
++            fp(b"")
++        );
++        assert_eq!(String::from_utf8(out).unwrap(), expected);
++        assert!(err.is_empty());
++    }
++
++    #[test]
++    fn an_id_of_another_form_ends_with_2_and_reads_no_file() {
++        // The folder holds no docs, so a read of the list would give other lines.
++        let folder = test_folder("bad-id");
++        let finders: [Finder; 1] = [must_not_run];
++        let words = [folder.as_os_str().to_owned(), OsString::from("rq-one")];
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = Approval { finders: &finders }
++            .run(&words, &mut out, &mut err)
++            .unwrap();
++        assert_eq!(exit, Exit::Usage);
++        assert!(out.is_empty());
++        assert!(String::from_utf8(err).unwrap().starts_with("id: "));
++    }
++}
+diff --git a/crates/chips-core/src/approval.rs b/crates/chips-core/src/approval.rs
+new file mode 100644
+index 00000000..efe61d42
+--- /dev/null
++++ b/crates/chips-core/src/approval.rs
+@@ -0,0 +1,120 @@
++//! Reads an approval: the four lines in which a person says yes to the exact text of a requirement
++//! and its tests. chips reads them as it reads the lines of a waiver, with the number of the first
++//! wrong line.
++
++use crate::receipt::{is_fingerprint, line};
++use crate::{Refusal, check_document, is_id};
++
++/// The purpose of a signed approval, in these exact letters. A receipt and a waiver have their own
++/// purposes, so a signature of one of them is no approval.
++pub const APPROVAL_PURPOSE: &[u8] = b"chips-approval";
++
++/// The largest approval that chips reads, in bytes: 1 MiB.
++pub const APPROVAL_MAX: usize = 1 << 20;
++
++/// The values of an approval, as the bytes of the file.
++pub struct Approval<'a> {
++    /// The id of the requirement, such as `RQ-fire-exit`.
++    pub requirement: &'a [u8],
++    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
++    pub requirement_sha256: &'a [u8],
++    /// The SHA-256 of the list of the files with the tests of the requirement, as 64 lowercase hex
++    /// digits.
++    pub tests_sha256: &'a [u8],
++}
++
++/// Reads an approval: the file as a whole, then the four lines, and nothing after the fourth line.
++/// The line numbers start at 1.
++///
++/// # Errors
++///
++/// A [`Refusal`] with the number of the first wrong line, or with no line when the file is too
++/// large or not UTF-8. A line that is missing has the number that it must have, and text after the
++/// fourth line has the number 5.
++pub fn read_approval(text: &[u8]) -> Result<Approval<'_>, Refusal> {
++    check_document(text, APPROVAL_MAX)?;
++    let (_, rest) = line(text, 1, "approval", |v| v == b"1", "the version is not 1")?;
++    let (requirement, rest) = line(
++        rest,
++        2,
++        "requirement",
++        is_id,
++        "the id is not the form of an id",
++    )?;
++    let (requirement_sha256, rest) = line(
++        rest,
++        3,
++        "requirement-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    let (tests_sha256, rest) = line(
++        rest,
++        4,
++        "tests-sha256",
++        is_fingerprint,
++        "the fingerprint is not 64 characters from 0 to 9 and a to f",
++    )?;
++    if !rest.is_empty() {
++        return Err(Refusal::Line {
++            line: 5,
++            reason: "there is a line after the fourth line",
++        });
++    }
++    Ok(Approval {
++        requirement,
++        requirement_sha256,
++        tests_sha256,
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// The four lines of a good approval, with a line end after each one.
++    const GOOD: &[u8] = b"approval: 1\nrequirement: RQ-fire-exit\nrequirement-sha256: \
++        34736cc74d3c47d49bac78eb6a54d825635cef60c8962ce1ac8530f52f3df15e\ntests-sha256: \
++        37b366be09b1521873fdf0621223a9c3970a2a2c4b0acdb5fc996ec8d7e38ba0\n";
++
++    #[test]
++    fn a_good_approval_gives_its_three_values() {
++        let approval = read_approval(GOOD).unwrap();
++        assert_eq!(approval.requirement, b"RQ-fire-exit");
++        assert_eq!(
++            approval.requirement_sha256,
++            b"34736cc74d3c47d49bac78eb6a54d825635cef60c8962ce1ac8530f52f3df15e"
++        );
++        assert_eq!(
++            approval.tests_sha256,
++            b"37b366be09b1521873fdf0621223a9c3970a2a2c4b0acdb5fc996ec8d7e38ba0"
++        );
++    }
++
++    #[test]
++    fn a_wrong_line_has_its_number_and_text_after_the_fourth_is_line_five() {
++        let version = String::from_utf8(GOOD.to_vec())
++            .unwrap()
++            .replace("approval: 1", "approval: 01");
++        assert_eq!(
++            read_approval(version.as_bytes()).err(),
++            Some(Refusal::Line {
++                line: 1,
++                reason: "the version is not 1",
++            })
++        );
++        let extra = [GOOD, b"x\n"].concat();
++        assert_eq!(
++            read_approval(&extra).err(),
++            Some(Refusal::Line {
++                line: 5,
++                reason: "there is a line after the fourth line",
++            })
++        );
++        let no_end = GOOD.strip_suffix(b"\n").unwrap();
++        assert!(matches!(
++            read_approval(no_end).err(),
++            Some(Refusal::Line { line: 4, .. })
++        ));
++    }
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 183b7062..bd806af1 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -17,10 +17,13 @@
+ //! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
+ //! the crate `chips`. Day 18 adds the date, [`is_date`], and the reading of a waiver,
+ //! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`]. Day 19 adds the test that a date is past,
+-//! [`is_past`], and the reading of a debt, [`read_debt`].
++//! [`is_past`], and the reading of a debt, [`read_debt`]. Day 20 adds the reading of an approval,
++//! [`read_approval`], with its purpose, [`APPROVAL_PURPOSE`], and the bytes of a list of files,
++//! [`list_of`], which the hash of a list and the approvals both use.
+ //! `docs/plan.md` has the order.
+ 
+ mod agreement;
++mod approval;
+ mod base64;
+ mod date;
+ mod debt;
+@@ -35,6 +38,7 @@ mod tree;
+ mod waiver;
+ 
+ pub use agreement::{Agreement, Points, agreement};
++pub use approval::{APPROVAL_MAX, APPROVAL_PURPOSE, Approval, read_approval};
+ pub use date::{is_date, is_past};
+ pub use debt::{DEBT_MAX, Debt, read_debt};
+ pub use evidence::{evidence_line, evidence_value};
+@@ -93,6 +97,23 @@ pub fn list_line(fingerprint: &[u8], name: &[u8], line: &mut [u8]) -> Option<usi
+     Some(len)
+ }
+ 
++/// The bytes of a list of files: one line of [`list_line`] for each file, in the order of `files`.
++/// Each file is given as its fingerprint and its name. The caller gives the files in the order that
++/// the list must have.
++///
++/// # Errors
++///
++/// `None` for a name that [`list_line`] refuses.
++pub fn list_of(files: &[(&str, &str)]) -> Option<Vec<u8>> {
++    let mut list = Vec::new();
++    for (fingerprint, name) in files {
++        let mut line = vec![0; fingerprint.len() + name.len() + 3];
++        let n = list_line(fingerprint.as_bytes(), name.as_bytes(), &mut line)?;
++        list.extend_from_slice(&line[..n]);
++    }
++    Some(list)
++}
++
+ /// Reads every byte of `reader` and returns its SHA-256 fingerprint: 64 lowercase hex digits.
+ ///
+ /// The bytes are taken as they are. Nothing is tidied, so a file with Windows line ends and the
+@@ -136,6 +157,15 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_list_is_the_lines_of_its_files_in_the_order_given() {
++        assert_eq!(
++            list_of(&[("ab", "a b"), ("cd", "c")]).unwrap(),
++            b"ab  a b\ncd  c\n"
++        );
++        assert_eq!(list_of(&[("ab", "a\\b")]), None);
++    }
++
+     #[test]
+     fn a_line_is_fingerprint_two_spaces_name_and_line_end() {
+         let mut line = [0; 12];
+diff --git a/crates/chips-debts/src/lib.rs b/crates/chips-debts/src/lib.rs
+index c4c77e66..67ac785d 100644
+--- a/crates/chips-debts/src/lib.rs
++++ b/crates/chips-debts/src/lib.rs
+@@ -4,9 +4,8 @@
+ 
+ use chips_core::{DEBT_MAX, Refusal, is_past, read_debt};
+ use chips_lock::{Kind, read_folder};
+-use chips_plugin::{Answer, GateQuestion, Line};
++use chips_plugin::{Answer, GateQuestion, Input, Line};
+ use std::collections::HashSet;
+-use std::path::Path;
+ 
+ /// The gate question of the folder `chips.debts`.
+ pub struct Debts;
+@@ -37,13 +36,14 @@ impl GateQuestion for Debts {
+     /// Reads each debt of the folder, then asks whether its due date is past. A debt that is past
+     /// is a finding. Any other debt is a line of a yes, which the full gate shows only when the
+     /// answer is yes.
+-    fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer {
+-        let debts = read_folder(folder, &DEBTS, ids);
++    fn ask(&self, input: &Input<'_>) -> Answer {
++        let ids: HashSet<&str> = input.requirements.iter().map(|r| r.id.as_str()).collect();
++        let debts = read_folder(input.folder, &DEBTS, &ids);
+         let unclear = debts.problems.into_iter().map(|(_, line)| line).collect();
+         let (mut findings, mut yes) = (Vec::new(), Vec::new());
+         for (id, stored) in debts.docs {
+             let debt = stored.values;
+-            if is_past(debt.due_date.as_bytes(), today) {
++            if is_past(debt.due_date.as_bytes(), input.today) {
+                 let text = format!("debt: due on {}: {}", debt.due_date, debt.owed);
+                 findings.push(Line { id, text });
+             } else {
+@@ -74,7 +74,9 @@ fn read_debt_values(text: &[u8], id: &str) -> Result<DebtValues, Refusal> {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use chips_plugin::Requirement;
+     use std::fs;
++    use std::path::Path;
+ 
+     /// A folder for one test, below the target folder of this build. It is made empty first.
+     fn test_folder(name: &str) -> std::path::PathBuf {
+@@ -85,6 +87,23 @@ mod tests {
+         folder
+     }
+ 
++    /// The answer of the debts of `folder` for the requirements `ids`, on the day `today`.
++    fn ask(folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer {
++        let requirements: Vec<Requirement> = ids
++            .iter()
++            .map(|id| Requirement {
++                id: id.to_string(),
++                sha256: String::new(),
++            })
++            .collect();
++        Debts.ask(&Input {
++            folder,
++            requirements: &requirements,
++            signers: &[],
++            today,
++        })
++    }
++
+     /// A debt for `RQ-one-door` that is due on 2027-06-30.
+     const DEBT: &[u8] = b"debt: 1\nrequirement: RQ-one-door\nowed: the door also opens from the \
+         outside\ndue-date: 2027-06-30\n";
+@@ -94,7 +113,7 @@ mod tests {
+         let folder = test_folder("due-date");
+         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
+         let ids: HashSet<&str> = ["RQ-one-door"].into();
+-        let on_the_day = Debts.ask(&folder, &ids, b"2027-06-30");
++        let on_the_day = ask(&folder, &ids, b"2027-06-30");
+         assert!(
+             on_the_day.findings.is_empty(),
+             "the due date itself is not late"
+@@ -106,7 +125,7 @@ mod tests {
+                 text: "debt until 2027-06-30: the door also opens from the outside".into(),
+             }]
+         );
+-        let late = Debts.ask(&folder, &ids, b"2027-07-01");
++        let late = ask(&folder, &ids, b"2027-07-01");
+         assert!(late.yes.is_empty(), "a late debt is no line of yes");
+         assert_eq!(
+             late.findings,
+@@ -126,7 +145,7 @@ mod tests {
+         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
+         fs::write(folder.join("chips.debts/RQ-one-door.txt.sig"), b"sig").unwrap();
+         let ids: HashSet<&str> = ["RQ-one-door"].into();
+-        let answer = Debts.ask(&folder, &ids, b"2027-07-01");
++        let answer = ask(&folder, &ids, b"2027-07-01");
+         assert_eq!(answer.unclear.len(), 2, "{:?}", answer.unclear);
+         assert!(
+             answer.unclear[0].starts_with("chips.debts/RQ-gone.txt: "),
+@@ -153,7 +172,7 @@ mod tests {
+         let folder = test_folder("none");
+         fs::remove_dir(folder.join("chips.debts")).unwrap();
+         let ids: HashSet<&str> = ["RQ-one-door"].into();
+-        assert_eq!(Debts.ask(&folder, &ids, b"2027-07-01"), Answer::default());
++        assert_eq!(ask(&folder, &ids, b"2027-07-01"), Answer::default());
+         fs::remove_dir_all(&folder).unwrap();
+     }
+ }
+diff --git a/crates/chips-dotnet-tests/src/lib.rs b/crates/chips-dotnet-tests/src/lib.rs
+index 962639e1..81a0e62a 100644
+--- a/crates/chips-dotnet-tests/src/lib.rs
++++ b/crates/chips-dotnet-tests/src/lib.rs
+@@ -6,6 +6,7 @@
+ mod reader;
+ 
+ use chips_plugin::{Exit, Plugin};
++use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -33,12 +34,24 @@ impl Plugin for DotnetTests {
+     }
+ }
+ 
+-/// Lists each requirement of `chips find` with the tests in C# that name it. Each file with a name
+-/// that ends with `.cs` below `src`, `test` or `tests` is read once, and all of them are read together.
++/// Lists each requirement of `chips find` with the tests in C# that name it.
+ ///
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips cannot give the list.
+ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+-    chips_tests::list_read_together(folder, &FOLDERS, ".cs", &reader::tagged_tests)
++    chips_tests::from_find(folder, tests_for)
++}
++
++/// The second part of [`list`]: the tests in C# of the requirements `ids`. Each file with a name
++/// that ends with `.cs` below `src`, `test` or `tests` is read once, and all of them are read together.
++///
++/// # Errors
++///
++/// The lines that chips refuses, each with its path.
++pub fn tests_for(
++    folder: &Path,
++    ids: &HashSet<&str>,
++) -> Result<chips_tests::Listing, chips_tests::Wrong> {
++    chips_tests::tests_of_together(folder, ids, &FOLDERS, ".cs", &reader::tagged_tests)
+ }
+diff --git a/crates/chips-full-gate/src/lib.rs b/crates/chips-full-gate/src/lib.rs
+index 83f9c704..61d6a2ab 100644
+--- a/crates/chips-full-gate/src/lib.rs
++++ b/crates/chips-full-gate/src/lib.rs
+@@ -3,8 +3,8 @@
+ //! question has a finding. The gate questions come from the build, in the order of its list. This
+ //! crate knows none of them, so a build without a gate question refuses its folder.
+ 
+-use chips_gate::{read_inputs, write_answer};
+-use chips_plugin::{Answer, Exit, GateQuestion, Plugin, report};
++use chips_gate::{Inputs, parse_signer_list, read_build, read_signer_bytes, write_answer};
++use chips_plugin::{Answer, Exit, GateQuestion, Input, Plugin, Requirement, report};
+ use chips_waivers::{Comparison, KNOWN_FOLDERS, check_today, compare, read_files};
+ use std::collections::{BTreeMap, HashSet};
+ use std::ffi::OsString;
+@@ -104,24 +104,57 @@ fn gate(
+         Err(lines) => return report(err, &lines),
+     };
+     let ids = files.ids();
++    let listed: Vec<Requirement> = files
++        .rows()
++        .iter()
++        .map(|row| Requirement {
++            id: row.id.clone(),
++            sha256: row.sha256.clone(),
++        })
++        .collect();
++    // The list of signers is read one time, and its bytes are given to the questions and then
++    // parsed. When it cannot be read, the questions get no bytes, and the answer has no yes.
++    let signer_bytes = read_signer_bytes(signers);
++    let signer_text: &[u8] = match &signer_bytes {
++        Ok(text) => text,
++        Err(_) => &[],
++    };
++    let input = Input {
++        folder,
++        requirements: &listed,
++        signers: signer_text,
++        today,
++    };
+     // Each wrong file has its line: the lock, the waivers, the gate questions, the unknown folders,
+     // then the build, then the list of signers.
+     let mut wrong = files.problems();
+     let mut asked = Vec::new();
+     for question in questions {
+-        let mut answer = question.ask(folder, &ids, today);
++        let mut answer = question.ask(&input);
+         wrong.append(&mut answer.unclear);
+         asked.push((question.folder(), answer));
+     }
+     let mut known: Vec<&str> = KNOWN_FOLDERS.to_vec();
+     known.extend(questions.iter().map(|question| question.folder()));
+     wrong.extend(unknown_names(folder, &known));
+-    let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
+-        return report(err, &wrong);
+-    };
+-    let found = compare(&files, &inputs, today)?;
+-    let (yes, findings) = combine(&ids, found, asked);
+-    write_answer(out, err, &yes, &findings)
++    let build_sha256 = read_build(build);
++    let list = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
++    match (build_sha256, list) {
++        (Ok(build_sha256), Ok(signers_list)) if wrong.is_empty() => {
++            let inputs = Inputs {
++                build_sha256,
++                signers: signers_list,
++            };
++            let found = compare(&files, &inputs, today)?;
++            let (yes, findings) = combine(&ids, found, asked);
++            write_answer(out, err, &yes, &findings)
++        }
++        (build_sha256, list) => {
++            wrong.extend(build_sha256.err());
++            wrong.extend(list.err());
++            report(err, &wrong)
++        }
++    }
+ }
+ 
+ /// Puts the answer of the gate with waivers and the answers of the gate questions together. It
+@@ -277,7 +310,7 @@ mod tests {
+             self.0
+         }
+ 
+-        fn ask(&self, _: &Path, _: &HashSet<&str>, _: &[u8]) -> Answer {
++        fn ask(&self, _: &Input<'_>) -> Answer {
+             self.1.clone()
+         }
+     }
+@@ -351,6 +384,42 @@ mod tests {
+         fs::remove_dir_all(&folder).unwrap();
+     }
+ 
++    /// A gate question that says what it got: the fingerprint of its first requirement, and the
++    /// bytes of the list of signers. Each is a finding, so the full gate shows them.
++    struct Echo;
++
++    impl GateQuestion for Echo {
++        fn folder(&self) -> &'static str {
++            "chips.echo"
++        }
++
++        fn ask(&self, input: &Input<'_>) -> Answer {
++            let first = &input.requirements[0];
++            let text = format!(
++                "echo: {} {:?}",
++                first.sha256,
++                String::from_utf8_lossy(input.signers)
++            );
++            Answer {
++                findings: vec![line(&first.id, &text)],
++                ..Answer::default()
++            }
++        }
++    }
++
++    #[test]
++    fn a_gate_question_gets_the_fingerprint_and_the_bytes_that_the_gate_read() {
++        // The fingerprint is that of the text of `one_requirement`, as `sha256sum` gives it, and the
++        // list of signers of that folder is empty.
++        let (exit, _, err) = run_with("echo-input", &[&Echo]);
++        assert_eq!(exit, Exit::Fail);
++        assert_eq!(
++            err,
++            "RQ-one-door: receipt: there is no receipt in the lock\n\
++             RQ-one-door: echo: 8e1087ecc43a6455d2d25fa10c5c38310348984a37a0941da2b66cabb1cef2d2 \"\"\n"
++        );
++    }
++
+     #[test]
+     fn a_finding_for_an_id_that_is_not_in_the_list_gives_a_no_and_its_line_on_stderr() {
+         // The requirement has no receipt, so the gate itself says no. The question adds a line
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+index 3be7d89b..2def71b8 100644
+--- a/crates/chips-gate/src/lib.rs
++++ b/crates/chips-gate/src/lib.rs
+@@ -220,17 +220,30 @@ pub fn write_answer(
+ 
+ /// Reads the build, which is a file of any size: it is read in parts, and the answer is its
+ /// fingerprint. The error is the line for standard error, which starts with the path as typed.
+-fn read_build(build: &Path) -> Result<String, String> {
++pub fn read_build(build: &Path) -> Result<String, String> {
+     open_regular(build)
+         .and_then(sha256_hex)
+         .map_err(|e| format!("{}: {e}", build.display()))
+ }
+ 
+-/// Reads the list of signers. The error is the line for standard error, which starts with the name
+-/// of the file as typed.
+-fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
+-    let text = read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))?;
+-    parse_signers(&text).ok_or_else(|| {
++/// Reads the bytes of the list of signers, which has at most 1 MiB. The error is the line for
++/// standard error, which starts with the name of the file as typed. The full gate reads the bytes
++/// once, and gives them to its gate questions as well.
++///
++/// # Errors
++///
++/// The line for standard error, when the file cannot be read or it is too large.
++pub fn read_signer_bytes(signers: &Path) -> Result<Vec<u8>, String> {
++    read_limited(signers).map_err(|e| format!("{}: {e}", signers.display()))
++}
++
++/// Reads the list of signers from the bytes of its file. The error is the line for standard error.
++///
++/// # Errors
++///
++/// The line for standard error, when the bytes are not a list of signers of the form chips reads.
++pub fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
++    parse_signers(text).ok_or_else(|| {
+         format!(
+             "{}: not a list of signers of the form chips reads",
+             signers.display()
+@@ -238,6 +251,13 @@ fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
+     })
+ }
+ 
++/// Reads the list of signers. The error is the line for standard error, which starts with the name
++/// of the file as typed.
++fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
++    let text = read_signer_bytes(signers)?;
++    parse_signer_list(signers, &text)
++}
++
+ /// Gives the answer of the gate. The requirements come first, as `chips find` reads them, and when
+ /// it has no list, its messages are the only ones. Then the lock, the build and the list of signers
+ /// are read, and when one of them is wrong there is no answer. Otherwise each requirement is
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index d9c1675c..e1ae2899 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -7,7 +7,6 @@
+ //! A part of a build can also be a [`GateQuestion`]: a question that the full gate asks before it
+ //! answers. It can add to the answer, and it can never take anything away from it.
+ 
+-use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -70,18 +69,40 @@ pub struct Answer {
+     pub yes: Vec<Line>,
+ }
+ 
++/// One requirement of the list, with the fingerprint that the full gate read for it.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Requirement {
++    /// The id of the requirement, such as `RQ-fire-exit`.
++    pub id: String,
++    /// The SHA-256 of the requirement, as 64 lowercase hex digits.
++    pub sha256: String,
++}
++
++/// What the full gate gives to each gate question. A question gets these values and no others, and
++/// the full gate reads each file one time, so a question never opens `<signers>` itself. Each
++/// value that a later day needs is added here.
++pub struct Input<'a> {
++    /// `<folder>` of the command.
++    pub folder: &'a Path,
++    /// Each requirement of the list, in the order of the bytes of the ids.
++    pub requirements: &'a [Requirement],
++    /// The bytes of `<signers>`. They are empty when chips cannot read the file, and then the full
++    /// gate has no answer anyway.
++    pub signers: &'a [u8],
++    /// The date of the command, as `YYYY-MM-DD`.
++    pub today: &'a [u8],
++}
++
+ /// A question that the full gate asks before it answers. It has one folder of its own in the
+-/// repository, such as `chips.debts`. It gets the folder, the ids of the requirements and the date
+-/// of today, and it returns an [`Answer`]. It gets no finding of another question, and it can
+-/// change no answer but its own.
++/// repository, such as `chips.debts`. It gets an [`Input`], and it returns an [`Answer`]. It gets no
++/// finding of another question, and it can change no answer but its own.
+ pub trait GateQuestion {
+     /// The name of its folder: `chips.` and then one or more small letters. For a name of another
+     /// form, or for a name of a folder of chips itself, the full gate ends with 3 before it reads a
+     /// file.
+     fn folder(&self) -> &'static str;
+ 
+-    /// Asks the question. `folder` is `<folder>` of the command, `ids` holds the id of each
+-    /// requirement of the list, and `today` is the date of the command, as `YYYY-MM-DD`.
++    /// Asks the question about the folder of `input`.
+     ///
+     /// The question reads its own folder, and it must handle these cases itself, because the full
+     /// gate leaves them to it. `chips_lock::read_folder` does all of them:
+@@ -91,7 +112,7 @@ pub trait GateQuestion {
+     ///
+     /// `today` is already a date of the calendar. Compare dates with `chips_core::is_past`, and
+     /// never ask the clock.
+-    fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer;
++    fn ask(&self, input: &Input<'_>) -> Answer;
+ }
+ 
+ /// Runs a build of chips: the command line of this process, against these plugins.
+diff --git a/crates/chips-python-tests/src/lib.rs b/crates/chips-python-tests/src/lib.rs
+index 50f18a90..e41eadb1 100644
+--- a/crates/chips-python-tests/src/lib.rs
++++ b/crates/chips-python-tests/src/lib.rs
+@@ -7,6 +7,7 @@ mod lex;
+ mod reader;
+ 
+ use chips_plugin::{Exit, Plugin};
++use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -34,12 +35,24 @@ impl Plugin for PythonTests {
+     }
+ }
+ 
+-/// Lists each requirement of `chips find` with the tests in Python that name it. Each file with a
+-/// name that ends with `.py` below `src`, `test` or `tests` is read once.
++/// Lists each requirement of `chips find` with the tests in Python that name it.
+ ///
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips cannot give the list.
+ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+-    chips_tests::list_with(folder, &FOLDERS, ".py", reader::tagged_tests)
++    chips_tests::from_find(folder, tests_for)
++}
++
++/// The second part of [`list`]: the tests in Python of the requirements `ids`. Each file with a name
++/// that ends with `.py` below `src`, `test` or `tests` is read once.
++///
++/// # Errors
++///
++/// The lines that chips refuses, each with its path.
++pub fn tests_for(
++    folder: &Path,
++    ids: &HashSet<&str>,
++) -> Result<chips_tests::Listing, chips_tests::Wrong> {
++    chips_tests::tests_of(folder, ids, &FOLDERS, ".py", reader::tagged_tests)
+ }
+diff --git a/crates/chips-rust-tests/src/lib.rs b/crates/chips-rust-tests/src/lib.rs
+index 640cb994..17521007 100644
+--- a/crates/chips-rust-tests/src/lib.rs
++++ b/crates/chips-rust-tests/src/lib.rs
+@@ -5,6 +5,7 @@
+ mod reader;
+ 
+ use chips_plugin::{Exit, Plugin};
++use std::collections::HashSet;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -32,12 +33,24 @@ impl Plugin for RustTests {
+     }
+ }
+ 
+-/// Lists each requirement of `chips find` with the tests in Rust that name it. Each file with a
+-/// name that ends with `.rs` below `src`, `tests` or `crates` is read once.
++/// Lists each requirement of `chips find` with the tests in Rust that name it.
+ ///
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips cannot give the list.
+ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+-    chips_tests::list_with(folder, &FOLDERS, ".rs", reader::tagged_tests)
++    chips_tests::from_find(folder, tests_for)
++}
++
++/// The second part of [`list`]: the tests in Rust of the requirements `ids`. Each file with a name
++/// that ends with `.rs` below `src`, `tests` or `crates` is read once.
++///
++/// # Errors
++///
++/// The lines that chips refuses, each with its path.
++pub fn tests_for(
++    folder: &Path,
++    ids: &HashSet<&str>,
++) -> Result<chips_tests::Listing, chips_tests::Wrong> {
++    chips_tests::tests_of(folder, ids, &FOLDERS, ".rs", reader::tagged_tests)
+ }
+diff --git a/crates/chips-tests/src/lib.rs b/crates/chips-tests/src/lib.rs
+index b3895761..36597745 100644
+--- a/crates/chips-tests/src/lib.rs
++++ b/crates/chips-tests/src/lib.rs
+@@ -2,9 +2,13 @@
+ //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
+ //! test. The command `chips verdicts` uses the same list through [`list`]. The commands
+ //! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
+-//! [`list_with`] and [`command`].
+-//! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
++//! [`tests_of`] and [`command`].
++//! The command `chips dotnet-tests` uses [`tests_of_together`], because a tag of one file can need
+ //! a constant of another file.
++//!
++//! Each command that finds tests has two parts. The first one is `chips find`, which gives the
++//! requirements. The second one, a [`Finder`], gets those requirements and gives their tests. The
++//! approvals of day 20 take the second part of each command, so that they read each file once.
+ 
+ mod gherkin;
+ 
+@@ -23,6 +27,15 @@ const USAGE: &str = "chips tests <folder>";
+ /// The tests of each requirement, as the id, the path and the line of each one.
+ type Places = BTreeSet<(String, String, usize)>;
+ 
++/// The lines that a command refuses, each with the path of its file first. The path is kept apart
++/// from the line, because when two commands refuse one path, only the line of the first stays.
++pub type Wrong = Vec<(String, String)>;
++
++/// The second part of a command that finds tests. It gets the folder and the ids of the requirements
++/// that `chips find` read, and it gives the tests of those requirements, or each line that it
++/// refuses.
++pub type Finder = fn(&Path, &HashSet<&str>) -> Result<Listing, Wrong>;
++
+ /// The bytes of each file with a test, by its path in the list.
+ type Files = BTreeMap<String, Vec<u8>>;
+ 
+@@ -128,49 +141,71 @@ pub fn command(
+ ///
+ /// The lines for standard error, when chips cannot give the list.
+ pub fn list(folder: &Path) -> Result<Listing, Vec<String>> {
+-    list_with(folder, &["features"], ".feature", gherkin::scenarios)
++    from_find(folder, tests_for)
+ }
+ 
+-/// Lists each requirement of `chips find` with the tests that name it. `dirs` are the folders
+-/// below `folder` to read, and each file whose name ends with `ext` is read with `scan`, one file
+-/// at a time.
++/// The second part of `chips tests`: the scenarios below `features` that name each of `ids`.
++///
++/// # Errors
++///
++/// The lines that chips refuses, each with its path.
++pub fn tests_for(folder: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
++    tests_of(folder, ids, &["features"], ".feature", gherkin::scenarios)
++}
++
++/// The first part and the second part of a command that finds tests: `chips find` gives the
++/// requirements, and `finder` gives their tests. The lines of the second part are the lines of the
++/// command.
+ ///
+ /// # Errors
+ ///
+ /// The lines for standard error, when chips cannot give the list.
+-pub fn list_with(
++pub fn from_find(folder: &Path, finder: Finder) -> Result<Listing, Vec<String>> {
++    // The list of day 9 comes first. When it has no list, its messages are the only ones.
++    let rows = chips_find::find(folder)?;
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    finder(folder, &ids).map_err(|wrong| wrong.into_iter().map(|(_, line)| line).collect())
++}
++
++/// The tests of the requirements `ids`, in files below `dirs` whose names end with `ext`. Each file
++/// is read with `scan`, one file at a time.
++///
++/// # Errors
++///
++/// The lines that chips refuses, each with its path.
++pub fn tests_of(
+     folder: &Path,
++    ids: &HashSet<&str>,
+     dirs: &[&str],
+     ext: &str,
+     scan: Scan,
+-) -> Result<Listing, Vec<String>> {
+-    list_read_together(folder, dirs, ext, &|texts, ids| {
++) -> Result<Listing, Wrong> {
++    tests_of_together(folder, ids, dirs, ext, &|texts, ids| {
+         texts.iter().map(|text| scan(text, ids)).collect()
+     })
+ }
+ 
+-/// Lists each requirement of `chips find` with the tests that name it. All files are read together
+-/// first, and `scan` gets all their texts at once, so a tag can need a constant of another file.
++/// The same as [`tests_of`], but all files are read together first, and `scan` gets all their
++/// texts at once, so a tag can need a constant of another file.
+ ///
+ /// # Errors
+ ///
+-/// The lines for standard error, when chips cannot give the list.
+-pub fn list_read_together(
++/// The lines that chips refuses, each with its path.
++pub fn tests_of_together(
+     folder: &Path,
++    ids: &HashSet<&str>,
+     dirs: &[&str],
+     ext: &str,
+     scan: &ScanAll<'_>,
+-) -> Result<Listing, Vec<String>> {
+-    // The list of day 9 comes first. When it has no list, its messages are the only ones.
+-    let rows = chips_find::find(folder)?;
+-    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+-    let (places, files) = tagged(folder, dirs, ext, scan, &ids)?;
+-    let requirements = rows
+-        .iter()
+-        .map(|row| {
+-            let id = &row.id;
++) -> Result<Listing, Wrong> {
++    let (places, files) = tagged(folder, dirs, ext, scan, ids)?;
++    let mut sorted: Vec<&str> = ids.iter().copied().collect();
++    sorted.sort_unstable();
++    let requirements = sorted
++        .into_iter()
++        .map(|id| {
+             let tests = places
+-                .range((id.clone(), String::new(), 0)..)
++                .range((id.to_string(), String::new(), 0)..)
+                 .take_while(|(tagged, _, _)| tagged == id)
+                 .map(|(_, path, line)| Test {
+                     path: path.clone(),
+@@ -178,7 +213,7 @@ pub fn list_read_together(
+                 })
+                 .collect();
+             Requirement {
+-                id: id.clone(),
++                id: id.to_string(),
+                 tests,
+             }
+         })
+@@ -199,8 +234,8 @@ fn tagged(
+     ext: &str,
+     scan: &ScanAll<'_>,
+     ids: &HashSet<&str>,
+-) -> Result<(Places, Files), Vec<String>> {
+-    let mut wrong = Vec::new();
++) -> Result<(Places, Files), Wrong> {
++    let mut wrong: Wrong = Vec::new();
+     // Every file is read and checked as text first, because a tag can need a constant of another
+     // file. Each kept file keeps its path and its text, with the U+FEFF at its start if it has one.
+     let mut kept: Vec<(String, String)> = Vec::new();
+@@ -243,7 +278,7 @@ fn tagged(
+             results.len(),
+             kept.len()
+         );
+-        return Err(vec![line]);
++        return Err(vec![("chips".to_string(), line)]);
+     }
+     let mut places = BTreeSet::new();
+     let mut files = BTreeMap::new();
+@@ -260,7 +295,7 @@ fn tagged(
+     }
+     if !wrong.is_empty() {
+         wrong.sort();
+-        return Err(wrong.into_iter().map(|(_, line)| line).collect());
++        return Err(wrong);
+     }
+     Ok((places, files))
+ }
+diff --git a/crates/chips-waivers/src/lib.rs b/crates/chips-waivers/src/lib.rs
+index 45731fac..d306d261 100644
+--- a/crates/chips-waivers/src/lib.rs
++++ b/crates/chips-waivers/src/lib.rs
+@@ -176,6 +176,11 @@ impl Files {
+         self.rows.iter().map(|row| row.id.as_str()).collect()
+     }
+ 
++    /// The requirements of the list, with the fingerprint that `find` read for each one.
++    pub fn rows(&self) -> &[Row] {
++        &self.rows
++    }
++
+     /// The line for each wrong file of the lock, and then for each wrong file of the waivers. The
+     /// gate puts the other wrong files after these.
+     pub fn problems(&self) -> Vec<String> {
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 5c24a396..45030d2c 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -17,6 +17,7 @@ chips-lock = { path = "../chips-lock" }
+ chips-gate = { path = "../chips-gate" }
+ chips-waivers = { path = "../chips-waivers" }
+ chips-debts = { path = "../chips-debts" }
++chips-approvals = { path = "../chips-approvals" }
+ chips-full-gate = { path = "../chips-full-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-rust-tests = { path = "../chips-rust-tests" }
+diff --git a/crates/chips/src/hash_list.rs b/crates/chips/src/hash_list.rs
+index 8439cf5a..fa4ed4d9 100644
+--- a/crates/chips/src/hash_list.rs
++++ b/crates/chips/src/hash_list.rs
+@@ -1,7 +1,7 @@
+ //! The command `chips hash-list <file>...`: prints the SHA-256 of a list with one line for each file.
+ 
+ use crate::hash::fingerprint_of;
+-use chips_core::{list_line, sha256_hex};
++use chips_core::{list_line, list_of, sha256_hex};
+ use chips_plugin::{Exit, Plugin};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -53,13 +53,12 @@ impl Plugin for HashList {
+         }
+         // The order of the bytes of the names. Names are unique, so the order is one order.
+         rows.sort_by(|a, b| a.0.cmp(b.0));
+-        let mut list = Vec::new();
+-        for (name, hash) in &rows {
+-            let mut line = vec![0; hash.len() + name.len() + 3];
+-            let n = list_line(hash.as_bytes(), name.as_bytes(), &mut line)
+-                .ok_or_else(|| io::Error::other(format!("cannot make a line for {name}")))?;
+-            list.extend_from_slice(&line[..n]);
+-        }
++        let files: Vec<(&str, &str)> = rows
++            .iter()
++            .map(|(name, hash)| (hash.as_str(), *name))
++            .collect();
++        let list =
++            list_of(&files).ok_or_else(|| io::Error::other("cannot make a line of the list"))?;
+         writeln!(out, "{}", sha256_hex(&list[..])?)?;
+         Ok(Exit::Pass)
+     }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index a99dd17f..10f2db82 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,12 +13,22 @@ use chips_plugin::{GateQuestion, Plugin};
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
++    // The second part of each command that finds tests. The approvals read the tests through these,
++    // so a new language needs its entry here as well, or its tests are missing from each approval.
++    let finders: [chips_tests::Finder; 4] = [
++        chips_tests::tests_for,
++        chips_rust_tests::tests_for,
++        chips_dotnet_tests::tests_for,
++        chips_python_tests::tests_for,
++    ];
++    let approvals = chips_approvals::Approvals { finders: &finders };
++    let approval = chips_approvals::Approval { finders: &finders };
+     // The gate questions of this build. The full gate asks each one before it answers.
+-    let questions: [&dyn GateQuestion; 1] = [&chips_debts::Debts];
++    let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 19] = [
++    let plugins: [&dyn Plugin; 20] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -38,6 +48,7 @@ fn main() -> ExitCode {
+         &chips_python_tests::PythonTests,
+         &chips_verdicts::Verdicts,
+         &chips_words::Words,
++        &approval,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+
+From b422522f1f30ed21f2c189db8192e03963b2a642 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 18:07:54 +1100
+Subject: [PATCH 2/3] Day 20, try 2: one listing for the approvals folder, a
+ shared signature check, and docs
+
+- chips-lock: read_folder says whether the folder is there (Folder::present), from its one listing.
+  The approvals question uses it, so a folder that cannot be listed is a line that starts with
+  `chips.approvals: `, and never a folder with no approval.
+- chips-approvals: the question checks signatures with chips_gate::check_signed, as the receipts
+  and the waivers do.
+- chips-gate: read_inputs_from takes the bytes of the list of signers that the full gate read, and
+  the full gate uses it too. The helpers that only the gate needs are private again.
+- chips-full-gate: the test for the question's input uses a valid list of signers, and checks
+  its bytes.
+- chips-plugin: the docs say how the unclear lines are ordered, how a question reads the list of
+  signers, and how a folder with signatures is read in two steps.
+- Module docs of chips-lock and chips-core list the approval. The links in the tests_for docs
+  are fixed.
+
+Checks run on Windows:
+- cargo fmt --check: ok
+- cargo clippy --offline --all-targets -- -D warnings: ok
+- cargo doc --offline --no-deps: ok, no warnings
+- cargo test --offline -q -p chips --test days: ok, all days (without the cases with linux.sh)
+- cargo test --offline -q --workspace: ok, 35 result lines; new tests: a folder that cannot be
+  listed, the question's input (signers and fingerprint)
+- CHIPS_DAY=20 cargo test --offline -q -p chips --test days: ok
+
+Not run here: the cases with linux.sh. Also not changed: chips-full-gate still lists the folder
+once more in unknown_names (day 19), for the names that are not known.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |  1 +
+ crates/chips-approvals/Cargo.toml    |  1 +
+ crates/chips-approvals/src/lib.rs    | 81 ++++++++++++++--------------
+ crates/chips-core/src/receipt.rs     |  3 +-
+ crates/chips-dotnet-tests/src/lib.rs |  2 +-
+ crates/chips-full-gate/src/lib.rs    | 52 +++++++++---------
+ crates/chips-gate/src/lib.rs         | 38 ++++++++-----
+ crates/chips-lock/src/lock.rs        | 29 +++++++---
+ crates/chips-plugin/src/lib.rs       | 36 ++++++++++---
+ crates/chips-python-tests/src/lib.rs |  2 +-
+ crates/chips-rust-tests/src/lib.rs   |  2 +-
+ 11 files changed, 150 insertions(+), 97 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 96e9ce71..ac6babcd 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -45,6 +45,7 @@ version = "0.0.0"
+ dependencies = [
+  "chips-core",
+  "chips-find",
++ "chips-gate",
+  "chips-lock",
+  "chips-plugin",
+  "chips-tests",
+diff --git a/crates/chips-approvals/Cargo.toml b/crates/chips-approvals/Cargo.toml
+index 2ed52df9..641071d9 100644
+--- a/crates/chips-approvals/Cargo.toml
++++ b/crates/chips-approvals/Cargo.toml
+@@ -12,6 +12,7 @@ workspace = true
+ [dependencies]
+ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-find = { path = "../chips-find" }
++chips-gate = { path = "../chips-gate" }
+ chips-lock = { path = "../chips-lock" }
+ chips-plugin = { path = "../chips-plugin" }
+ chips-tests = { path = "../chips-tests" }
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index cd108ee4..fdcdfc8d 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -6,15 +6,15 @@
+ //! tests come from the parts of the four commands that find them, which the build gives here.
+ 
+ use chips_core::{
+-    APPROVAL_MAX, APPROVAL_PURPOSE, Check, Refusal, check_signature, is_id, list_of, parse_signers,
+-    read_approval, sha256_hex,
++    APPROVAL_MAX, APPROVAL_PURPOSE, Refusal, is_id, list_of, parse_signers, read_approval,
++    sha256_hex,
+ };
++use chips_gate::check_signed;
+ use chips_lock::{Kind, read_folder, read_signatures};
+ use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
+ use chips_tests::{Finder, Wrong};
+ use std::collections::{BTreeMap, BTreeSet, HashSet};
+ use std::ffi::OsString;
+-use std::fs;
+ use std::io::{self, Write};
+ use std::path::Path;
+ 
+@@ -138,20 +138,6 @@ fn read_tests(
+     Ok(tests)
+ }
+ 
+-/// Whether `folder` has an entry whose name is `chips.approvals` in any capitals. Such an entry,
+-/// as a link or a file, counts as the folder here, so that the question reads it and says why it is
+-/// wrong.
+-fn folder_named(folder: &Path) -> bool {
+-    fs::read_dir(folder).is_ok_and(|listing| {
+-        listing.flatten().any(|entry| {
+-            entry
+-                .file_name()
+-                .to_str()
+-                .is_some_and(|name| name.eq_ignore_ascii_case(APPROVALS.name))
+-        })
+-    })
+-}
+-
+ /// The plugin of `chips approval`. It holds the finders of the build, which are the second parts of
+ /// the commands that find tests.
+ pub struct Approval<'a> {
+@@ -225,18 +211,20 @@ impl GateQuestion for Approvals<'_> {
+     }
+ 
+     /// Reads the folder, then the tests, and compares each approval with today. The tests are read
+-    /// only when the folder is there. A finding has the word of its point and its reason, and a yes
+-    /// has the name of the signer.
++    /// only when the folder is there, and `read_folder` says whether it is, from the one listing that
++    /// it makes. A folder that cannot be listed is a line in `unclear`, never a folder with no
++    /// approval. A finding has the word of its point and its reason, and a yes has the name of the
++    /// signer.
+     fn ask(&self, input: &Input<'_>) -> Answer {
+-        if !folder_named(input.folder) {
+-            return Answer::default();
+-        }
+         let ids: HashSet<&str> = input
+             .requirements
+             .iter()
+             .map(|req| req.id.as_str())
+             .collect();
+         let mut folder = read_folder(input.folder, &APPROVALS, &ids);
++        if !folder.present {
++            return Answer::default();
++        }
+         let signatures = read_signatures(&mut folder);
+         let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
+         let tests = match read_tests(input.folder, &ids, self.finders) {
+@@ -278,26 +266,19 @@ impl GateQuestion for Approvals<'_> {
+                         )),
+                         Err(e) => points.push(("approval-tests", format!("cannot read them: {e}"))),
+                     }
+-                    match signatures.get(id) {
+-                        None => points.push((
++                    match check_signed(
++                        signatures.get(id),
++                        &signers,
++                        APPROVAL_PURPOSE,
++                        &stored.bytes,
++                        "approval",
++                    ) {
++                        Ok(Ok(name)) => approved = Some(name.to_string()),
++                        Ok(Err(reason)) => points.push(("approval-signature", reason)),
++                        Err(e) => points.push((
+                             "approval-signature",
+-                            "there is no signature next to the approval".into(),
++                            format!("cannot read the approval: {e}"),
+                         )),
+-                        Some(signature) => match check_signature(
+-                            signature,
+-                            &signers,
+-                            APPROVAL_PURPOSE,
+-                            &stored.bytes[..],
+-                        ) {
+-                            Ok(Check::Yes(name)) => approved = Some(name.to_string()),
+-                            Ok(Check::No(reason)) => {
+-                                points.push(("approval-signature", reason.why().into()));
+-                            }
+-                            Err(e) => points.push((
+-                                "approval-signature",
+-                                format!("cannot read the approval: {e}"),
+-                            )),
+-                        },
+                     }
+                 }
+             }
+@@ -329,8 +310,28 @@ mod tests {
+     use super::*;
+     use chips_plugin::{Line, Requirement};
+     use chips_tests::{Listing, Test};
++    use std::fs;
+     use std::path::PathBuf;
+ 
++    #[test]
++    fn a_folder_that_cannot_be_listed_is_an_unclear_line_and_never_no_approval() {
++        // The folder does not exist, so its listing fails. The question must not say that no one
++        // approved the requirement, and it must give a line that starts with the folder's name.
++        let folder = test_folder("not-listed").join("no-such-folder");
++        let finders: [Finder; 1] = [no_tests];
++        let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
++        let answer = Approvals { finders: &finders }.ask(&input(&folder, &requirements));
++        assert!(
++            answer.findings.is_empty() && answer.yes.is_empty(),
++            "{answer:?}"
++        );
++        assert_eq!(answer.unclear.len(), 1, "{answer:?}");
++        assert!(
++            answer.unclear[0].starts_with("chips.approvals: cannot read the folder "),
++            "{answer:?}"
++        );
++    }
++
+     /// The fingerprint of `text`, as `sha256sum` prints it.
+     fn fp(text: &[u8]) -> String {
+         sha256_hex(text).unwrap()
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index 272d4a2b..9a494904 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -1,6 +1,7 @@
+ //! Reads a receipt, and the six lines of an item of evidence that a receipt holds. `chips receipt`,
+ //! `chips verify-receipt` and the lock of day 10 all read them the same way. The line reader
+-//! [`line`] is also the one that reads a waiver, in `waiver.rs`, and a debt, in `debt.rs`.
++//! [`line`] is also the one that reads a waiver, in `waiver.rs`, a debt, in `debt.rs`, and an
++//! approval, in `approval.rs`.
+ 
+ use crate::{MAX_LEN, Refusal, evidence_value, is_id};
+ 
+diff --git a/crates/chips-dotnet-tests/src/lib.rs b/crates/chips-dotnet-tests/src/lib.rs
+index 81a0e62a..4814a723 100644
+--- a/crates/chips-dotnet-tests/src/lib.rs
++++ b/crates/chips-dotnet-tests/src/lib.rs
+@@ -43,7 +43,7 @@ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+     chips_tests::from_find(folder, tests_for)
+ }
+ 
+-/// The second part of [`list`]: the tests in C# of the requirements `ids`. Each file with a name
++/// The second part of `list`: the tests in C# of the requirements `ids`. Each file with a name
+ /// that ends with `.cs` below `src`, `test` or `tests` is read once, and all of them are read together.
+ ///
+ /// # Errors
+diff --git a/crates/chips-full-gate/src/lib.rs b/crates/chips-full-gate/src/lib.rs
+index 61d6a2ab..1bd0822e 100644
+--- a/crates/chips-full-gate/src/lib.rs
++++ b/crates/chips-full-gate/src/lib.rs
+@@ -3,7 +3,7 @@
+ //! question has a finding. The gate questions come from the build, in the order of its list. This
+ //! crate knows none of them, so a build without a gate question refuses its folder.
+ 
+-use chips_gate::{Inputs, parse_signer_list, read_build, read_signer_bytes, write_answer};
++use chips_gate::{read_inputs_from, read_signer_bytes, write_answer};
+ use chips_plugin::{Answer, Exit, GateQuestion, Input, Plugin, Requirement, report};
+ use chips_waivers::{Comparison, KNOWN_FOLDERS, check_today, compare, read_files};
+ use std::collections::{BTreeMap, HashSet};
+@@ -137,24 +137,12 @@ fn gate(
+     let mut known: Vec<&str> = KNOWN_FOLDERS.to_vec();
+     known.extend(questions.iter().map(|question| question.folder()));
+     wrong.extend(unknown_names(folder, &known));
+-    let build_sha256 = read_build(build);
+-    let list = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
+-    match (build_sha256, list) {
+-        (Ok(build_sha256), Ok(signers_list)) if wrong.is_empty() => {
+-            let inputs = Inputs {
+-                build_sha256,
+-                signers: signers_list,
+-            };
+-            let found = compare(&files, &inputs, today)?;
+-            let (yes, findings) = combine(&ids, found, asked);
+-            write_answer(out, err, &yes, &findings)
+-        }
+-        (build_sha256, list) => {
+-            wrong.extend(build_sha256.err());
+-            wrong.extend(list.err());
+-            report(err, &wrong)
+-        }
+-    }
++    let Some(inputs) = read_inputs_from(build, signers, signer_bytes, &mut wrong) else {
++        return report(err, &wrong);
++    };
++    let found = compare(&files, &inputs, today)?;
++    let (yes, findings) = combine(&ids, found, asked);
++    write_answer(out, err, &yes, &findings)
+ }
+ 
+ /// Puts the answer of the gate with waivers and the answers of the gate questions together. It
+@@ -409,15 +397,27 @@ mod tests {
+ 
+     #[test]
+     fn a_gate_question_gets_the_fingerprint_and_the_bytes_that_the_gate_read() {
+-        // The fingerprint is that of the text of `one_requirement`, as `sha256sum` gives it, and the
+-        // list of signers of that folder is empty.
+-        let (exit, _, err) = run_with("echo-input", &[&Echo]);
+-        assert_eq!(exit, Exit::Fail);
+-        assert_eq!(
+-            err,
++        // A list with one signer, so that the bytes are not empty: a question that got nothing
++        // would give another text. The list is a valid list of the form chips reads.
++        const LIST: &str = "ana ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEpeMJGK9sAjTSzJU2pY6Dp0TfHZvS5RLJ2ppK2QTAtN laptop\n";
++        let folder = one_requirement("echo-input");
++        fs::write(folder.join("signers"), LIST).unwrap();
++        let questions: [&dyn GateQuestion; 1] = [&Echo];
++        let plugin = FullGate {
++            questions: &questions,
++        };
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = plugin
++            .run(&words(&folder, "2027-03-01"), &mut out, &mut err)
++            .unwrap();
++        fs::remove_dir_all(&folder).unwrap();
++        // The fingerprint is that of the text of `one_requirement`, as `sha256sum` gives it.
++        let expected = format!(
+             "RQ-one-door: receipt: there is no receipt in the lock\n\
+-             RQ-one-door: echo: 8e1087ecc43a6455d2d25fa10c5c38310348984a37a0941da2b66cabb1cef2d2 \"\"\n"
++             RQ-one-door: echo: 8e1087ecc43a6455d2d25fa10c5c38310348984a37a0941da2b66cabb1cef2d2 {LIST:?}\n"
+         );
++        assert_eq!(exit, Exit::Fail);
++        assert_eq!(String::from_utf8(err).unwrap(), expected);
+     }
+ 
+     #[test]
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+index 2def71b8..5aa877e0 100644
+--- a/crates/chips-gate/src/lib.rs
++++ b/crates/chips-gate/src/lib.rs
+@@ -182,14 +182,31 @@ pub fn compare_receipt<'a>(
+ /// after the lines that are there already. It returns the inputs when `wrong` is still empty, and
+ /// nothing when there is one or more lines.
+ pub fn read_inputs(build: &Path, signers: &Path, wrong: &mut Vec<String>) -> Option<Inputs> {
+-    let build_sha256 = read_build(build).map_err(|line| wrong.push(line));
+-    let signers = read_list(signers).map_err(|line| wrong.push(line));
+-    match (build_sha256, signers, wrong.is_empty()) {
+-        (Ok(build_sha256), Ok(signers), true) => Some(Inputs {
++    read_inputs_from(build, signers, read_signer_bytes(signers), wrong)
++}
++
++/// The same as [`read_inputs`], when the bytes of the list of signers are read already, by
++/// [`read_signer_bytes`]. The full gate reads them once, before its gate questions, and gives the
++/// same bytes to each question and to this function. The lines are the same as [`read_inputs`]
++/// gives: the build first, then the list.
++pub fn read_inputs_from(
++    build: &Path,
++    signers: &Path,
++    signer_bytes: Result<Vec<u8>, String>,
++    wrong: &mut Vec<String>,
++) -> Option<Inputs> {
++    let build_sha256 = read_build(build);
++    let signers = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
++    match (build_sha256, signers) {
++        (Ok(build_sha256), Ok(signers)) if wrong.is_empty() => Some(Inputs {
+             build_sha256,
+             signers,
+         }),
+-        _ => None,
++        (build_sha256, signers) => {
++            wrong.extend(build_sha256.err());
++            wrong.extend(signers.err());
++            None
++        }
+     }
+ }
+ 
+@@ -220,7 +237,7 @@ pub fn write_answer(
+ 
+ /// Reads the build, which is a file of any size: it is read in parts, and the answer is its
+ /// fingerprint. The error is the line for standard error, which starts with the path as typed.
+-pub fn read_build(build: &Path) -> Result<String, String> {
++fn read_build(build: &Path) -> Result<String, String> {
+     open_regular(build)
+         .and_then(sha256_hex)
+         .map_err(|e| format!("{}: {e}", build.display()))
+@@ -242,7 +259,7 @@ pub fn read_signer_bytes(signers: &Path) -> Result<Vec<u8>, String> {
+ /// # Errors
+ ///
+ /// The line for standard error, when the bytes are not a list of signers of the form chips reads.
+-pub fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
++fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, String> {
+     parse_signers(text).ok_or_else(|| {
+         format!(
+             "{}: not a list of signers of the form chips reads",
+@@ -251,13 +268,6 @@ pub fn parse_signer_list(signers: &Path, text: &[u8]) -> Result<Vec<Signer>, Str
+     })
+ }
+ 
+-/// Reads the list of signers. The error is the line for standard error, which starts with the name
+-/// of the file as typed.
+-fn read_list(signers: &Path) -> Result<Vec<Signer>, String> {
+-    let text = read_signer_bytes(signers)?;
+-    parse_signer_list(signers, &text)
+-}
+-
+ /// Gives the answer of the gate. The requirements come first, as `chips find` reads them, and when
+ /// it has no list, its messages are the only ones. Then the lock, the build and the list of signers
+ /// are read, and when one of them is wrong there is no answer. Otherwise each requirement is
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index d19d3473..8c45baa8 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -1,6 +1,7 @@
+ //! Reads a folder that holds one file for each requirement: the lock `chips.lock` of the receipts,
+-//! the folder `chips.waivers` of the waivers, and the folder `chips.debts` of the debts. `chips save`
+-//! reads the lock and writes one receipt into it. The gates only read.
++//! the folder `chips.waivers` of the waivers, the folder `chips.debts` of the debts, and the folder
++//! `chips.approvals` of the approvals. `chips save` reads the lock and writes one receipt into it.
++//! The gates only read.
+ 
+ use chips_core::{
+     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
+@@ -62,6 +63,11 @@ pub struct Folder<T> {
+     /// of the document. `read_folder` does not open these: [`read_signatures`] does. A kind with no
+     /// signatures has none.
+     pub signatures: BTreeMap<String, PathBuf>,
++    /// Whether `<folder>` has a name of this kind, in any capitals or as a link or a file, or when
++    /// chips cannot list `<folder>` to tell. Then there is a problem or a folder of this kind, and a
++    /// question reads it. When this is false, the folder is not there, and the question has no
++    /// line to give.
++    pub present: bool,
+ }
+ 
+ /// A document of a folder, with its bytes and its values.
+@@ -87,6 +93,7 @@ pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Fol
+         problems: Vec::new(),
+         docs: BTreeMap::new(),
+         signatures: BTreeMap::new(),
++        present: false,
+     };
+     fill(folder, kind, ids, &mut read);
+     // Every way that `fill` ends comes here, so the problems are in one order for each one.
+@@ -99,13 +106,23 @@ pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Fol
+ fn fill<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>, dir: &mut Folder<T>) {
+     let name = kind.name;
+     // When the folder cannot be read, chips does not know whether there is a folder of this name.
+-    let entries: Vec<OsString> = match fs::read_dir(folder).and_then(|listing| {
++    let listed = fs::read_dir(folder).and_then(|listing| {
+         listing
+             .map(|entry| entry.map(|entry| entry.file_name()))
+-            .collect()
+-    }) {
+-        Ok(entries) => entries,
++            .collect::<io::Result<Vec<OsString>>>()
++    });
++    let entries: Vec<OsString> = match listed {
++        Ok(entries) => {
++            dir.present = entries.iter().any(|entry| {
++                entry
++                    .to_str()
++                    .is_some_and(|text| text.eq_ignore_ascii_case(name))
++            });
++            entries
++        }
+         Err(e) => {
++            // A folder that cannot be listed may be a folder of this kind, so it counts as present.
++            dir.present = true;
+             let line = format!("{name}: cannot read the folder {}: {e}", folder.display());
+             dir.problems.push((name.into(), line));
+             return;
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index e1ae2899..32626bf5 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -59,8 +59,16 @@ pub struct Line {
+ pub struct Answer {
+     /// The lines for the files that the question refuses. Each line has the form of standard
+     /// error: the path, `: ` and the reason, or `<path>:<line>: ` and the reason when a line is to
+-    /// blame. They are in the order of the bytes of the paths. A line here means that the full gate
+-    /// has no answer: it ends with 3, and it shows no finding.
++    /// blame. A line here means that the full gate has no answer: it ends with 3, and it shows no
++    /// finding.
++    ///
++    /// The full gate does not sort these lines. It puts the lines of each question after those of
++    /// the question before, in the order of the list of the build, and it keeps the order that each
++    /// question gives. So a question gives its lines in the order that its output needs. The
++    /// debts and the folder of the approvals sort their lines by the bytes of the path, because
++    /// `read_folder` does. The tests of the approvals come in the order of the commands that find
++    /// them, each command in the order of its own lines, and the lines that chips adds for a `\`
++    /// in a path come last, in the order of the bytes of the paths.
+     pub unclear: Vec<String>,
+     /// Each point that makes the answer no, by the id of its requirement.
+     pub findings: Vec<Line>,
+@@ -86,8 +94,13 @@ pub struct Input<'a> {
+     pub folder: &'a Path,
+     /// Each requirement of the list, in the order of the bytes of the ids.
+     pub requirements: &'a [Requirement],
+-    /// The bytes of `<signers>`. They are empty when chips cannot read the file, and then the full
+-    /// gate has no answer anyway.
++    /// The bytes of `<signers>`, as the full gate read them one time. They are empty when chips
++    /// cannot read the file.
++    ///
++    /// A question reads them with `chips_core::parse_signers`. When the list has another form, or
++    /// when the bytes are empty, that gives no list, and the question must then treat it as a list
++    /// with no one in it. It must not give a line for the list, because the full gate has one
++    /// already and then gives no answer at all.
+     pub signers: &'a [u8],
+     /// The date of the command, as `YYYY-MM-DD`.
+     pub today: &'a [u8],
+@@ -105,10 +118,19 @@ pub trait GateQuestion {
+     /// Asks the question about the folder of `input`.
+     ///
+     /// The question reads its own folder, and it must handle these cases itself, because the full
+-    /// gate leaves them to it. `chips_lock::read_folder` does all of them:
++    /// gate leaves them to it. `chips_lock::read_folder` does them all, and it lists the folder one
++    /// time, so a question asks it first and does not list the folder again:
+     /// - when the folder is a link, a file, or has a capital in its name, it is a line in `unclear`;
+-    /// - a folder that is not there gives [`Answer::default`];
+-    /// - a file that cannot be read is a line in `unclear`.
++    /// - a folder that is not there has `present` false, and then the question gives
++    ///   [`Answer::default`];
++    /// - a folder that cannot be listed is a line in `unclear`, and the question never reads it as
++    ///   a folder with no approval;
++    /// - a file that cannot be read, or that has the wrong form, is a line in `unclear`.
++    ///
++    /// A folder with signatures is read in two steps. `read_folder` names each signature and does
++    /// not open it, and `chips_lock::read_signatures` opens each one and gives its problems too.
++    /// A question that checks a signature uses `chips_gate::check_signed`, as the receipts and the
++    /// waivers do.
+     ///
+     /// `today` is already a date of the calendar. Compare dates with `chips_core::is_past`, and
+     /// never ask the clock.
+diff --git a/crates/chips-python-tests/src/lib.rs b/crates/chips-python-tests/src/lib.rs
+index e41eadb1..83fcc2e8 100644
+--- a/crates/chips-python-tests/src/lib.rs
++++ b/crates/chips-python-tests/src/lib.rs
+@@ -44,7 +44,7 @@ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+     chips_tests::from_find(folder, tests_for)
+ }
+ 
+-/// The second part of [`list`]: the tests in Python of the requirements `ids`. Each file with a name
++/// The second part of `list`: the tests in Python of the requirements `ids`. Each file with a name
+ /// that ends with `.py` below `src`, `test` or `tests` is read once.
+ ///
+ /// # Errors
+diff --git a/crates/chips-rust-tests/src/lib.rs b/crates/chips-rust-tests/src/lib.rs
+index 17521007..111cf5ec 100644
+--- a/crates/chips-rust-tests/src/lib.rs
++++ b/crates/chips-rust-tests/src/lib.rs
+@@ -42,7 +42,7 @@ fn list(folder: &Path) -> Result<chips_tests::Listing, Vec<String>> {
+     chips_tests::from_find(folder, tests_for)
+ }
+ 
+-/// The second part of [`list`]: the tests in Rust of the requirements `ids`. Each file with a name
++/// The second part of `list`: the tests in Rust of the requirements `ids`. Each file with a name
+ /// that ends with `.rs` below `src`, `tests` or `crates` is read once.
+ ///
+ /// # Errors
+-- 
+2.45.1.windows.1
+
+
+From 2ca4201cc253eeec2dd9f39f94c3bfc155a039ce Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 18:41:38 +1100
+Subject: [PATCH 3/3] Day 20, try 3: the docs of the signers and of the unclear
+ lines, and a test that can fail
+
+- chips-plugin: Input::signers says what parse_signers gives for empty bytes (a list with nobody
+  in it, so the answer is normal) and for another form (no list, and the question still gives its
+  findings, which the full gate does not show). A question never gives a line for the list.
+- chips-plugin: Answer::unclear keeps only the general rule for the order of the lines.
+- chips-approvals: the test of the fingerprint of the tests runs read_tests with a finder that
+  gives two tests in one file. Broken on purpose (the fingerprint lists each path twice), the
+  test failed, and the code was restored.
+
+Checks run on Windows:
+- cargo fmt --check: ok
+- cargo clippy --offline --all-targets -- -D warnings: ok
+- cargo doc --offline --no-deps: ok, no warnings
+- cargo test --offline -q -p chips --test days: ok (all days, without the cases with linux.sh)
+- cargo test --offline -q --workspace: ok, 35 result lines, 0 failed
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-approvals/src/lib.rs | 37 +++++++++++++++++++++++--------
+ crates/chips-plugin/src/lib.rs    | 18 +++++++--------
+ 2 files changed, 36 insertions(+), 19 deletions(-)
+
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index fdcdfc8d..85a35515 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -373,6 +373,29 @@ mod tests {
+         ])
+     }
+ 
++    /// A finder that finds two tests of one requirement in `features/a.feature`, and one test in
++    /// `src/b.rs`, which comes after it in the order of the paths.
++    fn two_tests_in_one_file(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        let test = |path: &str, line| Test {
++            path: path.into(),
++            line,
++        };
++        Ok(Listing {
++            requirements: vec![chips_tests::Requirement {
++                id: "RQ-one-door".into(),
++                tests: vec![
++                    test("features/a.feature", 1),
++                    test("src/b.rs", 2),
++                    test("features/a.feature", 5),
++                ],
++            }],
++            files: BTreeMap::from([
++                ("features/a.feature".to_string(), b"A".to_vec()),
++                ("src/b.rs".to_string(), b"B".to_vec()),
++            ]),
++        })
++    }
++
+     /// A finder that finds one test in a file whose path has a backslash.
+     fn test_with_a_backslash(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+         let path = "features/a\\b.feature";
+@@ -430,15 +453,11 @@ mod tests {
+ 
+     #[test]
+     fn the_list_of_the_tests_has_each_file_once_in_the_order_of_the_paths() {
+-        let files = BTreeMap::from([
+-            ("src/b.rs".to_string(), b"B".to_vec()),
+-            ("features/a.feature".to_string(), b"A".to_vec()),
+-        ]);
+-        let paths: BTreeSet<String> = ["src/b.rs", "features/a.feature"].map(String::from).into();
+-        let tests = Tests {
+-            files,
+-            by_id: BTreeMap::from([("RQ-one-door".to_string(), paths)]),
+-        };
++        // The file `features/a.feature` holds two tests of the requirement. It must be in the list
++        // one time, and the list is in the order of the paths, so `src/b.rs` comes after it.
++        let finders: [Finder; 1] = [two_tests_in_one_file];
++        let ids = HashSet::from(["RQ-one-door"]);
++        let tests = read_tests(Path::new("."), &ids, &finders).ok().unwrap();
+         // The list is the text that `chips hash-list` writes, one line for each file.
+         let list = format!("{}  features/a.feature\n{}  src/b.rs\n", fp(b"A"), fp(b"B"));
+         assert_eq!(
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index 32626bf5..51f67080 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -64,11 +64,7 @@ pub struct Answer {
+     ///
+     /// The full gate does not sort these lines. It puts the lines of each question after those of
+     /// the question before, in the order of the list of the build, and it keeps the order that each
+-    /// question gives. So a question gives its lines in the order that its output needs. The
+-    /// debts and the folder of the approvals sort their lines by the bytes of the path, because
+-    /// `read_folder` does. The tests of the approvals come in the order of the commands that find
+-    /// them, each command in the order of its own lines, and the lines that chips adds for a `\`
+-    /// in a path come last, in the order of the bytes of the paths.
++    /// question gives. So a question gives its lines in the order that its output needs.
+     pub unclear: Vec<String>,
+     /// Each point that makes the answer no, by the id of its requirement.
+     pub findings: Vec<Line>,
+@@ -95,12 +91,14 @@ pub struct Input<'a> {
+     /// Each requirement of the list, in the order of the bytes of the ids.
+     pub requirements: &'a [Requirement],
+     /// The bytes of `<signers>`, as the full gate read them one time. They are empty when chips
+-    /// cannot read the file.
++    /// cannot read the file, and also when the file is empty.
+     ///
+-    /// A question reads them with `chips_core::parse_signers`. When the list has another form, or
+-    /// when the bytes are empty, that gives no list, and the question must then treat it as a list
+-    /// with no one in it. It must not give a line for the list, because the full gate has one
+-    /// already and then gives no answer at all.
++    /// A question reads them with `chips_core::parse_signers`. For empty bytes that gives a list
++    /// with nobody in it, so the answer is a normal one, with its findings, as for any list with no
++    /// signer. For bytes of another form it gives no list. Then the question treats the list as
++    /// one with nobody in it, and it still gives its findings: the full gate has a line for the
++    /// list, and then it gives no answer, so those findings are not shown. In either case a
++    /// question never gives a line for the list itself.
+     pub signers: &'a [u8],
+     /// The date of the command, as `YYYY-MM-DD`.
+     pub today: &'a [u8],
+-- 
+2.45.1.windows.1
+
