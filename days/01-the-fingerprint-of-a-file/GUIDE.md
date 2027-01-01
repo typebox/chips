@@ -54,10 +54,14 @@ cargo test -p chips --test days
 ```
 
 **You see:** `FAILED`, and a list of cases with the reasons. The list has only the red cases, and
-one case can have two lines. Cargo counts all the cases as one test. All 11 cases are red, because
+one case can have two lines. Cargo counts all the cases as one test. All the cases are red, because
 chips has no command `hash` yet. Your work today is to make this list empty.
 
-The number stays set in this window. So from now on you only need the second line.
+The guide counts the cases on Windows: **12 are red.** Linux also has cases with pipes and devices,
+so you see other numbers there: 18 now, and then 16, 14, 6, 3 and 0 after steps 2, 3, 5, 6 and 7. A
+Mac has the numbers of Windows, but no case is red there after step 6. Do step 7 there too.
+
+`CHIPS_DAY` stays set in this window. So from now on you only need the second line.
 
 ## 2. Make the command
 
@@ -114,8 +118,7 @@ cargo run -q -p chips -- hash
 **You see:** `chips: usage: chips hash <file>`. The compiler also warns that `args` and `out` are
 not used. You use them in the next step.
 
-Run the cases again. `no-file-named` and `two-files` are not in the list any more. **2 of 11 are
-green.**
+Run the cases again. `no-file-named` and `two-files` are not in the list any more. **10 are red.**
 
 **What did you write?** `Hash` is a **plugin**: a part that adds one command to chips. `main.rs` has
 the list of all plugins. When you type `chips hash`, chips looks in that list for the name `hash`,
@@ -171,7 +174,7 @@ This is the full body of `run`:
 
 </details>
 
-Run the cases. `help` is green now. **3 of 11 are green.**
+Run the cases. `help` is green now. **9 are red.**
 
 ## 4. Make a fingerprint
 
@@ -309,7 +312,9 @@ cargo run -q -p chips -- hash target/abc.txt
 
 **You see:** `ba7816bf…` two times, and all 64 characters are the same. Your program works!
 
-Run the cases. **9 of 11 are green.** Only `a-folder` and `missing-file` are left.
+Run the cases. **3 are red:** `a-folder`, `missing-file` and `a-device-of-windows`. On Linux,
+`a-device`, `a-pipe` and `a-link-to-a-pipe` are red too. The two with a pipe wait for a long time,
+because your program waits for data. Step 7 repairs that.
 
 ## 6. Say which file is wrong
 
@@ -358,19 +363,21 @@ Now change the three lines of step 5. Use a `match` on `fingerprint(Path::new(fi
 
 </details>
 
-Run the cases. **You see:** `test result: ok`. **11 of 11 are green.**
+Run the cases. **1 is red:** `a-device-of-windows`. On Linux, 3 are red: `a-device`, `a-pipe` and
+`a-link-to-a-pipe`. Step 7 repairs them.
 
-## 7. Green is not done
+## 7. Only a file has a fingerprint
 
 The puzzle says that only a regular file has a fingerprint. Windows has a device with the name
-`NUL`. Ask for its fingerprint:
+`NUL`, and the last red case asks for its fingerprint. On Linux, the device is `/dev/null`. Do the
+same:
 
 ```powershell
 cargo run -q -p chips -- hash NUL
 ```
 
-**You see:** `e3b0c442…`. That is wrong! `NUL` is not a file, so there is no answer. No case can
-show you this, because each system has other devices.
+**You see:** `e3b0c442…`. That is wrong! `NUL` is not a file, so there is no answer. `e3b0c442…` is
+the fingerprint of no bytes at all, so a wrong answer looks like a good one.
 
 **Write it yourself.** In the function `fingerprint`, look at the path before you open it:
 
@@ -404,6 +411,8 @@ On Windows, the reason for `NUL` comes from Windows. To see your own text, ask f
 ```powershell
 cargo run -q -p chips -- hash days
 ```
+
+Run the cases. **You see:** `test result: ok`, and no case is red.
 
 ## 8. Try a very large file
 
