@@ -27,6 +27,7 @@ dependencies = [
  "chips-gate",
  "chips-lock",
  "chips-plugin",
+ "chips-python-tests",
  "chips-rust-tests",
  "chips-tests",
  "chips-verdicts",
@@ -81,6 +82,15 @@ dependencies = [
 [[package]]
 name = "chips-plugin"
 version = "0.0.0"
+
+[[package]]
+name = "chips-python-tests"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-plugin",
+ "chips-tests",
+]
 
 [[package]]
 name = "chips-rust-tests"
