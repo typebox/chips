@@ -1166,7 +1166,8 @@ fn front(days: &[Day], later: &[Later]) -> String {
 {shown}</ol>
 <p id="score" role="status"></p>
 <div id="fork-state" role="status"></div>
-<details class="full"><summary>See the full menu: all {count} missions</summary>
+<details class="full"><summary><span class="more">See the full menu: all {count} missions</span><span class="less">Show only the next missions</span></summary>
+<p class="columns" aria-hidden="true"><span>Day</span><span>Mission</span><span>Cases</span><span>State</span></p>
 <ol class="missions">
 {rows}</ol>
 <p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>

@@ -65,8 +65,9 @@ tr:target{background:var(--yellow)}
 .dare a,.line{display:inline-flex;align-items:center;min-height:44px}.hero .calls{margin-block:28px 20px}
 .board,.screen{--focus:var(--yellow);color:var(--white);background:var(--black);border:8px solid var(--navy);box-shadow:12px 12px 0 var(--red)}
 .board{padding:18px 20px 14px;font:400 15px/1.45 var(--mono);transform:rotate(1deg)}
-/* A long list is easier to read when it is straight. */
-.board:has(details[open]){transform:none}
+/* A long list is easier to read when it is straight. The full menu has the next missions too, so the
+   short list goes away while the full one is open. */
+.board:has(details[open]){transform:none}.board:has(details[open]) :is(.now,h2+.columns),details:not([open]) .less,[open] .more{display:none}
 .board h2{margin:0;padding-bottom:12px;color:var(--yellow);font:700 22px/1.2 var(--mono);letter-spacing:.12em;text-align:center;text-transform:uppercase;border-bottom:3px solid var(--white)}
 .columns{display:flex;justify-content:space-between;margin:0;padding:8px 10px 4px;text-transform:uppercase}
 .board p{margin:0}.board #score:not(:empty),.board #fork-state p{padding:6px 10px;overflow-wrap:anywhere}
@@ -80,8 +81,8 @@ tr:target{background:var(--yellow)}
 .board .t{text-transform:uppercase}.board .c{text-align:end}
 .locked-row,.soon{color:var(--grey)}
 .open-row a{color:var(--black);background:var(--yellow);font-weight:700}
-.serving{display:none}.now .open-row .serving{display:block;padding:6px 10px 8px;color:var(--yellow);font-weight:700;text-transform:uppercase}
-.full .missions a,.full .soon{grid-template-columns:3ch minmax(0,1fr) 4ch 8ch}
+.serving{display:none}.open-row .serving{display:block;padding:6px 10px 8px;color:var(--yellow);font-weight:700;text-transform:uppercase}
+.full .columns{display:grid}.full .columns span:nth-child(n+3){text-align:end}.full[open] summary{margin:0;border:0}.full .missions a,.full .soon,.full .columns{gap:0 14px;grid-template-columns:3ch minmax(0,1fr) 5ch 8ch}
 .full li+li{border-top:1px solid #555}.state{text-align:end}
 /* On the board, the yellow bar says what is open, and the title of the column says "cases". A person who
    hears the page gets these words in each row. */
@@ -145,8 +146,8 @@ tr:target{background:var(--yellow)}
 @media(max-width:640px){.pair,.shelf,.tabs{grid-template-columns:minmax(0,1fr)}.setup{scroll-margin-top:16px}}
 @media(max-width:560px){header{padding-top:4px}header nav{flex:1 1 100%;justify-content:space-between;gap:0 6px;font-size:16px}.home{font-size:24px;min-height:44px}header nav a{min-height:44px}
 .hero{padding-top:22px;gap:28px}.calls .button,#fork input{flex:1 1 100%}.hero h1{font-size:clamp(31px,10.2vw,40px)}
-.board,.screen{border-width:6px;box-shadow:8px 8px 0 var(--red);margin-right:8px}.board{padding:14px 8px 10px}.board h2{font-size:19px;letter-spacing:.06em}.board{font-size:14px}.missions a,.soon{gap:0 10px;padding-inline:8px}
+.board,.screen{border-width:6px;box-shadow:8px 8px 0 var(--red);margin-right:8px}.board{padding:14px 8px 10px}.board h2{font-size:19px;letter-spacing:.06em}.board{font-size:14px}.missions a,.soon,.full .columns,.full .missions a,.full .soon{gap:0 10px;padding-inline:8px}
 .screen .long{display:none}.screen .short{display:inline}.screen pre{font-size:12.5px}.screen .lines,.screen .bar,.try{padding-inline:10px}.try button{padding-inline:18px}
-.full .missions a{grid-template-columns:3ch minmax(0,1fr) 3ch 6ch}.steps{grid-template-columns:1fr}.steps .after{grid-column:1}}
+.full .missions a,.full .columns{grid-template-columns:3ch minmax(0,1fr) 5ch 6ch}.steps{grid-template-columns:1fr}.steps .after{grid-column:1}}
 @media(max-width:350px){header nav{font-size:14px}.screen{max-height:560px}.screen .short{white-space:pre-wrap}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
