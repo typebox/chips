@@ -1,0 +1,1929 @@
+From 2b1b1bac1fdb9fd7922b994438fb9b729edd9c14 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 02:21:50 +1100
+Subject: [PATCH 1/2] Day 24, try 1: add chips ask and chips reply in the crate
+ chips-ask
+
+- chips ask sends the bytes of one request once with ureq (rustls, no redirect, no proxy,
+  a 10 minute limit, a reply of at most 16 MiB). It writes the record before the call and
+  checks it as chips reply does.
+- chips reply checks the six lines of record.txt and the two fingerprints, and prints the
+  text of a complete reply.
+- Unit tests: a reply of 15 MiB and one of exactly 16 MiB are kept and printed, one of
+  16 MiB + 1 is refused and leaves no reply.json, the key is in no record file and in no
+  message, and a missing key makes no record folder.
+- Checks run: CHIPS_DAY=24 cargo test --offline -q -p chips --test days (passed);
+  cargo test --offline -q --workspace (passed, all days and all unit tests);
+  cargo fmt --check (passed); cargo clippy --offline --all-targets -- -D warnings (passed).
+- Not run: the cases with linux.sh (this machine is Windows), and HTTPS to a real service.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                      | 346 ++++++++++++++++++++++++++++++++
+ crates/chips-ask/Cargo.toml     |  16 ++
+ crates/chips-ask/src/address.rs | 104 ++++++++++
+ crates/chips-ask/src/ask.rs     | 266 ++++++++++++++++++++++++
+ crates/chips-ask/src/call.rs    |  55 +++++
+ crates/chips-ask/src/key.rs     |  44 ++++
+ crates/chips-ask/src/lib.rs     |  82 ++++++++
+ crates/chips-ask/src/record.rs  | 164 +++++++++++++++
+ crates/chips-ask/src/reply.rs   |  88 ++++++++
+ crates/chips-ask/src/text.rs    |  92 +++++++++
+ crates/chips/Cargo.toml         |   1 +
+ crates/chips/src/main.rs        |   4 +-
+ 12 files changed, 1261 insertions(+), 1 deletion(-)
+ create mode 100644 crates/chips-ask/Cargo.toml
+ create mode 100644 crates/chips-ask/src/address.rs
+ create mode 100644 crates/chips-ask/src/ask.rs
+ create mode 100644 crates/chips-ask/src/call.rs
+ create mode 100644 crates/chips-ask/src/key.rs
+ create mode 100644 crates/chips-ask/src/lib.rs
+ create mode 100644 crates/chips-ask/src/record.rs
+ create mode 100644 crates/chips-ask/src/reply.rs
+ create mode 100644 crates/chips-ask/src/text.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index abf7198f..7d19cbfa 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2,6 +2,34 @@
+ # It is not intended for manual editing.
+ version = 4
+ 
++[[package]]
++name = "aws-lc-rs"
++version = "1.20.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8"
++dependencies = [
++ "aws-lc-sys",
++ "zeroize",
++]
++
++[[package]]
++name = "aws-lc-sys"
++version = "0.48.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"
++dependencies = [
++ "cc",
++ "cmake",
++ "dunce",
++ "pkg-config",
++]
++
++[[package]]
++name = "base64"
++version = "0.23.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
++
+ [[package]]
+ name = "block-buffer"
+ version = "0.12.3"
+@@ -11,6 +39,24 @@ dependencies = [
+  "hybrid-array",
+ ]
+ 
++[[package]]
++name = "bytes"
++version = "1.12.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
++
++[[package]]
++name = "cc"
++version = "1.15.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
++dependencies = [
++ "find-msvc-tools",
++ "jobserver",
++ "libc",
++ "shlex",
++]
++
+ [[package]]
+ name = "cfg-if"
+ version = "1.0.5"
+@@ -22,6 +68,7 @@ name = "chips"
+ version = "0.0.0"
+ dependencies = [
+  "chips-approvals",
++ "chips-ask",
+  "chips-core",
+  "chips-debts",
+  "chips-dotnet-tests",
+@@ -53,6 +100,16 @@ dependencies = [
+  "chips-tests",
+ ]
+ 
++[[package]]
++name = "chips-ask"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-plugin",
++ "serde_json",
++ "ureq",
++]
++
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
+@@ -204,6 +261,15 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "cmake"
++version = "0.1.58"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
++dependencies = [
++ "cc",
++]
++
+ [[package]]
+ name = "cpufeatures"
+ version = "0.3.2"
+@@ -258,6 +324,12 @@ dependencies = [
+  "crypto-common",
+ ]
+ 
++[[package]]
++name = "dunce"
++version = "1.0.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
++
+ [[package]]
+ name = "ed25519"
+ version = "3.0.0"
+@@ -285,6 +357,50 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
+ 
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
++
++[[package]]
++name = "getrandom"
++version = "0.2.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "wasi",
++]
++
++[[package]]
++name = "getrandom"
++version = "0.4.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
++dependencies = [
++ "cfg-if",
++ "libc",
++ "r-efi",
++]
++
++[[package]]
++name = "http"
++version = "1.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
++dependencies = [
++ "bytes",
++ "itoa",
++]
++
++[[package]]
++name = "httparse"
++version = "1.10.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
++
+ [[package]]
+ name = "hybrid-array"
+ version = "0.4.16"
+@@ -300,18 +416,52 @@ version = "1.0.19"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+ 
++[[package]]
++name = "jobserver"
++version = "0.1.36"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
++dependencies = [
++ "getrandom 0.4.4",
++ "libc",
++]
++
+ [[package]]
+ name = "libc"
+ version = "0.2.192"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+ 
++[[package]]
++name = "log"
++version = "0.4.35"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
++
+ [[package]]
+ name = "memchr"
+ version = "2.8.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+ 
++[[package]]
++name = "once_cell"
++version = "1.21.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
++
++[[package]]
++name = "percent-encoding"
++version = "2.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
++
++[[package]]
++name = "pkg-config"
++version = "0.3.34"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
++
+ [[package]]
+ name = "proc-macro2"
+ version = "1.0.113"
+@@ -330,6 +480,26 @@ dependencies = [
+  "proc-macro2",
+ ]
+ 
++[[package]]
++name = "r-efi"
++version = "7.2.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
++
++[[package]]
++name = "ring"
++version = "0.17.14"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
++dependencies = [
++ "cc",
++ "cfg-if",
++ "getrandom 0.2.17",
++ "libc",
++ "untrusted",
++ "windows-sys",
++]
++
+ [[package]]
+ name = "rustc_version"
+ version = "0.4.1"
+@@ -339,6 +509,42 @@ dependencies = [
+  "semver",
+ ]
+ 
++[[package]]
++name = "rustls"
++version = "0.23.49"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
++dependencies = [
++ "aws-lc-rs",
++ "log",
++ "once_cell",
++ "rustls-pki-types",
++ "rustls-webpki",
++ "subtle",
++ "zeroize",
++]
++
++[[package]]
++name = "rustls-pki-types"
++version = "1.16.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
++dependencies = [
++ "zeroize",
++]
++
++[[package]]
++name = "rustls-webpki"
++version = "0.103.17"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
++dependencies = [
++ "aws-lc-rs",
++ "ring",
++ "rustls-pki-types",
++ "untrusted",
++]
++
+ [[package]]
+ name = "semver"
+ version = "1.0.28"
+@@ -398,6 +604,12 @@ dependencies = [
+  "digest",
+ ]
+ 
++[[package]]
++name = "shlex"
++version = "2.0.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
++
+ [[package]]
+ name = "signature"
+ version = "3.0.0"
+@@ -444,6 +656,140 @@ version = "1.0.27"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+ 
++[[package]]
++name = "untrusted"
++version = "0.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
++
++[[package]]
++name = "ureq"
++version = "3.6.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
++dependencies = [
++ "base64",
++ "log",
++ "percent-encoding",
++ "rustls",
++ "rustls-pki-types",
++ "ureq-proto",
++ "utf8-zero",
++ "webpki-roots",
++]
++
++[[package]]
++name = "ureq-proto"
++version = "0.7.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
++dependencies = [
++ "base64",
++ "http",
++ "httparse",
++ "log",
++]
++
++[[package]]
++name = "utf8-zero"
++version = "0.8.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
++
++[[package]]
++name = "wasi"
++version = "0.11.1+wasi-snapshot-preview1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
++
++[[package]]
++name = "webpki-roots"
++version = "1.0.12"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
++dependencies = [
++ "rustls-pki-types",
++]
++
++[[package]]
++name = "windows-sys"
++version = "0.52.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
++dependencies = [
++ "windows-targets",
++]
++
++[[package]]
++name = "windows-targets"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++dependencies = [
++ "windows_aarch64_gnullvm",
++ "windows_aarch64_msvc",
++ "windows_i686_gnu",
++ "windows_i686_gnullvm",
++ "windows_i686_msvc",
++ "windows_x86_64_gnu",
++ "windows_x86_64_gnullvm",
++ "windows_x86_64_msvc",
++]
++
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
++
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
++
++[[package]]
++name = "windows_i686_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++
++[[package]]
++name = "windows_i686_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
++
++[[package]]
++name = "windows_i686_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++
++[[package]]
++name = "zeroize"
++version = "1.9.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
++
+ [[package]]
+ name = "zmij"
+ version = "1.0.23"
+diff --git a/crates/chips-ask/Cargo.toml b/crates/chips-ask/Cargo.toml
+new file mode 100644
+index 00000000..00c61419
+--- /dev/null
++++ b/crates/chips-ask/Cargo.toml
+@@ -0,0 +1,16 @@
++[package]
++name = "chips-ask"
++description = "The commands chips ask and chips reply: one call of a model, kept as a record, and the text of the record again"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-plugin = { path = "../chips-plugin" }
++serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
++ureq = { version = "3", default-features = false, features = ["rustls"] }
+diff --git a/crates/chips-ask/src/address.rs b/crates/chips-ask/src/address.rs
+new file mode 100644
+index 00000000..8e8c948d
+--- /dev/null
++++ b/crates/chips-ask/src/address.rs
+@@ -0,0 +1,104 @@
++//! The address that `chips ask` calls, and that a record keeps. It has one of two forms, and each
++//! other text is refused, so that no library can read it as another address.
++
++/// Whether `text` is an address that chips calls: `https://<computer>[:<port>]/<path>`, or
++/// `http://127.0.0.1[:<port>]/<path>`, which is this computer.
++pub fn is_address(text: &str) -> bool {
++    let (secure, rest) = if let Some(rest) = text.strip_prefix("https://") {
++        (true, rest)
++    } else if let Some(rest) = text.strip_prefix("http://") {
++        (false, rest)
++    } else {
++        return false;
++    };
++    // The path starts at the first `/`, so a `:` after it is never a port.
++    let Some(at) = rest.find('/') else {
++        return false;
++    };
++    let (authority, path) = (&rest[..at], &rest[at + 1..]);
++    let (computer, port) = match authority.split_once(':') {
++        Some((computer, port)) => (computer, Some(port)),
++        None => (authority, None),
++    };
++    // Plain `http` goes only to this computer, so the text of a key never leaves it.
++    let computer_is_clear = if secure {
++        is_computer(computer)
++    } else {
++        computer == "127.0.0.1"
++    };
++    computer_is_clear && port.is_none_or(is_port) && is_path(path)
++}
++
++/// One or more ASCII letters, digits, `.` and `-`.
++fn is_computer(text: &str) -> bool {
++    !text.is_empty()
++        && text
++            .bytes()
++            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
++}
++
++/// A number from 1 to 65535, with no 0 before it. `0443` is refused, and so is `0`.
++fn is_port(text: &str) -> bool {
++    !text.is_empty()
++        && !text.starts_with('0')
++        && text.bytes().all(|b| b.is_ascii_digit())
++        && text.parse::<u16>().is_ok()
++}
++
++/// The path after the first `/`. It may be empty, and it has only these characters: ASCII letters
++/// and digits, `/`, `.`, `-`, `_`, `~` and `:`. No part between two `/`, or after the last one, is
++/// `.` or `..`, because some libraries change such a path.
++fn is_path(text: &str) -> bool {
++    text.bytes()
++        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b'~' | b':'))
++        && text.split('/').all(|part| part != "." && part != "..")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::is_address;
++
++    #[test]
++    fn the_two_forms_are_clear_and_the_rest_is_not() {
++        for clear in [
++            "https://api.anthropic.com/v1/messages",
++            "https://example.com:8443/",
++            "https://a-b.c:1/",
++            "http://127.0.0.1/v1",
++            "http://127.0.0.1:65535/v1/messages",
++            "https://h/~a_b:c/d-e.f",
++            "https://h//x",
++        ] {
++            assert!(is_address(clear), "{clear}");
++        }
++        for wrong in [
++            "",
++            "https://",
++            "https://h",
++            "https://h:/v1",
++            "https://h:0/v1",
++            "https://h:0443/v1",
++            "https://h:65536/v1",
++            "https://h:1+/v1",
++            "https://user@h/v1",
++            "https://h/v1?x=1",
++            "https://h/v1#x",
++            "https://h/%41",
++            "https://h/v1/.",
++            "https://h/./v1",
++            "https://h/../v1",
++            "https://h/v1/..",
++            "https://h/a=b",
++            "https://h/a@b",
++            "HTTPS://h/v1",
++            "ftp://h/v1",
++            "http://localhost/v1",
++            "http://127.0.0.2/v1",
++            "http://example.com/v1",
++            "https://h_x/v1",
++            "https://h:1:2/v1",
++        ] {
++            assert!(!is_address(wrong), "{wrong}");
++        }
++    }
++}
+diff --git a/crates/chips-ask/src/ask.rs b/crates/chips-ask/src/ask.rs
+new file mode 100644
+index 00000000..18c56315
+--- /dev/null
++++ b/crates/chips-ask/src/ask.rs
+@@ -0,0 +1,266 @@
++//! The command `chips ask <address> <request> <record>`. It keeps the record before it makes the
++//! call, and it writes the reply before it prints anything. Then it checks the record as
++//! `chips reply` does, so the text that it prints is the text that a later `chips reply` prints.
++
++use crate::address::is_address;
++use crate::call::send;
++use crate::key;
++use crate::record::record_text;
++use crate::reply::{check, read_file};
++use chips_core::sha256_hex;
++use chips_plugin::{Exit, report};
++use serde_json::Value;
++use std::ffi::{OsStr, OsString};
++use std::fs::{self, OpenOptions};
++use std::io::{self, Write};
++use std::path::Path;
++
++/// Runs the command with the arguments after its name. `key` is the value of the environment
++/// variable, which the caller reads, so that a test can give another one.
++///
++/// # Errors
++///
++/// The error of writing to `out` or `err`, or of a file that cannot be checked, as `chips` shows it.
++pub fn run(
++    args: &[OsString],
++    key: Option<&OsStr>,
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    let [address, request, record] = args else {
++        writeln!(err, "chips: usage: {}", crate::ASK_USAGE)?;
++        return Ok(Exit::Usage);
++    };
++    // The address comes first, so a wrong one never reads a file or uses the key.
++    let Some(address) = address.to_str().filter(|text| is_address(text)) else {
++        let reason =
++            "it is not https://<computer>[:<port>]/<path>, nor http://127.0.0.1[:<port>]/<path>";
++        writeln!(err, "address: {reason}")?;
++        return Ok(Exit::Usage);
++    };
++    let secret = match key::check(key) {
++        Ok(secret) => secret,
++        Err(reason) => {
++            writeln!(err, "{}: {reason}", key::VARIABLE)?;
++            return Ok(Exit::Error);
++        }
++    };
++    let body = match read_request(request) {
++        Ok(body) => body,
++        Err(line) => return report(err, &[line]),
++    };
++    let shown = record.to_string_lossy().into_owned();
++    let dir = Path::new(record);
++    // A folder that is already there is refused, so a record is never written over.
++    if let Err(e) = fs::create_dir(dir) {
++        return report(err, &[format!("{shown}: {e}")]);
++    }
++    let request_sha256 = sha256_hex(&body[..])?;
++    if let Err(e) = write_new(&dir.join("request.json"), &body) {
++        return report(err, &[format!("{shown}/request.json: {e}")]);
++    }
++    let call = match send(address, secret, &body) {
++        Ok(call) => call,
++        Err(reason) => return report(err, &[format!("{address}: {reason}")]),
++    };
++    let reply_sha256 = sha256_hex(&call.body[..])?;
++    if let Err(e) = write_new(&dir.join("reply.json"), &call.body) {
++        return report(err, &[format!("{shown}/reply.json: {e}")]);
++    }
++    let text = record_text(address, &request_sha256, call.status, &reply_sha256);
++    if let Err(e) = write_new(&dir.join("record.txt"), text.as_bytes()) {
++        return report(err, &[format!("{shown}/record.txt: {e}")]);
++    }
++    check(record.as_os_str(), out, err)
++}
++
++/// The bytes of the request, when they are one JSON object in UTF-8. They are sent as they are.
++fn read_request(path: &OsStr) -> Result<Vec<u8>, String> {
++    let shown = path.to_string_lossy().into_owned();
++    let bytes = read_file(Path::new(path), &shown)?;
++    let is_object = std::str::from_utf8(&bytes)
++        .ok()
++        .and_then(|text| serde_json::from_str::<Value>(text).ok())
++        .is_some_and(|value| value.is_object());
++    if !is_object {
++        return Err(format!("{shown}: it is not one JSON object in UTF-8"));
++    }
++    Ok(bytes)
++}
++
++/// Writes a new file and waits until its bytes are on the disk, so that a record which chips has
++/// written before a call is there when the call starts.
++fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
++    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
++    file.write_all(bytes)?;
++    file.sync_all()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::run;
++    use std::ffi::{OsStr, OsString};
++    use std::fs;
++    use std::io::{Read, Write};
++    use std::net::TcpListener;
++    use std::path::{Path, PathBuf};
++    use std::thread;
++
++    const HEAD: &[u8] =
++        br#"{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":""#;
++    const TAIL: &[u8] = br#""}]}"#;
++
++    /// A reply of exactly `len` bytes, with one text of the rest.
++    fn reply_of(len: usize) -> Vec<u8> {
++        let mut body = HEAD.to_vec();
++        body.resize(len - TAIL.len(), b'a');
++        body.extend_from_slice(TAIL);
++        body
++    }
++
++    /// A false server that takes one call, reads its body, and gives back `body` with the status
++    /// 200. It returns the address, and the thread that serves the one call.
++    fn serve_once(body: Vec<u8>) -> (String, thread::JoinHandle<()>) {
++        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++        let address = format!("http://{}/v1/messages", listener.local_addr().unwrap());
++        let handle = thread::spawn(move || {
++            let (mut stream, _) = listener.accept().unwrap();
++            let mut got = Vec::new();
++            let mut part = [0; 8192];
++            loop {
++                let n = stream.read(&mut part).unwrap_or(0);
++                got.extend_from_slice(&part[..n]);
++                let Some(head) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
++                    if n == 0 {
++                        return;
++                    }
++                    continue;
++                };
++                let text = String::from_utf8_lossy(&got[..head]).to_lowercase();
++                let length = text
++                    .lines()
++                    .find_map(|line| line.strip_prefix("content-length:"))
++                    .map_or(0, |n| n.trim().parse::<usize>().unwrap());
++                if got.len() >= head + 4 + length || n == 0 {
++                    break;
++                }
++            }
++            // The client may stop reading a reply that is too large, so a write error is not ours.
++            let head = format!(
++                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
++                body.len()
++            );
++            let _ = stream.write_all(head.as_bytes());
++            let _ = stream.write_all(&body);
++        });
++        (address, handle)
++    }
++
++    fn scratch(name: &str) -> PathBuf {
++        let dir = std::env::temp_dir().join(format!("chips-ask-{}-{name}", std::process::id()));
++        let _ = fs::remove_dir_all(&dir);
++        fs::create_dir_all(&dir).unwrap();
++        fs::write(dir.join("request.json"), br#"{"model":"m","messages":[]}"#).unwrap();
++        dir
++    }
++
++    fn words(items: &[&str]) -> Vec<OsString> {
++        items.iter().map(OsString::from).collect()
++    }
++
++    #[test]
++    fn a_reply_of_15_mib_and_one_of_exactly_16_mib_are_kept_and_printed() {
++        for len in [15 << 20, 16 << 20] {
++            let dir = scratch(&format!("big-{len}"));
++            let (address, server) = serve_once(reply_of(len));
++            let record = dir.join("record");
++            let args = words(&[
++                "ask",
++                &address,
++                &dir.join("request.json").to_string_lossy(),
++                &record.to_string_lossy(),
++            ]);
++            let (mut out, mut err) = (Vec::new(), Vec::new());
++            let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
++            server.join().unwrap();
++            assert_eq!(
++                exit,
++                chips_plugin::Exit::Pass,
++                "{}",
++                String::from_utf8_lossy(&err)
++            );
++            let text_len = len - HEAD.len() - TAIL.len();
++            assert_eq!(out.len(), text_len + 1);
++            assert_eq!(
++                fs::metadata(record.join("reply.json")).unwrap().len(),
++                len as u64
++            );
++            fs::remove_dir_all(&dir).unwrap();
++        }
++    }
++
++    #[test]
++    fn a_reply_of_more_than_16_mib_is_no_reply_and_the_record_stops_before_it() {
++        let dir = scratch("too-large");
++        let (address, server) = serve_once(reply_of((16 << 20) + 1));
++        let record = dir.join("record");
++        let args = words(&[
++            "ask",
++            &address,
++            &dir.join("request.json").to_string_lossy(),
++            &record.to_string_lossy(),
++        ]);
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
++        server.join().unwrap();
++        assert_eq!(exit, chips_plugin::Exit::Error);
++        assert!(out.is_empty());
++        let err = String::from_utf8(err).unwrap();
++        assert!(err.starts_with(&format!("{address}: ")), "{err}");
++        assert!(record.join("request.json").is_file());
++        assert!(!record.join("reply.json").exists());
++        assert!(!record.join("record.txt").exists());
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn the_key_is_never_in_a_record_or_a_message() {
++        let dir = scratch("key");
++        let (address, server) = serve_once(reply_of(1 << 10));
++        let record = dir.join("record");
++        let args = words(&[
++            "ask",
++            &address,
++            &dir.join("request.json").to_string_lossy(),
++            &record.to_string_lossy(),
++        ]);
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let secret = "secret-key-text-0123";
++        let exit = run(&args[1..], Some(OsStr::new(secret)), &mut out, &mut err).unwrap();
++        server.join().unwrap();
++        assert_eq!(exit, chips_plugin::Exit::Pass);
++        assert!(!String::from_utf8_lossy(&err).contains(secret));
++        for file in ["request.json", "reply.json", "record.txt"] {
++            let bytes = fs::read(record.join(file)).unwrap();
++            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
++        }
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn a_missing_key_makes_no_record_folder() {
++        let dir = scratch("no-key");
++        let record = dir.join("record");
++        let args = words(&[
++            "ask",
++            "https://example.com/v1",
++            "x",
++            &record.to_string_lossy(),
++        ]);
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = run(&args[1..], None, &mut out, &mut err).unwrap();
++        assert_eq!(exit, chips_plugin::Exit::Error);
++        assert!(!Path::new(&record).exists());
++        fs::remove_dir_all(&dir).unwrap();
++    }
++}
+diff --git a/crates/chips-ask/src/call.rs b/crates/chips-ask/src/call.rs
+new file mode 100644
+index 00000000..3ddbd43c
+--- /dev/null
++++ b/crates/chips-ask/src/call.rs
+@@ -0,0 +1,55 @@
++//! The one call of `chips ask`: one `POST` with the bytes of the request, and the whole reply. chips
++//! sends it once, follows no redirect, and uses no proxy, so the key goes only to the address given.
++
++use crate::{MAX_FILE, VERSION};
++use std::time::Duration;
++
++/// The time for the whole call: from the request until the last byte of the reply.
++const TIMEOUT: Duration = Duration::from_secs(600);
++
++/// What came back: the status, and each byte of the body. The body is the reply that is kept.
++pub struct Reply {
++    /// The number with which the service answered, such as 200.
++    pub status: u16,
++    /// The bytes of the body, as they came.
++    pub body: Vec<u8>,
++}
++
++/// Sends `request` to `address` with the key, and reads the whole body.
++///
++/// A status that is not 200 is a reply too, so it is returned and not an error. Only a call that
++/// gives no complete reply is an error: no connection, a cut body, or a reply of more than 16 MiB.
++///
++/// # Errors
++///
++/// The words of the library for a call that gave no complete reply.
++pub fn send(address: &str, key: &str, request: &[u8]) -> Result<Reply, String> {
++    let config = ureq::Agent::config_builder()
++        // The status is read like any other, so a refusal of the service is kept in the record.
++        .http_status_as_error(false)
++        // A redirect is never followed: the address of the service is the one in the record.
++        .max_redirects(0)
++        .max_redirects_will_error(false)
++        // No proxy, even when the environment names one, so the key goes to the address only.
++        .proxy(None)
++        // chips asks for no compressed reply. This build of the library has no code to read one.
++        .accept_encoding("identity")
++        .timeout_global(Some(TIMEOUT))
++        .build();
++    let agent = ureq::Agent::new_with_config(config);
++    let mut reply = agent
++        .post(address)
++        .header("content-type", "application/json")
++        .header("anthropic-version", VERSION)
++        .header("x-api-key", key)
++        .send(request)
++        .map_err(|e| e.to_string())?;
++    let status = reply.status().as_u16();
++    let body = reply
++        .body_mut()
++        .with_config()
++        .limit(MAX_FILE as u64)
++        .read_to_vec()
++        .map_err(|e| e.to_string())?;
++    Ok(Reply { status, body })
++}
+diff --git a/crates/chips-ask/src/key.rs b/crates/chips-ask/src/key.rs
+new file mode 100644
+index 00000000..b596bfbf
+--- /dev/null
++++ b/crates/chips-ask/src/key.rs
+@@ -0,0 +1,44 @@
++//! The API key of `chips ask`. It comes from one environment variable. chips sends it in one header
++//! and never prints it, so a message shows only that the key is wrong.
++
++use std::ffi::OsStr;
++
++/// The name of the environment variable that holds the API key.
++pub const VARIABLE: &str = "ANTHROPIC_API_KEY";
++
++/// The key, when the value of the variable is one or more characters from `!` to `~`. Those are
++/// the only characters that a header can hold.
++///
++/// # Errors
++///
++/// A reason in words, when the variable is not there, is not UTF-8, is empty, or has another
++/// character.
++pub fn check(value: Option<&OsStr>) -> Result<&str, &'static str> {
++    let Some(value) = value else {
++        return Err("it is not set");
++    };
++    let Some(key) = value.to_str() else {
++        return Err("it has a character that is not from ! to ~");
++    };
++    if key.is_empty() || !key.bytes().all(|b| matches!(b, b'!'..=b'~')) {
++        return Err("it must have one character or more, each from ! to ~");
++    }
++    Ok(key)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::check;
++    use std::ffi::OsStr;
++
++    #[test]
++    fn a_key_is_the_characters_from_bang_to_tilde() {
++        assert_eq!(check(Some(OsStr::new("sk-a!~"))), Ok("sk-a!~"));
++        assert!(check(Some(OsStr::new(""))).is_err());
++        assert!(check(Some(OsStr::new("a b"))).is_err());
++        assert!(check(Some(OsStr::new("a\n"))).is_err());
++        assert!(check(Some(OsStr::new("\u{7f}"))).is_err());
++        assert!(check(Some(OsStr::new("é"))).is_err());
++        assert!(check(None).is_err());
++    }
++}
+diff --git a/crates/chips-ask/src/lib.rs b/crates/chips-ask/src/lib.rs
+new file mode 100644
+index 00000000..47cae4af
+--- /dev/null
++++ b/crates/chips-ask/src/lib.rs
+@@ -0,0 +1,82 @@
++//! The commands of day 24. `chips ask <address> <request> <record>` sends the bytes of one request
++//! to a model, keeps a record of the call, and prints the text of the reply when it is complete.
++//! `chips reply <record>` checks a record and prints the same text again. It sends nothing.
++//!
++//! A reply is not an answer: chips does not say that its text is true. It says only that the text
++//! is in the record, and that the record is the one that was sent.
++
++mod address;
++mod ask;
++mod call;
++mod key;
++mod record;
++mod reply;
++mod text;
++
++use chips_plugin::{Exit, Plugin};
++use std::ffi::OsString;
++use std::io::{self, Write};
++
++/// The version of the service, which chips sends in the header `anthropic-version`, and writes in
++/// each record.
++pub const VERSION: &str = "2026-10-21";
++
++/// The largest file that chips reads, and the largest reply: 16 MiB.
++const MAX_FILE: usize = 16 << 20;
++
++/// The words of the command line of `chips ask`, as the help and the usage show them.
++const ASK_USAGE: &str = "chips ask <address> <request> <record>";
++
++/// The words of the command line of `chips reply`.
++const REPLY_USAGE: &str = "chips reply <record>";
++
++/// The plugin of `chips ask`.
++pub struct Ask;
++
++impl Plugin for Ask {
++    fn name(&self) -> &'static str {
++        "ask"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Send one request to a model, keep its record, and print the text of a complete reply"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {ASK_USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let key = std::env::var_os(key::VARIABLE);
++        ask::run(args, key.as_deref(), out, err)
++    }
++}
++
++/// The plugin of `chips reply`.
++pub struct Reply;
++
++impl Plugin for Reply {
++    fn name(&self) -> &'static str {
++        "reply"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Check a record of a call to a model, and print the text of its reply again"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {REPLY_USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [record] = args else {
++            writeln!(err, "chips: usage: {REPLY_USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        reply::check(record, out, err)
++    }
++}
+diff --git a/crates/chips-ask/src/record.rs b/crates/chips-ask/src/record.rs
+new file mode 100644
+index 00000000..cb44c8dd
+--- /dev/null
++++ b/crates/chips-ask/src/record.rs
+@@ -0,0 +1,164 @@
++//! The file `record.txt` of a record. It has exactly six lines, each with its line end, and it says
++//! how the other two files belong together. Each line is checked on its own, so the first wrong
++//! line is the one that the message names.
++
++use crate::VERSION;
++use crate::address::is_address;
++use chips_core::{Refusal, is_fingerprint};
++
++/// The values of a record, as the six lines of `record.txt` give them.
++#[derive(Debug, PartialEq, Eq)]
++pub struct Record<'a> {
++    /// The address that the call went to, as the text of the line `address`.
++    pub address: &'a str,
++    /// The fingerprint of `request.json`.
++    pub request_sha256: &'a str,
++    /// The number with which the service answered, such as 200.
++    pub status: u16,
++    /// The fingerprint of `reply.json`.
++    pub reply_sha256: &'a str,
++}
++
++/// The bytes of `record.txt` for these values. Each line ends with one `\n`.
++pub fn record_text(address: &str, request_sha256: &str, status: u16, reply_sha256: &str) -> String {
++    format!(
++        "record: 1\naddress: {address}\nversion: {VERSION}\nrequest-sha256: {request_sha256}\nstatus: {status}\nreply-sha256: {reply_sha256}\n"
++    )
++}
++
++/// Reads `record.txt`, and checks each of its six lines, and that nothing comes after them.
++///
++/// # Errors
++///
++/// A [`Refusal`] with the number of the first wrong line. A line that is missing, or has no line
++/// end, is wrong too.
++pub fn read_record(text: &[u8]) -> Result<Record<'_>, Refusal> {
++    let mut rest = text;
++    if take_line(&mut rest, 1)? != "record: 1" {
++        return Err(wrong(1, "the first line is not record: 1"));
++    }
++    let address = field(
++        &mut rest,
++        2,
++        "address: ",
++        is_address,
++        "the address is not clear",
++    )?;
++    if take_line(&mut rest, 3)? != format!("version: {VERSION}") {
++        return Err(wrong(3, "the version is not the version of this form"));
++    }
++    let request_sha256 = field(
++        &mut rest,
++        4,
++        "request-sha256: ",
++        is_fingerprint_text,
++        FINGERPRINT,
++    )?;
++    let status = field(&mut rest, 5, "status: ", is_status, STATUS)?
++        .parse::<u16>()
++        .map_err(|_| wrong(5, STATUS))?;
++    let reply_sha256 = field(
++        &mut rest,
++        6,
++        "reply-sha256: ",
++        is_fingerprint_text,
++        FINGERPRINT,
++    )?;
++    if !rest.is_empty() {
++        return Err(wrong(7, "there is a line after the sixth line"));
++    }
++    Ok(Record {
++        address,
++        request_sha256,
++        status,
++        reply_sha256,
++    })
++}
++
++const FINGERPRINT: &str = "the fingerprint is not 64 characters from 0 to 9 and a to f";
++const STATUS: &str = "the status is not three digits, and the first one is not 0";
++
++fn wrong(line: usize, reason: &'static str) -> Refusal {
++    Refusal::Line { line, reason }
++}
++
++/// Takes the next line from `rest`, without its line end, and moves `rest` past it. A line without
++/// a line end is the line that is missing, or that has no end.
++fn take_line<'a>(rest: &mut &'a [u8], number: usize) -> Result<&'a str, Refusal> {
++    let Some(at) = rest.iter().position(|&b| b == b'\n') else {
++        return Err(wrong(number, "the line is missing, or it has no line end"));
++    };
++    let (line, after) = (&rest[..at], &rest[at + 1..]);
++    *rest = after;
++    std::str::from_utf8(line).map_err(|_| wrong(number, "the line is not UTF-8"))
++}
++
++/// Takes a line that starts with `name`, and whose value `accepts`. It returns the value.
++fn field<'a>(
++    rest: &mut &'a [u8],
++    number: usize,
++    name: &str,
++    accepts: fn(&str) -> bool,
++    reason: &'static str,
++) -> Result<&'a str, Refusal> {
++    match take_line(rest, number)?.strip_prefix(name) {
++        Some(value) if accepts(value) => Ok(value),
++        _ => Err(wrong(number, reason)),
++    }
++}
++
++fn is_fingerprint_text(text: &str) -> bool {
++    is_fingerprint(text.as_bytes())
++}
++
++/// Three digits, and the first one is not 0.
++fn is_status(text: &str) -> bool {
++    text.len() == 3 && text.bytes().all(|b| b.is_ascii_digit()) && !text.starts_with('0')
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const SHA: &str = "c751fe7a82aabbebc1c5a4f3fd27c544fa0c1b1f2f0a9c26ebb2936738b3da29";
++
++    #[test]
++    fn a_record_text_reads_back_with_its_values() {
++        let text = record_text("https://h/v1", SHA, 200, SHA);
++        let record = read_record(text.as_bytes()).unwrap();
++        assert_eq!(
++            record,
++            Record {
++                address: "https://h/v1",
++                request_sha256: SHA,
++                status: 200,
++                reply_sha256: SHA,
++            }
++        );
++    }
++
++    #[test]
++    fn the_first_wrong_line_is_the_one_named() {
++        let good = record_text("https://h/v1", SHA, 200, SHA);
++        let lines: Vec<&str> = good.lines().collect();
++        let line = |n: usize, with: &str| {
++            let mut changed = lines.clone();
++            changed[n - 1] = with;
++            changed.iter().map(|l| format!("{l}\n")).collect::<String>()
++        };
++        let number = |text: String| match read_record(text.as_bytes()) {
++            Err(Refusal::Line { line, .. }) => line,
++            other => panic!("{other:?}"),
++        };
++        assert_eq!(number(line(2, "address: http://h/v1")), 2);
++        assert_eq!(
++            number(line(4, &format!("request-sha256: {}", &SHA[..63]))),
++            4
++        );
++        assert_eq!(number(line(5, "status: 0200")), 5);
++        assert_eq!(number(line(5, "status: 20")), 5);
++        assert_eq!(number(good.clone().replace('\n', "\r\n")), 1);
++        assert_eq!(number(good.trim_end_matches('\n').to_string()), 6);
++        assert_eq!(number(format!("{good}x\n")), 7);
++    }
++}
+diff --git a/crates/chips-ask/src/reply.rs b/crates/chips-ask/src/reply.rs
+new file mode 100644
+index 00000000..a9ae66f5
+--- /dev/null
++++ b/crates/chips-ask/src/reply.rs
+@@ -0,0 +1,88 @@
++//! The check of a record, which `chips reply` runs on a folder. `chips ask` runs the same check on
++//! the folder that it has just written, so that both commands always say the same.
++
++use crate::MAX_FILE;
++use crate::record::read_record;
++use crate::text::complete_text;
++use chips_core::{file_bytes, refusal_message, sha256_hex};
++use chips_plugin::{Exit, report};
++use std::ffi::OsStr;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// Checks the record in the folder `record`, in the order of the steps of the puzzle: the file
++/// `record.txt`, then the two fingerprints, then the reply. A wrong `record.txt` stops the check
++/// there. For the two files, each wrong one gets its line, so both are named.
++///
++/// # Errors
++///
++/// The error of writing the text to `out`.
++pub fn check(record: &OsStr, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++    let shown = record.to_string_lossy().into_owned();
++    let dir = Path::new(record);
++    let text = match read_file(&dir.join("record.txt"), &format!("{shown}/record.txt")) {
++        Ok(bytes) => bytes,
++        Err(line) => return report(err, &[line]),
++    };
++    let record = match read_record(&text) {
++        Ok(record) => record,
++        Err(refusal) => {
++            let line = refusal_message(format!("{shown}/record.txt"), &refusal);
++            return report(err, &[line]);
++        }
++    };
++    let request_name = format!("{shown}/request.json");
++    let reply_name = format!("{shown}/reply.json");
++    let request = read_file(&dir.join("request.json"), &request_name);
++    let reply = read_file(&dir.join("reply.json"), &reply_name);
++    let mut lines = Vec::new();
++    let request = kept_if_fingerprint(request, &request_name, record.request_sha256, &mut lines);
++    let reply = kept_if_fingerprint(reply, &reply_name, record.reply_sha256, &mut lines);
++    let (Some(_), Some(reply)) = (request, reply) else {
++        return report(err, &lines);
++    };
++    if record.status != 200 {
++        let line = format!("{reply_name}: the status is {}, not 200", record.status);
++        return report(err, &[line]);
++    }
++    match complete_text(&reply) {
++        Ok(text) => {
++            writeln!(out, "{text}")?;
++            Ok(Exit::Pass)
++        }
++        Err(reason) => report(err, &[format!("{reply_name}: {reason}")]),
++    }
++}
++
++/// Reads one file of a record, as a line of standard error when it cannot be read. `shown` is the
++/// path in the words of the message, such as `record/request.json`.
++pub(crate) fn read_file(path: &Path, shown: &str) -> Result<Vec<u8>, String> {
++    let bytes = file_bytes(path, MAX_FILE).map_err(|e| format!("{shown}: {e}"))?;
++    if bytes.len() > MAX_FILE {
++        return Err(format!("{shown}: it is larger than 16 MiB"));
++    }
++    Ok(bytes)
++}
++
++/// The bytes of a file when they have the fingerprint that the record keeps. Otherwise a line for
++/// the file is added to `lines`: its read error, or that its fingerprint is not the one kept.
++fn kept_if_fingerprint(
++    file: Result<Vec<u8>, String>,
++    shown: &str,
++    expected: &str,
++    lines: &mut Vec<String>,
++) -> Option<Vec<u8>> {
++    match file {
++        Ok(bytes) if sha256_hex(&bytes[..]).is_ok_and(|hex| hex == expected) => Some(bytes),
++        Ok(_) => {
++            lines.push(format!(
++                "{shown}: the fingerprint is not the one in record.txt"
++            ));
++            None
++        }
++        Err(line) => {
++            lines.push(line);
++            None
++        }
++    }
++}
+diff --git a/crates/chips-ask/src/text.rs b/crates/chips-ask/src/text.rs
+new file mode 100644
+index 00000000..0ce7f439
+--- /dev/null
++++ b/crates/chips-ask/src/text.rs
+@@ -0,0 +1,92 @@
++//! What makes a reply complete. chips prints the text of a reply only when the service says that
++//! the model came to its end, and the reply has exactly one text. Any other reply is refused, so
++//! that a text cut in the middle is never shown as a whole one.
++
++use serde_json::Value;
++
++/// The text of a reply, when the reply is complete. The reason for a reply that is not complete is
++/// a few words for the message of `chips reply`.
++///
++/// # Errors
++///
++/// A reason in words, for a reply that is not UTF-8, is not one JSON object, or does not have the
++/// form of a complete text.
++pub fn complete_text(reply: &[u8]) -> Result<String, &'static str> {
++    let text = std::str::from_utf8(reply).map_err(|_| "the reply is not UTF-8")?;
++    // serde_json refuses a byte order mark at the start, so a file with one is not JSON.
++    let Value::Object(object) =
++        serde_json::from_str::<Value>(text).map_err(|_| "the reply is not JSON")?
++    else {
++        return Err("the reply is not one JSON object");
++    };
++    if object.get("type").and_then(Value::as_str) != Some("message") {
++        return Err("the type of the reply is not message");
++    }
++    if object.get("stop_reason").and_then(Value::as_str) != Some("end_turn") {
++        return Err("the reply did not end, so its text may be cut or wait for a tool");
++    }
++    let Some(content) = object.get("content").and_then(Value::as_array) else {
++        return Err("the content of the reply is not a list");
++    };
++    // Each other thing in the list does not count, also when it is no object.
++    let mut texts = content
++        .iter()
++        .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"));
++    let (Some(block), None) = (texts.next(), texts.next()) else {
++        return Err("the content of the reply does not have exactly one text");
++    };
++    let Some(text) = block.get("text").and_then(Value::as_str) else {
++        return Err("the text of the reply is not a string");
++    };
++    if text.is_empty() {
++        return Err("the text of the reply is empty");
++    }
++    // A line end and a tab are part of a text. Each other control character is refused, because a
++    // reader would show it as something else, or not show it at all.
++    if text
++        .chars()
++        .any(|c| c.is_control() && c != '\n' && c != '\t')
++    {
++        return Err("the text of the reply has a control character");
++    }
++    Ok(text.to_string())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::complete_text;
++
++    fn reply(content: &str) -> String {
++        format!(r#"{{"type":"message","stop_reason":"end_turn","content":[{content}]}}"#)
++    }
++
++    #[test]
++    fn one_text_among_other_blocks_is_complete() {
++        let other = r#"{"type":"thinking","thinking":"","signature":"c2ln"}"#;
++        let text = r#"{"type":"text","text":"a\tb\nc"}"#;
++        let got = complete_text(reply(&format!("{other},7,{text}")).as_bytes());
++        assert_eq!(got.as_deref(), Ok("a\tb\nc"));
++    }
++
++    #[test]
++    fn a_text_that_is_not_complete_is_refused() {
++        let text = r#"{"type":"text","text":"x"}"#;
++        let refused = |r: String| complete_text(r.as_bytes()).unwrap_err();
++        assert_eq!(
++            refused(reply(&format!("{text},{text}"))),
++            "the content of the reply does not have exactly one text"
++        );
++        assert_eq!(
++            refused(reply(r#"{"type":"text","text":"a\u0085b"}"#)),
++            "the text of the reply has a control character"
++        );
++        assert_eq!(
++            refused(r#"{"type":"message","stop_reason":"max_tokens","content":[]}"#.into()),
++            "the reply did not end, so its text may be cut or wait for a tool"
++        );
++        assert_eq!(
++            refused(format!("\u{feff}{}", reply(text))),
++            "the reply is not JSON"
++        );
++    }
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index fd3f8e50..a7a76890 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -27,6 +27,7 @@ chips-dotnet-tests = { path = "../chips-dotnet-tests" }
+ chips-python-tests = { path = "../chips-python-tests" }
+ chips-words = { path = "../chips-words" }
+ chips-verdicts = { path = "../chips-verdicts" }
++chips-ask = { path = "../chips-ask" }
+ 
+ [dev-dependencies]
+ sha2 = { version = "0.11.3", default-features = false }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 7526bd56..456ec237 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -31,7 +31,7 @@ fn main() -> ExitCode {
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 23] = [
++    let plugins: [&dyn Plugin; 25] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -55,6 +55,8 @@ fn main() -> ExitCode {
+         &trace,
+         &check_trace,
+         &graph,
++        &chips_ask::Ask,
++        &chips_ask::Reply,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+From 4c14725df16ec7e8ac4e8cc16b2952cbfeeb3af0 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 02:47:36 +1100
+Subject: [PATCH 2/2] Day 24, try 2: repair the nine points of the review of
+ try 1
+
+- chips reply refuses an empty record name before it reads a file, with a line that starts
+  with /record.txt: and has no other line. A unit test checks it.
+- The crate comment says only what chips checks: the six lines, the two fingerprints and
+  the complete text. A person can write a record by hand.
+- The test of the key adds a call that fails after the key is sent (a server that closes at
+  once), and checks that the message is not empty and has no key. Planted a key leak in the
+  failing call: the test failed. Removed it.
+- The tests of ask check the exit code before they join the false server. The server waits
+  at most 20 s for a call. Planted a fault where chips returns before the call: three tests
+  failed in about 20 s, and none hung. Removed it.
+- send says when a cut body is an error, and that a body with no length and no parts ends
+  when the connection closes; then the JSON check sees the cut text.
+- Record no longer keeps the address: line 2 is still checked.
+- The stop_reason message says only that the stop_reason is not end_turn.
+- The key and ask comments say only what chips does. VERSION is private. The setting
+  max_redirects_will_error(false) is removed, because max_redirects(0) alone gives the same
+  result.
+- Checks run: cargo fmt --check (passed); cargo clippy --offline --all-targets -- -D warnings
+  (passed); CHIPS_DAY=24 cargo test --offline -q -p chips --test days (passed);
+  cargo test --offline -q --workspace (passed, all days and all unit tests, 11 in chips-ask).
+- Not run on this machine: the linux.sh cases (they ran on Linux in the coordinator's round).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-ask/src/ask.rs    | 150 +++++++++++++++++++--------------
+ crates/chips-ask/src/call.rs   |   8 +-
+ crates/chips-ask/src/key.rs    |   4 +-
+ crates/chips-ask/src/lib.rs    |   8 +-
+ crates/chips-ask/src/record.rs |   7 +-
+ crates/chips-ask/src/reply.rs  |  23 +++++
+ crates/chips-ask/src/text.rs   |   6 +-
+ 7 files changed, 130 insertions(+), 76 deletions(-)
+
+diff --git a/crates/chips-ask/src/ask.rs b/crates/chips-ask/src/ask.rs
+index 18c56315..a8206da2 100644
+--- a/crates/chips-ask/src/ask.rs
++++ b/crates/chips-ask/src/ask.rs
+@@ -1,6 +1,7 @@
+-//! The command `chips ask <address> <request> <record>`. It keeps the record before it makes the
+-//! call, and it writes the reply before it prints anything. Then it checks the record as
+-//! `chips reply` does, so the text that it prints is the text that a later `chips reply` prints.
++//! The command `chips ask <address> <request> <record>`. Before the call there are only the folder
++//! and `request.json`. After the call it writes `reply.json` and then `record.txt`, and then it
++//! checks the record as `chips reply` does, so the text that it prints is the text that a later
++//! `chips reply` prints.
+ 
+ use crate::address::is_address;
+ use crate::call::send;
+@@ -99,17 +100,23 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+ #[cfg(test)]
+ mod tests {
+     use super::run;
++    use chips_plugin::Exit;
+     use std::ffi::{OsStr, OsString};
+     use std::fs;
+     use std::io::{Read, Write};
+-    use std::net::TcpListener;
++    use std::net::{TcpListener, TcpStream};
+     use std::path::{Path, PathBuf};
+     use std::thread;
++    use std::time::{Duration, Instant};
+ 
+     const HEAD: &[u8] =
+         br#"{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":""#;
+     const TAIL: &[u8] = br#""}]}"#;
+ 
++    /// How long a false server waits for its call. chips makes the call at once, so only a bug
++    /// waits this long, and then the test fails instead of hanging.
++    const WAIT: Duration = Duration::from_secs(20);
++
+     /// A reply of exactly `len` bytes, with one text of the rest.
+     fn reply_of(len: usize) -> Vec<u8> {
+         let mut body = HEAD.to_vec();
+@@ -118,13 +125,36 @@ mod tests {
+         body
+     }
+ 
+-    /// A false server that takes one call, reads its body, and gives back `body` with the status
+-    /// 200. It returns the address, and the thread that serves the one call.
+-    fn serve_once(body: Vec<u8>) -> (String, thread::JoinHandle<()>) {
++    /// One connection, or none when no call came within `WAIT`.
++    fn accept_within(listener: &TcpListener) -> Option<TcpStream> {
++        listener.set_nonblocking(true).unwrap();
++        let until = Instant::now() + WAIT;
++        loop {
++            match listener.accept() {
++                Ok((stream, _)) => {
++                    // An accepted socket can keep the non-blocking mode of the listener.
++                    stream.set_nonblocking(false).unwrap();
++                    return Some(stream);
++                }
++                Err(_) if Instant::now() < until => thread::sleep(Duration::from_millis(5)),
++                Err(_) => return None,
++            }
++        }
++    }
++
++    /// A false server for one call. With `Some(body)` it reads the call and gives back `body` with
++    /// the status 200. With `None` it closes the connection at once, after the call came. It returns
++    /// the address, and the thread that serves the one call.
++    fn serve(reply: Option<Vec<u8>>) -> (String, thread::JoinHandle<()>) {
+         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+         let address = format!("http://{}/v1/messages", listener.local_addr().unwrap());
+         let handle = thread::spawn(move || {
+-            let (mut stream, _) = listener.accept().unwrap();
++            let Some(mut stream) = accept_within(&listener) else {
++                return;
++            };
++            let Some(body) = reply else {
++                return;
++            };
+             let mut got = Vec::new();
+             let mut part = [0; 8192];
+             loop {
+@@ -168,29 +198,34 @@ mod tests {
+         items.iter().map(OsString::from).collect()
+     }
+ 
++    /// Runs `chips ask` against `address`, with the request of `dir`, and the record `dir/record`.
++    fn ask(dir: &Path, address: &str, key: Option<&OsStr>) -> (Exit, Vec<u8>, Vec<u8>) {
++        let args = words(&[
++            "ask",
++            address,
++            &dir.join("request.json").to_string_lossy(),
++            &dir.join("record").to_string_lossy(),
++        ]);
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = run(&args[1..], key, &mut out, &mut err).unwrap();
++        (exit, out, err)
++    }
++
++    fn contains(bytes: &[u8], needle: &str) -> bool {
++        bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
++    }
++
+     #[test]
+     fn a_reply_of_15_mib_and_one_of_exactly_16_mib_are_kept_and_printed() {
+         for len in [15 << 20, 16 << 20] {
+             let dir = scratch(&format!("big-{len}"));
+-            let (address, server) = serve_once(reply_of(len));
+-            let record = dir.join("record");
+-            let args = words(&[
+-                "ask",
+-                &address,
+-                &dir.join("request.json").to_string_lossy(),
+-                &record.to_string_lossy(),
+-            ]);
+-            let (mut out, mut err) = (Vec::new(), Vec::new());
+-            let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
++            let (address, server) = serve(Some(reply_of(len)));
++            let (exit, out, err) = ask(&dir, &address, Some(OsStr::new("k")));
++            assert_eq!(exit, Exit::Pass, "{}", String::from_utf8_lossy(&err));
+             server.join().unwrap();
+-            assert_eq!(
+-                exit,
+-                chips_plugin::Exit::Pass,
+-                "{}",
+-                String::from_utf8_lossy(&err)
+-            );
+             let text_len = len - HEAD.len() - TAIL.len();
+             assert_eq!(out.len(), text_len + 1);
++            let record = dir.join("record");
+             assert_eq!(
+                 fs::metadata(record.join("reply.json")).unwrap().len(),
+                 len as u64
+@@ -202,21 +237,14 @@ mod tests {
+     #[test]
+     fn a_reply_of_more_than_16_mib_is_no_reply_and_the_record_stops_before_it() {
+         let dir = scratch("too-large");
+-        let (address, server) = serve_once(reply_of((16 << 20) + 1));
+-        let record = dir.join("record");
+-        let args = words(&[
+-            "ask",
+-            &address,
+-            &dir.join("request.json").to_string_lossy(),
+-            &record.to_string_lossy(),
+-        ]);
+-        let (mut out, mut err) = (Vec::new(), Vec::new());
+-        let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
++        let (address, server) = serve(Some(reply_of((16 << 20) + 1)));
++        let (exit, out, err) = ask(&dir, &address, Some(OsStr::new("k")));
++        assert_eq!(exit, Exit::Error);
+         server.join().unwrap();
+-        assert_eq!(exit, chips_plugin::Exit::Error);
+         assert!(out.is_empty());
+         let err = String::from_utf8(err).unwrap();
+         assert!(err.starts_with(&format!("{address}: ")), "{err}");
++        let record = dir.join("record");
+         assert!(record.join("request.json").is_file());
+         assert!(!record.join("reply.json").exists());
+         assert!(!record.join("record.txt").exists());
+@@ -225,42 +253,42 @@ mod tests {
+ 
+     #[test]
+     fn the_key_is_never_in_a_record_or_a_message() {
+-        let dir = scratch("key");
+-        let (address, server) = serve_once(reply_of(1 << 10));
+-        let record = dir.join("record");
+-        let args = words(&[
+-            "ask",
+-            &address,
+-            &dir.join("request.json").to_string_lossy(),
+-            &record.to_string_lossy(),
+-        ]);
+-        let (mut out, mut err) = (Vec::new(), Vec::new());
+         let secret = "secret-key-text-0123";
+-        let exit = run(&args[1..], Some(OsStr::new(secret)), &mut out, &mut err).unwrap();
++        // A good call: the key is in no file of the record, and in no message.
++        let dir = scratch("key-good");
++        let (address, server) = serve(Some(reply_of(1 << 10)));
++        let (exit, _, err) = ask(&dir, &address, Some(OsStr::new(secret)));
++        assert_eq!(exit, Exit::Pass, "{}", String::from_utf8_lossy(&err));
+         server.join().unwrap();
+-        assert_eq!(exit, chips_plugin::Exit::Pass);
+-        assert!(!String::from_utf8_lossy(&err).contains(secret));
++        assert!(!contains(&err, secret));
+         for file in ["request.json", "reply.json", "record.txt"] {
+-            let bytes = fs::read(record.join(file)).unwrap();
+-            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
++            let bytes = fs::read(dir.join("record").join(file)).unwrap();
++            assert!(!contains(&bytes, secret), "{file}");
+         }
+         fs::remove_dir_all(&dir).unwrap();
++
++        // A call that fails after the key was sent: the message still names the address, and it
++        // has no key in it.
++        let dir = scratch("key-failed");
++        let (address, server) = serve(None);
++        let (exit, out, err) = ask(&dir, &address, Some(OsStr::new(secret)));
++        assert_eq!(exit, Exit::Error);
++        server.join().unwrap();
++        assert!(out.is_empty());
++        let err = String::from_utf8_lossy(&err).into_owned();
++        assert!(err.starts_with(&format!("{address}: ")), "{err}");
++        assert!(err.len() > address.len() + 2, "{err}");
++        assert!(!err.contains(secret), "{err}");
++        assert!(!dir.join("record").join("reply.json").exists());
++        fs::remove_dir_all(&dir).unwrap();
+     }
+ 
+     #[test]
+     fn a_missing_key_makes_no_record_folder() {
+         let dir = scratch("no-key");
+-        let record = dir.join("record");
+-        let args = words(&[
+-            "ask",
+-            "https://example.com/v1",
+-            "x",
+-            &record.to_string_lossy(),
+-        ]);
+-        let (mut out, mut err) = (Vec::new(), Vec::new());
+-        let exit = run(&args[1..], None, &mut out, &mut err).unwrap();
+-        assert_eq!(exit, chips_plugin::Exit::Error);
+-        assert!(!Path::new(&record).exists());
++        let (exit, _, _) = ask(&dir, "https://example.com/v1", None);
++        assert_eq!(exit, Exit::Error);
++        assert!(!dir.join("record").exists());
+         fs::remove_dir_all(&dir).unwrap();
+     }
+ }
+diff --git a/crates/chips-ask/src/call.rs b/crates/chips-ask/src/call.rs
+index 3ddbd43c..4aaeeabf 100644
+--- a/crates/chips-ask/src/call.rs
++++ b/crates/chips-ask/src/call.rs
+@@ -17,8 +17,11 @@ pub struct Reply {
+ 
+ /// Sends `request` to `address` with the key, and reads the whole body.
+ ///
+-/// A status that is not 200 is a reply too, so it is returned and not an error. Only a call that
+-/// gives no complete reply is an error: no connection, a cut body, or a reply of more than 16 MiB.
++/// A status that is not 200 is a reply too, so it is returned and not an error. A call gives no
++/// reply when there is no connection, or when the body is cut and its length or its parts say how
++/// long it is, or when it is more than 16 MiB. A body with neither a length nor parts ends when the
++/// connection closes, so a connection that breaks there looks like the end of the reply. Then only
++/// the check of the JSON can see that the text is cut, and `chips` refuses that text.
+ ///
+ /// # Errors
+ ///
+@@ -29,7 +32,6 @@ pub fn send(address: &str, key: &str, request: &[u8]) -> Result<Reply, String> {
+         .http_status_as_error(false)
+         // A redirect is never followed: the address of the service is the one in the record.
+         .max_redirects(0)
+-        .max_redirects_will_error(false)
+         // No proxy, even when the environment names one, so the key goes to the address only.
+         .proxy(None)
+         // chips asks for no compressed reply. This build of the library has no code to read one.
+diff --git a/crates/chips-ask/src/key.rs b/crates/chips-ask/src/key.rs
+index b596bfbf..05932959 100644
+--- a/crates/chips-ask/src/key.rs
++++ b/crates/chips-ask/src/key.rs
+@@ -6,8 +6,8 @@ use std::ffi::OsStr;
+ /// The name of the environment variable that holds the API key.
+ pub const VARIABLE: &str = "ANTHROPIC_API_KEY";
+ 
+-/// The key, when the value of the variable is one or more characters from `!` to `~`. Those are
+-/// the only characters that a header can hold.
++/// The key, when the value of the variable is one or more characters from `!` to `~`. This is a
++/// rule of chips. It is stricter than a header, which can also hold a space or a tab.
+ ///
+ /// # Errors
+ ///
+diff --git a/crates/chips-ask/src/lib.rs b/crates/chips-ask/src/lib.rs
+index 47cae4af..ac56f863 100644
+--- a/crates/chips-ask/src/lib.rs
++++ b/crates/chips-ask/src/lib.rs
+@@ -2,8 +2,10 @@
+ //! to a model, keeps a record of the call, and prints the text of the reply when it is complete.
+ //! `chips reply <record>` checks a record and prints the same text again. It sends nothing.
+ //!
+-//! A reply is not an answer: chips does not say that its text is true. It says only that the text
+-//! is in the record, and that the record is the one that was sent.
++//! A reply is not an answer: chips does not say that its text is true. `chips reply` checks only
++//! that the record has the six lines of its form, that the two files have the fingerprints that the
++//! record gives, and that the reply is complete. A person can write a record by hand, and chips
++//! cannot tell.
+ 
+ mod address;
+ mod ask;
+@@ -19,7 +21,7 @@ use std::io::{self, Write};
+ 
+ /// The version of the service, which chips sends in the header `anthropic-version`, and writes in
+ /// each record.
+-pub const VERSION: &str = "2026-10-21";
++const VERSION: &str = "2026-10-21";
+ 
+ /// The largest file that chips reads, and the largest reply: 16 MiB.
+ const MAX_FILE: usize = 16 << 20;
+diff --git a/crates/chips-ask/src/record.rs b/crates/chips-ask/src/record.rs
+index cb44c8dd..9cddd43b 100644
+--- a/crates/chips-ask/src/record.rs
++++ b/crates/chips-ask/src/record.rs
+@@ -9,8 +9,6 @@ use chips_core::{Refusal, is_fingerprint};
+ /// The values of a record, as the six lines of `record.txt` give them.
+ #[derive(Debug, PartialEq, Eq)]
+ pub struct Record<'a> {
+-    /// The address that the call went to, as the text of the line `address`.
+-    pub address: &'a str,
+     /// The fingerprint of `request.json`.
+     pub request_sha256: &'a str,
+     /// The number with which the service answered, such as 200.
+@@ -37,7 +35,8 @@ pub fn read_record(text: &[u8]) -> Result<Record<'_>, Refusal> {
+     if take_line(&mut rest, 1)? != "record: 1" {
+         return Err(wrong(1, "the first line is not record: 1"));
+     }
+-    let address = field(
++    // The address is checked, but no command reads it again: the call has its own address.
++    field(
+         &mut rest,
+         2,
+         "address: ",
+@@ -68,7 +67,6 @@ pub fn read_record(text: &[u8]) -> Result<Record<'_>, Refusal> {
+         return Err(wrong(7, "there is a line after the sixth line"));
+     }
+     Ok(Record {
+-        address,
+         request_sha256,
+         status,
+         reply_sha256,
+@@ -129,7 +127,6 @@ mod tests {
+         assert_eq!(
+             record,
+             Record {
+-                address: "https://h/v1",
+                 request_sha256: SHA,
+                 status: 200,
+                 reply_sha256: SHA,
+diff --git a/crates/chips-ask/src/reply.rs b/crates/chips-ask/src/reply.rs
+index a9ae66f5..fa2449c5 100644
+--- a/crates/chips-ask/src/reply.rs
++++ b/crates/chips-ask/src/reply.rs
+@@ -18,6 +18,11 @@ use std::path::Path;
+ ///
+ /// The error of writing the text to `out`.
+ pub fn check(record: &OsStr, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++    // An empty name would be the folder in which chips runs, so it is refused before any file is read.
++    if record.is_empty() {
++        let line = "/record.txt: the name of the record is empty".to_string();
++        return report(err, &[line]);
++    }
+     let shown = record.to_string_lossy().into_owned();
+     let dir = Path::new(record);
+     let text = match read_file(&dir.join("record.txt"), &format!("{shown}/record.txt")) {
+@@ -86,3 +91,21 @@ fn kept_if_fingerprint(
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::check;
++    use chips_plugin::Exit;
++    use std::ffi::OsStr;
++
++    #[test]
++    fn an_empty_record_name_reads_no_file_and_ends_with_3() {
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = check(OsStr::new(""), &mut out, &mut err).unwrap();
++        assert_eq!(exit, Exit::Error);
++        assert!(out.is_empty());
++        let err = String::from_utf8(err).unwrap();
++        assert!(err.starts_with("/record.txt: "), "{err}");
++        assert_eq!(err.lines().count(), 1);
++    }
++}
+diff --git a/crates/chips-ask/src/text.rs b/crates/chips-ask/src/text.rs
+index 0ce7f439..f6b34f93 100644
+--- a/crates/chips-ask/src/text.rs
++++ b/crates/chips-ask/src/text.rs
+@@ -23,7 +23,9 @@ pub fn complete_text(reply: &[u8]) -> Result<String, &'static str> {
+         return Err("the type of the reply is not message");
+     }
+     if object.get("stop_reason").and_then(Value::as_str) != Some("end_turn") {
+-        return Err("the reply did not end, so its text may be cut or wait for a tool");
++        return Err(
++            "the stop_reason is not end_turn, so chips does not know that the text is complete",
++        );
+     }
+     let Some(content) = object.get("content").and_then(Value::as_array) else {
+         return Err("the content of the reply is not a list");
+@@ -82,7 +84,7 @@ mod tests {
+         );
+         assert_eq!(
+             refused(r#"{"type":"message","stop_reason":"max_tokens","content":[]}"#.into()),
+-            "the reply did not end, so its text may be cut or wait for a tool"
++            "the stop_reason is not end_turn, so chips does not know that the text is complete"
+         );
+         assert_eq!(
+             refused(format!("\u{feff}{}", reply(text))),
+-- 
+2.45.1.windows.1
+
