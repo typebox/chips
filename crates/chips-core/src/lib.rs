@@ -44,7 +44,8 @@ pub use debt::{DEBT_MAX, Debt, read_debt};
 pub use evidence::{evidence_line, evidence_value};
 pub use file::{file_bytes, open_regular, read_limited};
 pub use receipt::{
-    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, read_item, read_receipt,
+    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, is_fingerprint, read_item,
+    read_receipt,
 };
 pub use requirement::{
     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,

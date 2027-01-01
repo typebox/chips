@@ -3,7 +3,7 @@
 
 use crate::Bad;
 use crate::paths::clear_form;
-use chips_core::is_id;
+use chips_core::{is_fingerprint, is_id};
 use std::collections::BTreeSet;
 
 /// A trace that is read: its requirement, the fingerprint of its tests, and each file.
@@ -20,15 +20,17 @@ pub struct Trace {
 pub struct TraceFile {
     /// The path in the folder, with `/` between its parts.
     pub path: String,
-    /// The SHA-256 of the file, as the run saw it.
+    /// The SHA-256 of the file when the trace was made.
     pub sha256: String,
 }
 
-/// The lines of a text, with their numbers. The text must end with `\n` or be empty; a last line
-/// without its end is found after the form is checked.
+/// The lines of a text, with their numbers. A last line that has no line end is wrong at its own
+/// number, so it is refused when it is taken, and no line after it is looked at.
 struct Cursor<'a> {
     lines: Vec<&'a str>,
     taken: usize,
+    /// Whether the text ends with a line end, or is empty.
+    complete: bool,
 }
 
 impl<'a> Cursor<'a> {
@@ -37,7 +39,11 @@ impl<'a> Cursor<'a> {
         if text.ends_with('\n') {
             lines.pop();
         }
-        Cursor { lines, taken: 0 }
+        Cursor {
+            lines,
+            taken: 0,
+            complete: text.is_empty() || text.ends_with('\n'),
+        }
     }
 
     /// The next line and its number. A line that is missing has the number it must have.
@@ -47,6 +53,9 @@ impl<'a> Cursor<'a> {
             .get(self.taken)
             .ok_or_else(|| Bad::at(self.taken + 1, "a line is missing"))?;
         self.taken += 1;
+        if !self.complete && self.taken == self.lines.len() {
+            return Err(Bad::at(self.taken, "the last line has no line end"));
+        }
         Ok((self.taken, line))
     }
 
@@ -60,8 +69,8 @@ impl<'a> Cursor<'a> {
 ///
 /// # Errors
 ///
-/// The first line that is not of the form, with its number. A text with a last line that has no
-/// line end is wrong at that line.
+/// The first line that is not of the form, with its number. A last line with no line end is wrong
+/// at its own number.
 pub fn read_trace(text: &str) -> Result<Trace, Bad> {
     let mut cursor = Cursor::new(text);
     let (n, line) = cursor.take_line()?;
@@ -98,9 +107,6 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
             sha256,
         });
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        return Err(Bad::at(cursor.lines.len(), "the last line has no line end"));
-    }
     Ok(Trace {
         requirement,
         tests_sha256,
@@ -111,20 +117,12 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
 /// Reads one line of a fingerprint: the prefix and 64 lowercase hex digits.
 fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
     match line.strip_prefix(prefix) {
-        Some(sha) if is_sha(sha) => Ok(sha.to_string()),
+        Some(sha) if is_fingerprint(sha.as_bytes()) => Ok(sha.to_string()),
         _ => Err(Bad::at(
             n,
             format!("the line is not {prefix}and 64 lowercase hex digits"),
         )),
     }
-}
-
-/// Whether the text is a SHA-256 in lowercase hex: 64 digits.
-fn is_sha(text: &str) -> bool {
-    text.len() == 64
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Checks the `lines:` line. Its numbers go from small to large, with one space between them. A

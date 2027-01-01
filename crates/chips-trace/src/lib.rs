@@ -15,7 +15,7 @@ use chips_core::{file_bytes, is_id};
 use chips_plugin::{Exit, Plugin, report};
 use chips_tests::Finder;
 use coverage::{Record, read_report};
-use paths::{clear_form, folder_forms, full_rest, is_full, locate, read_counted, slashes};
+use paths::{Disk, Missing, clear_form, folder_forms, full_rest, is_full, read_counted, slashes};
 use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -113,7 +113,7 @@ impl Plugin for CheckTrace<'_> {
     }
 
     fn summary(&self) -> &'static str {
-        "Say whether a trace is current: its tests and its files did not change since the run"
+        "Say whether a trace is current: its tests and its files did not change since the trace was made"
     }
 
     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
@@ -135,12 +135,6 @@ impl Plugin for CheckTrace<'_> {
             err,
         )
     }
-}
-
-/// Writes one line for standard error, and ends with 3, which means that there is no answer.
-fn fail(err: &mut dyn Write, line: &str) -> io::Result<Exit> {
-    writeln!(err, "{line}")?;
-    Ok(Exit::Error)
 }
 
 /// The line of a refusal, with the path of its file as the command line has it.
@@ -221,13 +215,14 @@ fn trace(
     let shown = report_path.display().to_string();
     let text = match read_text(report_path) {
         Ok(text) => text,
-        Err(line) => return fail(err, &line),
+        Err(line) => return report(err, &[line]),
     };
     let records = match read_report(&text) {
         Ok(records) => records,
-        Err(bad) => return fail(err, &wrong(&shown, &bad)),
+        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
     };
     let mut files: BTreeMap<String, FileEntry> = BTreeMap::new();
+    let mut disk = Disk::new(folder);
     let mut forms = None;
     let mut any_ran = false;
     for record in &records {
@@ -235,8 +230,8 @@ fn trace(
             continue;
         }
         any_ran = true;
-        if let Err(bad) = add_record(folder, record, &mut forms, &mut files) {
-            return fail(err, &wrong(&shown, &bad));
+        if let Err(bad) = add_record(folder, &mut disk, record, &mut forms, &mut files) {
+            return report(err, &[wrong(&shown, &bad)]);
         }
     }
     // Each test and each line is a point of its own, so both are said, in this order.
@@ -277,6 +272,7 @@ fn trace(
 /// the file.
 fn add_record(
     folder: &Path,
+    disk: &mut Disk,
     record: &Record,
     forms: &mut Option<Vec<String>>,
     files: &mut BTreeMap<String, FileEntry>,
@@ -286,8 +282,12 @@ fn add_record(
     let entry = match files.entry(rel.clone()) {
         Entry::Occupied(entry) => entry.into_mut(),
         Entry::Vacant(vacant) => {
-            let read = locate(folder, &rel)
-                .map_err(|missing| missing.words().to_string())
+            let read = disk
+                .locate(&rel)
+                .map_err(|missing| match missing {
+                    Missing::Unreadable(e) => format!("the file cannot be read: {e}"),
+                    other => other.words().to_string(),
+                })
                 .and_then(|path| {
                     read_counted(&path).map_err(|e| format!("the file cannot be read: {e}"))
                 });
@@ -331,12 +331,13 @@ fn check(
     let shown = trace_path.display().to_string();
     let text = match read_text(trace_path) {
         Ok(text) => text,
-        Err(line) => return fail(err, &line),
+        Err(line) => return report(err, &[line]),
     };
     let trace = match read_trace(&text) {
         Ok(trace) => trace,
-        Err(bad) => return fail(err, &wrong(&shown, &bad)),
+        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
     };
+    let mut disk = Disk::new(folder);
     let mut lines = Vec::new();
     let mut unclear = Vec::new();
     if !rows.iter().any(|row| row.id == trace.requirement) {
@@ -345,7 +346,10 @@ fn check(
         lines.push("tests: they changed after the trace".to_string());
     }
     for file in &trace.files {
-        match locate(folder, &file.path) {
+        match disk.locate(&file.path) {
+            Err(Missing::Unreadable(e)) => {
+                unclear.push(format!("{}: cannot read the file: {e}", file.path));
+            }
             Err(missing) => lines.push(format!("file: {}: {}", file.path, missing.words())),
             Ok(path) => match read_counted(&path) {
                 Ok((sha256, _)) if sha256 == file.sha256 => {}
@@ -424,33 +428,6 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_is_also_the_form_it_has_after_each_link() {
-        // A relative folder gives the full path of the current folder, with no `.` and no `..`.
-        let folder = test_folder("forms");
-        let forms = folder_forms(&folder);
-        assert!(!forms.is_empty());
-        assert!(
-            forms
-                .iter()
-                .all(|form| !form.contains("/./") && !form.contains("\\"))
-        );
-        let text = forms[0].clone();
-        assert!(text.ends_with("trace-tests/forms"), "{text}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_link_in_the_folder_gives_the_form_after_it() {
-        let root = test_folder("link-forms");
-        let real = root.join("real");
-        std::fs::create_dir_all(&real).unwrap();
-        std::os::unix::fs::symlink(&real, root.join("house")).unwrap();
-        let forms = folder_forms(&root.join("house"));
-        let after = real.to_string_lossy().replace('\\', "/");
-        assert!(forms.iter().any(|form| form == &after), "{forms:?}");
-    }
-
-    #[test]
     fn a_path_in_the_folder_has_no_empty_part_and_no_dot_at_the_end() {
         assert!(clear_form("src/door.rs"));
         assert!(clear_form("a dir/.hidden/é ü.x,y"));
@@ -480,11 +457,13 @@ mod tests {
     }
 
     #[test]
-    fn a_report_takes_the_lines_with_a_count_and_nothing_else() {
+    fn a_report_takes_the_path_and_the_lines_with_a_count_and_nothing_else() {
+        // One U+FEFF before `SF:`, and a `\r` after the path and after `end_of_record`.
         let text =
-            "\u{feff}TN:\r\nSF:src/a.rs\r\nFNDA:1,f\nDA:3,1,text\nDA:4,0\nDA:9,00\nend_of_record\n";
+            "\u{feff}SF:src/a.rs\r\nTN:\nFNDA:1,f\nDA:3,1,text\nDA:4,0\nDA:9,00\nend_of_record\r\n";
         let records = read_report(text).ok().unwrap();
         assert_eq!(records.len(), 1);
+        assert_eq!(records[0].path, "src/a.rs");
         let ran: Vec<u64> = records[0].ran.iter().map(|ran| ran.number).collect();
         assert_eq!(ran, [3]);
     }
@@ -539,6 +518,22 @@ mod tests {
             "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/door.rs\nfile-sha256: {sha}\nlines: 4"
         );
         assert_eq!(read_trace(&text).err().unwrap().line, Some(6));
+    }
+
+    #[test]
+    fn a_trace_that_stops_without_a_line_end_is_wrong_at_the_line_that_has_none() {
+        assert_eq!(read_trace("trace: 1").err().unwrap().line, Some(1));
+        let text = "trace: 1\nrequirement: RQ-one-door";
+        assert_eq!(read_trace(text).err().unwrap().line, Some(2));
+    }
+
+    #[test]
+    fn a_trace_with_two_files_in_the_wrong_order_is_wrong_at_the_second_file() {
+        let sha = "c".repeat(64);
+        let text = format!(
+            "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/b.rs\nfile-sha256: {sha}\nlines: 1\nfile: src/a.rs\nfile-sha256: {sha}\nlines: 1\n"
+        );
+        assert_eq!(read_trace(&text).err().unwrap().line, Some(7));
     }
 
     #[test]

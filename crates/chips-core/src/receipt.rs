@@ -130,7 +130,7 @@ pub(crate) fn line<'a>(
 }
 
 /// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
-pub(crate) fn is_fingerprint(text: &[u8]) -> bool {
+pub fn is_fingerprint(text: &[u8]) -> bool {
     text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
