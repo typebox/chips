@@ -93,7 +93,7 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     }
     write(out, "how-to-play.html", &how_to_play(&days, &docs))?;
     write(out, "docs/index.html", &docs_index())?;
-    write(out, "index.html", &front(&days, &later(plan, days.len())))
+    write(out, "index.html", &front(&days, &later(plan, &days)))
 }
 
 /// The fingerprints that Git gives to each day, to the judge and to the pipeline, for each version in
@@ -250,8 +250,8 @@ struct Later {
     hint: String,
 }
 
-/// Each day of the plan from the day `first` on.
-fn later(plan: &str, first: usize) -> Vec<Later> {
+/// Each day of the plan that has no puzzle. It can be between two days that have one.
+fn later(plan: &str, days: &[Day]) -> Vec<Later> {
     let mut found = Vec::new();
     for part in plan.split("\n### Day ").skip(1) {
         let (line, text) = part.split_once('\n').unwrap_or((part, ""));
@@ -278,7 +278,7 @@ fn later(plan: &str, first: usize) -> Vec<Later> {
             .collect();
         let hint = words.split_once(". ").map_or(words.trim(), |(h, _)| h);
         if let Ok(number) = number.parse()
-            && number >= first
+            && days.iter().all(|day| day.number != number)
         {
             found.push(Later {
                 number,
@@ -1113,7 +1113,7 @@ const OLD_NAMES: &str = r#"<span id="play"></span><span id="in-your-fork"></span
 /// it shows the next missions. All the rest has a page of its own.
 fn front(days: &[Day], later: &[Later]) -> String {
     // Nobody solved a mission yet. The script changes that when a browser or a fork says more.
-    let mut rows: Vec<String> = days
+    let mut rows: Vec<(usize, String)> = days
         .iter()
         .enumerate()
         .map(|(i, day)| {
@@ -1122,24 +1122,28 @@ fn front(days: &[Day], later: &[Later]) -> String {
             } else {
                 ("locked-row", "locked")
             };
-            format!(
+            let row = format!(
                 "<li class=\"{class}\" data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{}<span class=\"word\"> cases</span></span><span class=\"state {state}\">{state}</span></a><p class=\"serving\">^ Now serving. Start here</p></li>\n",
                 day.folder,
                 escape(&day.title),
                 day.cases.len(),
                 n = day.number,
-            )
+            );
+            (day.number, row)
         })
         .collect();
-    let shown = rows[..rows.len().min(SHOWN)].concat();
+    let only_rows = |rows: &[(usize, String)]| -> String { rows.iter().map(|r| &*r.1).collect() };
+    let shown = only_rows(&rows[..rows.len().min(SHOWN)]);
     for day in later {
-        rows.push(format!(
+        let row = format!(
             "<li class=\"soon\"><span class=\"n\">{:02}</span><span class=\"t\">{}</span><span class=\"state\">not open</span><small>{}.</small></li>\n",
             day.number,
             escape(&day.title),
             escape(&day.hint)
-        ));
+        );
+        rows.push((day.number, row));
     }
+    rows.sort_by_key(|row| row.0);
     let level = HeadingLevel::H1;
     let main = format!(
         r##"<section class="hero">
@@ -1186,7 +1190,7 @@ ana
 <p class="try" hidden><button type="button">help</button> <button type="button">ls</button> <button type="button">status</button></p>
 </div>
 </section>"##,
-        rows = rows.concat(),
+        rows = only_rows(&rows),
         count = days.len(),
     );
     shell(

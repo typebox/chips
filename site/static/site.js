@@ -93,7 +93,7 @@
     let broken = false;
     const paint = () => {
       where();
-      const done = solved.has(day), before = Array.from({ length: day }, (_, i) => i);
+      const done = solved.has(day), before = days.filter(d => d < day);
       const locked = !done && before.some(d => !solved.has(d)), e = briefing.querySelector('.state');
       const s = done ? word() : locked ? 'locked' : 'open';
       e.textContent = s === 'open' ? 'now serving' : s; e.className = 'state ' + s;
@@ -101,7 +101,7 @@
       briefing.querySelector('.peek').hidden = !locked || !broken;
       document.querySelectorAll('.open:not(.state)').forEach(x => { x.hidden = locked && !broken; });
       const next = document.querySelector('.steps .after'), ready = done && before.every(d => solved.has(d)), by = find('.by-fork');
-      const opens = next && ready ? ` Day ${day + 1} is open.` : '';
+      const opens = next && ready ? ` Day ${days.find(d => d > day)} is open.` : '';
       find('.push').hidden = alone(); find('.choose').hidden = !!state || alone(); find('.alone').hidden = !alone(); find('.ask').hidden = !state;
       by.replaceChildren();
       const line = (text, href) => { const p = document.createElement('p'); if (href) { const a = document.createElement('a'); a.href = href; a.textContent = text; p.append(a); } else p.textContent = text; by.append(p); };
