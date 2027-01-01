@@ -162,7 +162,9 @@ the full gate. It also stops for a debt, in which the team wrote what it still o
 is past its due date. Day 20 adds the approval, in which a person says yes to the exact text of a
 requirement and its tests. It ends when one of them changes. Day 21 reads which lines of the program
 the tests of a requirement ran, and says when that list is old. There is no day 22 yet. Day 23 joins
-all of this: for one line of a file, it names the requirements behind it, with their tests.
+all of this: for one line of a file, it names the requirements behind it, with their tests. Day 24
+sends one question to an AI model and keeps a record of both sides. It is the only part of chips
+that uses the network.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
