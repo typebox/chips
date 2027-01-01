@@ -1,1 +1,1 @@
-mkfifo chips.approvals
+mkfifo chips.reviews

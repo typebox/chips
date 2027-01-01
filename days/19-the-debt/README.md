@@ -74,10 +74,10 @@ Anybody can make a build of chips and leave something out. Somebody leaves the d
 build. In the repository is a debt that is three months late. What does this full gate say?
 
 It must not say yes. So the full gate looks at the names in `<folder>`. It refuses each folder and
-each link with a name such as `chips.approvals`: `chips.` and then only the letters `a` to `z`,
-small or capital. It takes only the names that a part of the build knows. Your build knows
-`chips.lock`, `chips.waivers` and `chips.debts`. A build with no debts knows only the first two, and
-it refuses `chips.debts`. [The
+each link with a name such as `chips.reviews`: `chips.` and then only the letters `a` to `z`, small
+or capital. It takes only the names that a part of the build knows. Your build knows `chips.lock`,
+`chips.waivers` and `chips.debts`. A build with no debts knows only the first two, and it refuses
+`chips.debts`. [The
 requirement](../../docs/epics/debt/requirements/RQ-full-gate-refuses-a-folder-it-does-not-know.md)
 has the exact rule, also for capitals.
 
@@ -118,9 +118,9 @@ printf 'debt: 1\nrequirement: RQ-one-door\nowed: %s\ndue-date: %s\n' 'the door a
 chips full-gate . app signers 2027-06-30
 chips full-gate . app signers 2027-07-01
 chips gate . app signers
-mkdir chips.approvals
+mkdir chips.reviews
 chips full-gate . app signers 2027-06-30
-rmdir chips.approvals
+rmdir chips.reviews
 ```
 
 The first answer is a yes with the debt in it, and the second one is a no. The older gate still says

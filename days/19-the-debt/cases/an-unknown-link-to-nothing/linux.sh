@@ -1,1 +1,1 @@
-ln -s nothing chips.approvals
+ln -s nothing chips.reviews

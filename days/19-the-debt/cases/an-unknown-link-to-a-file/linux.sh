@@ -1,1 +1,1 @@
-ln -s app chips.approvals
+ln -s app chips.reviews

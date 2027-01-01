@@ -1,1 +1,1 @@
-ln -s docs chips.approvals
+ln -s docs chips.reviews
