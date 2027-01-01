@@ -200,9 +200,13 @@ You learn to read strings that have code in them, and to find a name in another 
 - **Needs:** day 15.
 
 ### Day 17. Python tests
-- **Requirement:** the same as day 15, for pytest markers.
-- **Cases:** the same cases as day 15, with a marker on a class.
-- **Needs:** day 11.
+You learn to read code where the space at the start of a line has a meaning.
+- **Requirement:** the same as day 15, for pytest markers. A marker on a class is for each test in
+  the class.
+- **Cases:** a tag on a test; a tag on a class; a test after the end of a class; a line end in
+  brackets.
+- **Judge:** the parser that comes with Python, on random files and on the library of Python.
+- **Needs:** day 15.
 
 ---
 

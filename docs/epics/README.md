@@ -30,4 +30,5 @@ document can move to another epic and keep its id.
 | [The Words](words/README.md) | 14 | Two words for one thing make a reader ask if there are two things. chips names each word that the dictionary does not want. |
 | [Find the Rust Tests](find-rust-tests/README.md) | 15 | A test in Rust can show a requirement too. Its tag is a line of code, and chips takes it only where Rust reads code. |
 | [Find the .NET Tests](find-dotnet-tests/README.md) | 16 | A test in C# can show a requirement too. Its tag is an attribute, and its id can be in a constant. |
+| [Find the Python Tests](find-python-tests/README.md) | 17 | A test in Python can show a requirement too. Its tag is a marker of pytest, on the test or on its class. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |
