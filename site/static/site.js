@@ -7,6 +7,15 @@
   const MOVED = { '#play': 'how-to-play.html', '#in-your-fork': 'how-to-play.html', '#without-a-fork': 'how-to-play.html', '#new-days': 'how-to-play.html', '#who': 'docs/introduction.html' };
   const move = () => { if (front && Object.hasOwn(MOVED, location.hash)) location.replace(MOVED[location.hash] + location.search + location.hash); };
   move(); addEventListener('hashchange', move);
+  // The two ways to play are on one page, and a person sees one of them.
+  const tab = () => {
+    if (!document.querySelector('.tabs')) return;
+    if (location.hash === '#without-a-fork') document.body.classList.add('alone-tab');
+    if (location.hash === '#in-your-fork') document.body.classList.remove('alone-tab');
+    const second = document.body.classList.contains('alone-tab');
+    document.querySelector('.tab-fork').ariaCurrent = second ? null : 'true'; document.querySelector('.tab-alone').ariaCurrent = second ? 'true' : null;
+  };
+  tab(); addEventListener('hashchange', tab);
   const KEY = 'chips-solved';
   const FORK = 'chips-fork';
   const ALONE = 'chips-alone';
@@ -44,7 +53,7 @@
     addEventListener('pageshow', e => { if (e.persisted) { again(); refresh(false, paint); } });
   };
   // A guest stays with the fork of the link.
-  if (guest) document.querySelectorAll('.missions a, .steps a, .lock a, .tabs a, .choose a, .alone a, .where a, .calls a, header a').forEach(a => { const to = new URL(a.href); to.search = location.search; a.href = to; });
+  if (guest) document.querySelectorAll('.missions a, .steps a, .lock a, .tabs a, .choose a, .alone a, .where a, .calls a, .dare a, header a').forEach(a => { const to = new URL(a.href); to.search = location.search; a.href = to; });
   // A day is open when each day before it is solved.
   const first = days => days.find(d => !solved.has(d));
   const stateOf = (d, days) => solved.has(d) ? word() : d === first(days) ? 'open' : 'locked';
@@ -65,12 +74,13 @@
     // The board shows the open day and the few after it, and the full menu below it has all days.
     if (board) {
       const from = next === undefined ? days.length : days.indexOf(next), to = Math.min(from + shown, rows.length);
+      document.querySelector('.next').hidden = next === undefined;
       board.replaceChildren(...rows.slice(to - shown, to).map(r => r.cloneNode(true)));
     }
     document.getElementById('score').textContent = n ? (state ? `${state.fork} solved ${n} of ${days.length}.` : `You marked ${n} of ${days.length}.`) : '';
     if (!start) return;
     if (next !== undefined) { start.textContent = n ? `Go on with day ${next}` : `Start with day ${next}`; start.href = link(next); }
-    else { start.textContent = `All missions ${word()}`; start.href = 'index.html#missions'; }
+    else { start.textContent = `All missions ${word()}`; start.href = `index.html${guest ? location.search : ''}#missions`; }
   };
 
   const briefing = document.querySelector('.briefing');
@@ -201,6 +211,8 @@
     if (state.url) line(state.commit ? `${state.fork}, pipeline of commit ${state.commit}` : state.fork, state.url);
     else line(`I ask GitHub about ${state.fork}.`);
     state.notes.forEach(n => line(n));
+    // The form is on another page than the board.
+    if (!box) line('Ask again or stop', `how-to-play.html${guest ? location.search : ''}#in-your-fork`);
   };
   const follow = f => { if (guest) { location.search = '?fork=' + encodeURIComponent(f); return; } state = { fork: f, solved: [], notes: [] }; keep(state); solved = load(); paintFork(); refresh(true, paintFork); };
   if (box) {

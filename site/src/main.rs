@@ -504,8 +504,28 @@ const DESCRIPTION: &str = "chips ties a promise, its test and a program together
 /// A paper cone with three chips. It is the mark of the front page and the icon of each page.
 const CONE: &str = r##"<svg class="cone" viewBox="0 0 48 57" aria-hidden="true"><g stroke="#10204A" stroke-width="2.5" stroke-linejoin="round"><g fill="#F2A900"><rect x="11" y="6" width="8" height="26" rx="1.5" transform="rotate(-13 15 19)"/><rect x="29" y="6" width="8" height="26" rx="1.5" transform="rotate(13 33 19)"/><rect x="20" y="2" width="8" height="28" rx="1.5"/></g><path fill="#FFFFFF" d="M5 22H43L24 55Z"/></g><path fill="#C81E1E" d="M12.5 23.3h6.5L23 51ZM29 23.3h6.5L25 51Z"/></svg>"##;
 
+/// Marks each link that is a whole item of a list, so that the style can make it easy to press.
+fn line_links(page: &str) -> String {
+    const START: &str = "<li><a href";
+    let mut parts = page.split(START);
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        let whole = part
+            .split_once("</a>")
+            .is_some_and(|(_, after)| after.trim_start().starts_with("</li>"));
+        out += if whole {
+            "<li><a class=\"line\" href"
+        } else {
+            START
+        };
+        out += part;
+    }
+    out
+}
+
 /// One page, with the parts that all pages share.
 fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
+    let main = line_links(main);
     let icon = CONE
         .replace("<svg ", "<svg xmlns='http://www.w3.org/2000/svg' ")
         .replace('"', "'")
@@ -761,7 +781,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p class="note peek" hidden>You look at a locked mission. It is locked again when you come back. Solve the days before it to open it.</p>
 <div class="lock" hidden>
 <p><strong>This mission is locked.</strong> Each day needs the days before it, so solve those first.</p>
-<p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
+<p class="calls"><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
 <p class="note where">You solve this in <a href="{up}how-to-play.html">your own copy of chips-play</a>.</p>
@@ -787,7 +807,7 @@ git push</code></pre>
 </div>
 <div class="by-fork" role="status"></div>
 <p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
-<p class="choose" hidden><a class="button" href="{up}how-to-play.html#in-your-fork">Follow your fork</a> <button type="button" class="quiet">I play without a fork</button></p>
+<p class="choose calls" hidden><a class="button" href="{up}how-to-play.html#in-your-fork">Follow your fork</a> <button type="button" class="quiet">I play without a fork</button></p>
 <div class="alone" hidden>
 <p><span class="result" role="status"></span> <button type="button" class="solve">All cases pass: mark day {n}</button></p>
 <p class="note">Without a fork, nobody runs the cases for you. This page believes you. Do you have a fork now? <a href="{up}how-to-play.html#in-your-fork">Follow it</a>, and its pipeline decides.</p>
@@ -1140,7 +1160,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 {rows}</ol>
 <p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
 </details>
-<p class="small">Solve one to open the next.</p>
+<p class="small next">Solve one to open the next.</p>
 <p class="small">Take as long as you want.</p>
 </section>
 </section>
@@ -1229,7 +1249,7 @@ And in each other shell:
 <pre><code>CHIPS_DAY=0 cargo test -p chips --test days</code></pre></li>
 <li>Do all cases pass? At the end of the page of the day, press "I play without a fork", and mark the day. Then the next one opens.</li>
 </ol>
-<p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p>
+<p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop in <a href="#in-your-fork">Play in your fork</a>.</p>
 </section>
 <section>
 <h2 id="new-days">Get new days</h2>

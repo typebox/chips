@@ -60,7 +60,9 @@ tr:target{background:var(--yellow)}
 .hero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px;align-items:start;padding-top:36px}
 .brand{display:flex;gap:14px;align-items:center;margin:0;font:700 15px/1.4 var(--mono);text-transform:uppercase}.brand span{display:block}.cone{flex:none;width:64px;height:76px}
 .hero h1{margin:.5em 0 .5em;font-size:clamp(38px,4.5vw,50px);line-height:1.04;letter-spacing:-.025em}.hero h1 span{display:block;white-space:nowrap}
-.promise{font-size:19px}.dare{font-size:16.5px}.dare a{white-space:nowrap}.hero .calls{margin-block:28px 20px}
+.promise{font-size:19px}.dare{font-size:16.5px}.dare a{white-space:nowrap}
+/* A link that is a whole line must be easy to press. */
+.dare a,.line{display:inline-flex;align-items:center;min-height:44px}.hero .calls{margin-block:28px 20px}
 .board,.screen{--focus:var(--yellow);color:var(--white);background:var(--black);border:8px solid var(--navy);box-shadow:12px 12px 0 var(--red)}
 .board{padding:18px 20px 14px;font:400 15px/1.45 var(--mono);transform:rotate(1deg)}
 /* A long list is easier to read when it is straight. */
@@ -75,14 +77,16 @@ tr:target{background:var(--yellow)}
 .missions li{margin:0}
 .missions a,.soon{display:grid;grid-template-columns:3ch minmax(0,1fr) 4ch;gap:0 14px;align-items:center;min-height:44px;padding:6px 10px;text-decoration:none}
 .missions a:hover .t{text-decoration:underline;text-decoration-thickness:2px}
-.board .t{text-transform:uppercase}.board .c{text-align:end}.board .word{display:none}
+.board .t{text-transform:uppercase}.board .c{text-align:end}
 .locked-row,.soon{color:var(--grey)}
 .open-row a{color:var(--black);background:var(--yellow);font-weight:700}
 .serving{display:none}.now .open-row .serving{display:block;padding:6px 10px 8px;color:var(--yellow);font-weight:700;text-transform:uppercase}
 .full .missions a,.full .soon{grid-template-columns:3ch minmax(0,1fr) 4ch 8ch}
 .full li+li{border-top:1px solid #555}.state{text-align:end}
-/* On the board, the yellow bar says what is open. A person who hears the page gets the word. */
-.now .state{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* On the board, the yellow bar says what is open, and the title of the column says "cases". A person who
+   hears the page gets these words in each row. */
+.now li:not(.done-row) .state,.board .word{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.now .done-row a{grid-template-columns:3ch minmax(0,1fr) 6ch 4ch}.now .done-row .c{order:1}
 .full .soon .state{grid-column:3/5}.soon small{grid-column:2/5;font-size:14px}
 
 /* The terminal */
@@ -103,11 +107,12 @@ tr:target{background:var(--yellow)}
 /* How to play: two ways, and you see one of them. A link chooses, so this works with no script. */
 .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:40px}
 .tabs a{padding:16px 20px;border:3px solid var(--navy);border-radius:4px;text-decoration:none}.tabs strong{display:block;font-size:21px;text-decoration:underline;text-underline-offset:4px}
-.howto:not(:has(#without-a-fork:target)) .tab-fork,.howto:has(#without-a-fork:target) .tab-alone{background:var(--yellow)}
+/* The address says which way is open. The script keeps it in a class too, because another link in the page
+   changes the address. */
+.howto:not(.alone-tab,:has(#without-a-fork:target)) .tab-fork,.howto:is(.alone-tab,:has(#without-a-fork:target)) .tab-alone{background:var(--yellow);border-width:3px 3px 10px}
 .setup{scroll-margin-top:170px}.setup h2{margin-top:1.2em}
-#without-a-fork.setup{display:none}#without-a-fork.setup:target{display:block}
-.howto:has(#without-a-fork:target) #in-your-fork{display:none}
-.setup pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.howto:not(.alone-tab,:has(#without-a-fork:target)) #without-a-fork,.howto:is(.alone-tab,:has(#without-a-fork:target)) #in-your-fork{display:none}
+.howto pre{white-space:pre-wrap}.howto pre code{overflow-wrap:anywhere}
 #fork{margin-block:10px}#fork label{display:block;font-weight:700}#fork div{display:flex;flex-wrap:wrap;gap:10px;margin-block:8px}
 #fork input{flex:1 1 16ch;max-width:44ch;min-height:54px;padding:0 16px;font:16px var(--mono);color:var(--navy);background:var(--white);border:3px solid var(--navy);border-radius:4px}
 #fork input::placeholder{color:#555e78;opacity:1}#fork-state p{margin:.3em 0}
@@ -139,9 +144,9 @@ tr:target{background:var(--yellow)}
 @media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}.hero .pitch{max-width:640px}.board{transform:none;margin-right:12px}}
 @media(max-width:640px){.pair,.shelf,.tabs{grid-template-columns:minmax(0,1fr)}.setup{scroll-margin-top:16px}}
 @media(max-width:560px){header{padding-top:4px}header nav{flex:1 1 100%;justify-content:space-between;gap:0 6px;font-size:16px}.home{font-size:24px;min-height:44px}header nav a{min-height:44px}
-.hero{padding-top:22px;gap:28px}.calls .button,#fork input{flex:1 1 100%}.hero h1{font-size:clamp(33px,10.4vw,40px)}
+.hero{padding-top:22px;gap:28px}.calls .button,#fork input{flex:1 1 100%}.hero h1{font-size:clamp(31px,10.2vw,40px)}
 .board,.screen{border-width:6px;box-shadow:8px 8px 0 var(--red);margin-right:8px}.board{padding:14px 8px 10px}.board h2{font-size:19px;letter-spacing:.06em}.board{font-size:14px}.missions a,.soon{gap:0 10px;padding-inline:8px}
 .screen .long{display:none}.screen .short{display:inline}.screen pre{font-size:12.5px}.screen .lines,.screen .bar,.try{padding-inline:10px}.try button{padding-inline:18px}
 .full .missions a{grid-template-columns:3ch minmax(0,1fr) 3ch 6ch}.steps{grid-template-columns:1fr}.steps .after{grid-column:1}}
-@media(max-width:350px){header nav{font-size:14px}.screen .short{white-space:pre-wrap}}
+@media(max-width:350px){header nav{font-size:14px}.screen{max-height:560px}.screen .short{white-space:pre-wrap}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
