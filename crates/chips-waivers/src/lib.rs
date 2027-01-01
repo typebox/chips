@@ -10,15 +10,39 @@ use chips_find::Row;
 use chips_gate::{
     Compared, Finding, Inputs, check_signed, compare_receipt, read_inputs, write_answer,
 };
-use chips_lock::{Folder, Kind, ReceiptValues, Stored, read_folder, read_lock, read_signatures};
+use chips_lock::{
+    Folder, Kind, LOCK, ReceiptValues, Stored, read_folder, read_lock, read_signatures,
+};
 use chips_plugin::{Exit, Plugin, report};
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::Path;
 
 /// The words of the command line, as the help and the usage show them.
 const USAGE: &str = "chips gate-with-waivers <folder> <build> <signers> <today>";
+
+/// The names of the folders that the gates of this crate and the full gate know: the lock and the
+/// waivers, as their kinds give them.
+pub const KNOWN_FOLDERS: [&str; 2] = [LOCK.name, WAIVERS.name];
+
+/// Checks `<today>` for the gate with waivers and for the full gate. When it is not a date of the
+/// calendar, it writes the one line for standard error and returns `false`, so that both commands
+/// say the same. The date comes before any file is read, so a wrong date stops the command at once.
+///
+/// # Errors
+///
+/// A failed write to `err`.
+pub fn check_today(today: &OsStr, err: &mut dyn Write) -> io::Result<bool> {
+    if is_date(today.as_encoded_bytes()) {
+        return Ok(true);
+    }
+    writeln!(
+        err,
+        "today: the word is not YYYY-MM-DD, or it is not in the calendar"
+    )?;
+    Ok(false)
+}
 
 /// The plugin of `chips gate-with-waivers`.
 pub struct GateWithWaivers;
@@ -43,10 +67,7 @@ impl Plugin for GateWithWaivers {
             writeln!(err, "chips: usage: {USAGE}")?;
             return Ok(Exit::Usage);
         };
-        // The date comes before any file is read, so that a wrong date stops the command at once.
-        if !is_date(today.as_encoded_bytes()) {
-            let line = "today: the word is not YYYY-MM-DD, or it is not in the calendar";
-            writeln!(err, "{line}")?;
+        if !check_today(today, err)? {
             return Ok(Exit::Usage);
         }
         gate(

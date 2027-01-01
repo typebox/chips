@@ -42,8 +42,11 @@ pub trait Plugin {
     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit>;
 }
 
-/// One line of a gate question: the id of a requirement, and the text that comes after it. A
-/// finding is written as `<id>: <text>`, and a line of a yes as `<id>  <text>`.
+/// One line of a gate question: the id of a requirement, and the text that comes after it. The
+/// full gate writes a finding as `<id>: <text>`, and a line of a yes as `<id>  <text>`.
+///
+/// The text of a finding starts with its word, as in `debt: due on 2027-06-30: ...`, and it has no
+/// line end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     /// The id of the requirement, such as `RQ-fire-exit`.
@@ -53,14 +56,17 @@ pub struct Line {
 }
 
 /// What a gate question gives back. Each list holds only what the question adds.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
-    /// The lines for the files that the question refuses, in the form of standard error. Each one
-    /// is a reason for an answer of no.
+    /// The lines for the files that the question refuses. Each line has the form of standard
+    /// error: the path, `: ` and the reason, or `<path>:<line>: ` and the reason when a line is to
+    /// blame. They are in the order of the bytes of the paths. A line here means that the full gate
+    /// has no answer: it ends with 3, and it shows no finding.
     pub unclear: Vec<String>,
     /// Each point that makes the answer no, by the id of its requirement.
     pub findings: Vec<Line>,
-    /// Each line that a yes shows for a requirement, by the id of its requirement.
+    /// Each line that a yes shows, by the id of its requirement. A line for an id that is not in
+    /// the list becomes a finding in the full gate, and so it makes the answer no.
     pub yes: Vec<Line>,
 }
 
@@ -69,11 +75,22 @@ pub struct Answer {
 /// of today, and it returns an [`Answer`]. It gets no finding of another question, and it can
 /// change no answer but its own.
 pub trait GateQuestion {
-    /// The name of its folder: `chips.` and then one or more small letters.
+    /// The name of its folder: `chips.` and then one or more small letters. For a name of another
+    /// form, or for a name of a folder of chips itself, the full gate ends with 3 before it reads a
+    /// file.
     fn folder(&self) -> &'static str;
 
     /// Asks the question. `folder` is `<folder>` of the command, `ids` holds the id of each
     /// requirement of the list, and `today` is the date of the command, as `YYYY-MM-DD`.
+    ///
+    /// The question reads its own folder, and it must handle these cases itself, because the full
+    /// gate leaves them to it. `chips_lock::read_folder` does all of them:
+    /// - when the folder is a link, a file, or has a capital in its name, it is a line in `unclear`;
+    /// - a folder that is not there gives [`Answer::default`];
+    /// - a file that cannot be read is a line in `unclear`.
+    ///
+    /// `today` is already a date of the calendar. Compare dates with `chips_core::is_past`, and
+    /// never ask the clock.
     fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer;
 }
 

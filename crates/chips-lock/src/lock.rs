@@ -38,7 +38,7 @@ pub struct ReceiptValues {
 }
 
 /// The kind of the lock: one receipt for each requirement.
-const LOCK: Kind<ReceiptValues> = Kind {
+pub const LOCK: Kind<ReceiptValues> = Kind {
     name: "chips.lock",
     noun: "receipt",
     words: "the lock",

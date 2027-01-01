@@ -38,28 +38,24 @@ impl GateQuestion for Debts {
     /// is a finding. Any other debt is a line of a yes, which the full gate shows only when the
     /// answer is yes.
     fn ask(&self, folder: &Path, ids: &HashSet<&str>, today: &[u8]) -> Answer {
-        let mut debts = read_folder(folder, &DEBTS, ids);
-        let mut answer = Answer {
-            unclear: debts.problems.drain(..).map(|(_, line)| line).collect(),
-            ..Answer::default()
-        };
-        for (id, stored) in &debts.docs {
-            let debt = &stored.values;
+        let debts = read_folder(folder, &DEBTS, ids);
+        let unclear = debts.problems.into_iter().map(|(_, line)| line).collect();
+        let (mut findings, mut yes) = (Vec::new(), Vec::new());
+        for (id, stored) in debts.docs {
+            let debt = stored.values;
             if is_past(debt.due_date.as_bytes(), today) {
                 let text = format!("debt: due on {}: {}", debt.due_date, debt.owed);
-                answer.findings.push(Line {
-                    id: id.clone(),
-                    text,
-                });
+                findings.push(Line { id, text });
             } else {
                 let text = format!("debt until {}: {}", debt.due_date, debt.owed);
-                answer.yes.push(Line {
-                    id: id.clone(),
-                    text,
-                });
+                yes.push(Line { id, text });
             }
         }
-        answer
+        Answer {
+            unclear,
+            findings,
+            yes,
+        }
     }
 }
 
@@ -150,7 +146,10 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_debts_gives_no_answer_and_no_line() {
+    /// A folder without debts is no error, and the question adds nothing to the answer: no line
+    /// for unclear files, no finding and no line of yes. It does not stop the answer, which exit 3
+    /// would do.
+    fn a_folder_without_debts_adds_nothing_to_the_answer() {
         let folder = test_folder("none");
         fs::remove_dir(folder.join("chips.debts")).unwrap();
         let ids: HashSet<&str> = ["RQ-one-door"].into();

@@ -76,7 +76,6 @@ dependencies = [
 name = "chips-full-gate"
 version = "0.0.0"
 dependencies = [
- "chips-core",
  "chips-gate",
  "chips-plugin",
  "chips-waivers",

@@ -10,7 +10,6 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-chips-core = { version = "0.0.0", path = "../chips-core" }
 chips-gate = { path = "../chips-gate" }
 chips-plugin = { path = "../chips-plugin" }
 chips-waivers = { path = "../chips-waivers" }

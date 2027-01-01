@@ -3,12 +3,10 @@
 //! question has a finding. The gate questions come from the build, in the order of its list. This
 //! crate knows none of them, so a build without a gate question refuses its folder.
 
-use chips_core::is_date;
 use chips_gate::{read_inputs, write_answer};
 use chips_plugin::{Answer, Exit, GateQuestion, Plugin, report};
-use chips_waivers::{Comparison, compare, read_files};
-use std::cmp::Ordering;
-use std::collections::HashSet;
+use chips_waivers::{Comparison, KNOWN_FOLDERS, check_today, compare, read_files};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
@@ -29,7 +27,7 @@ impl Plugin for FullGate<'_> {
     }
 
     fn summary(&self) -> &'static str {
-        "Say yes when the gate with waivers says yes, and no debt is past its due date"
+        "Say yes when the gate with waivers says yes, and no gate question of this build has a finding"
     }
 
     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
@@ -43,10 +41,7 @@ impl Plugin for FullGate<'_> {
             writeln!(err, "chips: usage: {USAGE}")?;
             return Ok(Exit::Usage);
         };
-        // The date comes before any file is read, so that a wrong date stops the command at once.
-        if !is_date(today.as_encoded_bytes()) {
-            let line = "today: the word is not YYYY-MM-DD, or it is not in the calendar";
-            writeln!(err, "{line}")?;
+        if !check_today(today, err)? {
             return Ok(Exit::Usage);
         }
         check_questions(self.questions)?;
@@ -62,26 +57,30 @@ impl Plugin for FullGate<'_> {
     }
 }
 
-/// Checks the folder of each gate question of the build. The name is `chips.` and then one or more
-/// small letters, and the name of a folder that chips knows is not allowed. No two questions have
-/// one name. A build that breaks these rules is wrong, so chips stops with an error, as it does for
-/// two plugins with one name.
+/// Checks the folder of each gate question of the build. The folder is `chips.` and then one or
+/// more small letters. It is not a folder of chips itself, and no other question has it. A
+/// question that breaks one of these rules stops `full-gate` with an error, and chips ends with 3.
+/// No other command of the build stops, because only `full-gate` asks the questions.
 ///
 /// # Errors
 ///
-/// An error that names the folder of the question that breaks a rule.
+/// An error that names the folder and the rule that it breaks.
 fn check_questions(questions: &[&dyn GateQuestion]) -> io::Result<()> {
     for (i, question) in questions.iter().enumerate() {
         let name = question.folder();
-        let known = name == "chips.lock" || name == "chips.waivers";
-        let small = name.strip_prefix("chips.").is_some_and(|letters| {
-            !letters.is_empty() && letters.bytes().all(|b| b.is_ascii_lowercase())
-        });
-        let again = questions[..i].iter().any(|q| q.folder() == name);
-        if known || !small || again {
-            let message = format!("this build has a gate question with a wrong folder: '{name}'");
-            return Err(io::Error::other(message));
-        }
+        let letters = name.strip_prefix("chips.").unwrap_or_default();
+        let message = if KNOWN_FOLDERS.contains(&name) {
+            format!("a gate question has the folder '{name}', which is a folder of chips")
+        } else if questions[..i].iter().any(|q| q.folder() == name) {
+            format!("two gate questions have the folder '{name}'")
+        } else if letters.is_empty() || !letters.bytes().all(|b| b.is_ascii_lowercase()) {
+            format!(
+                "a gate question has the folder '{name}', which is not chips. and then small letters"
+            )
+        } else {
+            continue;
+        };
+        return Err(io::Error::other(message));
     }
     Ok(())
 }
@@ -114,7 +113,7 @@ fn gate(
         wrong.append(&mut answer.unclear);
         asked.push((question.folder(), answer));
     }
-    let mut known = vec!["chips.lock", "chips.waivers"];
+    let mut known: Vec<&str> = KNOWN_FOLDERS.to_vec();
     known.extend(questions.iter().map(|question| question.folder()));
     wrong.extend(unknown_names(folder, &known));
     let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
@@ -127,10 +126,9 @@ fn gate(
 
 /// Puts the answer of the gate with waivers and the answers of the gate questions together. It
 /// gives the lines of a yes, and the lines of the findings. A line for a requirement comes after
-/// the lines of the gate with waivers for it, and the lines for the ids of the list come in the
-/// order of their bytes. A finding for an id that is not in the list is still a finding, and its
-/// line comes after all others. A line of yes for an id that is not in the list is a finding too,
-/// because the question names a requirement that is not there.
+/// the lines of the gate with waivers for it. A finding for an id that is not in the list is still a
+/// finding, and its line comes after all others. A line of yes for an id that is not in the list is
+/// a finding too, because the question names a requirement that is not there.
 fn combine(
     ids: &HashSet<&str>,
     found: Comparison,
@@ -159,9 +157,15 @@ fn combine(
             }
         }
     }
-    // A sort that is stable keeps the lines of one id in the order in which they were added.
-    findings.sort_by(|a, b| by_id(ids, &a.0, &b.0));
-    yes.sort_by(|a, b| by_id(ids, &a.0, &b.0));
+    // The ids of the list come first, then the others, and each group is in the order of the bytes
+    // of the ids. The sort is stable, so the lines of one id keep the order in which they were added.
+    findings.sort_by(|a, b| {
+        (!ids.contains(a.0.as_str()))
+            .cmp(&!ids.contains(b.0.as_str()))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    // Each line of yes is for an id of the list, so the order of the ids is enough.
+    yes.sort_by(|a, b| a.0.cmp(&b.0));
     let findings = findings.into_iter().map(|(_, line)| line).collect();
     let yes = yes
         .into_iter()
@@ -170,54 +174,45 @@ fn combine(
     (yes, findings)
 }
 
-/// Orders two ids: the ids of the list first, and then the others. Each group is in the order of
-/// the bytes of the ids.
-fn by_id(ids: &HashSet<&str>, a: &str, b: &str) -> Ordering {
-    (!ids.contains(a))
-        .cmp(&!ids.contains(b))
-        .then_with(|| a.cmp(b))
-}
-
-/// Whether `name` is `chips.` and then one or more letters, in small letters or in capitals. The
-/// prefix is also in capitals when it is: `Chips.Approvals` is a name of this form.
-fn is_chips_name(name: &[u8]) -> bool {
+/// Whether `name` is `chips.` and then one or more letters. Capitals count as small letters, also
+/// in `chips.`, so `Chips.Approvals` has this form.
+fn is_chips_name(name: &str) -> bool {
     let Some(letters) = name.get(6..) else {
         return false;
     };
-    name[..6].eq_ignore_ascii_case(b"chips.")
+    name.get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("chips."))
         && !letters.is_empty()
-        && letters.iter().all(u8::is_ascii_alphabetic)
+        && letters.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
-/// The lines for each folder or link in `folder` whose name has the form of [`is_chips_name`], when
-/// `known` does not have the name in small letters. A name that a known folder has in capitals gets
-/// no line here, because the rules of that folder give one. A regular file is no folder, so it gets
-/// no line. The lines are in the order of the bytes of the names.
+/// The lines for each folder or link in `folder` whose name is of the form of [`is_chips_name`],
+/// when `known` does not have it. A name that differs from a known one only in capitals is known,
+/// and it gets no line here, because the rules of that folder give one. A regular file is no
+/// folder, so it gets no line. The lines are in the order of the bytes of the names.
 fn unknown_names(folder: &Path, known: &[&str]) -> Vec<String> {
     let listing = match fs::read_dir(folder) {
         Ok(listing) => listing,
         Err(e) => return vec![format!("{}: cannot read the folder: {e}", folder.display())],
     };
-    let mut lines: Vec<(Vec<u8>, String)> = Vec::new();
+    let mut errors = Vec::new();
+    let mut unknown = BTreeMap::new();
     for entry in listing {
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                let line = format!("{}: cannot read a name: {e}", folder.display());
-                lines.push((Vec::new(), line));
+                errors.push(format!("{}: cannot read a name: {e}", folder.display()));
                 continue;
             }
         };
+        // A name of this form has only ASCII letters, so a name that is not UTF-8 is no such name.
         let name = entry.file_name();
-        let bytes = name.as_encoded_bytes();
-        if !is_chips_name(bytes) {
+        let Some(text) = name.to_str() else {
+            continue;
+        };
+        if !is_chips_name(text) || known.iter().any(|k| k.eq_ignore_ascii_case(text)) {
             continue;
         }
-        let small = bytes.to_ascii_lowercase();
-        if known.iter().any(|k| k.as_bytes() == small.as_slice()) {
-            continue;
-        }
-        let text = name.to_string_lossy().into_owned();
         let line = match entry.file_type() {
             Ok(kind) if kind.is_symlink() => {
                 format!(
@@ -228,18 +223,16 @@ fn unknown_names(folder: &Path, known: &[&str]) -> Vec<String> {
                 format!("{text}: this build does not know this folder, so chips cannot check it")
             }
             Ok(_) => continue,
-            Err(e) => format!("{text}: cannot read the name: {e}"),
+            Err(e) => format!("{text}: cannot read: {e}"),
         };
-        lines.push((bytes.to_vec(), line));
+        unknown.insert(text.to_string(), line);
     }
-    lines.sort();
-    lines.into_iter().map(|(_, line)| line).collect()
+    errors.into_iter().chain(unknown.into_values()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chips_gate::Finding;
     use chips_plugin::Line;
     use std::fs;
     use std::path::PathBuf;
@@ -276,6 +269,19 @@ mod tests {
         }
     }
 
+    /// A gate question for the tests. It has a folder, and it gives back the answer that it holds.
+    struct Fake(&'static str, Answer);
+
+    impl GateQuestion for Fake {
+        fn folder(&self) -> &'static str {
+            self.0
+        }
+
+        fn ask(&self, _: &Path, _: &HashSet<&str>, _: &[u8]) -> Answer {
+            self.1.clone()
+        }
+    }
+
     /// A folder with one requirement, `RQ-one-door`, which has no receipt. Its build and its list
     /// of signers are files of their own, and the list of signers has no one in it.
     fn one_requirement(name: &str) -> PathBuf {
@@ -299,23 +305,30 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn with_no_gate_question_a_requirement_with_no_receipt_is_a_no() {
-        let folder = one_requirement("no-questions");
-        let none: [&dyn GateQuestion; 0] = [];
-        let plugin = FullGate { questions: &none };
+    /// Runs `chips full-gate` on the folder `name` with these questions. It gives the exit, the
+    /// standard output and the standard error.
+    fn run_with(name: &str, questions: &[&dyn GateQuestion]) -> (Exit, String, String) {
+        let folder = one_requirement(name);
+        let plugin = FullGate { questions };
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let exit = plugin
             .run(&words(&folder, "2027-03-01"), &mut out, &mut err)
             .unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        let text = |b| String::from_utf8(b).unwrap();
+        (exit, text(out), text(err))
+    }
+
+    #[test]
+    fn with_no_gate_question_a_requirement_with_no_receipt_is_a_no() {
+        let none: [&dyn GateQuestion; 0] = [];
+        let (exit, out, err) = run_with("no-questions", &none);
         assert_eq!(exit, Exit::Fail);
-        assert!(out.is_empty());
-        let err = String::from_utf8(err).unwrap();
+        assert_eq!(out, "");
         assert_eq!(
             err,
             "RQ-one-door: receipt: there is no receipt in the lock\n"
         );
-        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
@@ -339,48 +352,65 @@ mod tests {
     }
 
     #[test]
-    fn with_no_gate_question_the_answer_is_that_of_the_gate_with_waivers() {
-        let found = all_yes(&[("RQ-a", "ana"), ("RQ-b", "ben")]);
-        let (yes, findings) = combine(&ids(&["RQ-a", "RQ-b"]), found, Vec::new());
-        assert_eq!(yes, ["RQ-a  ana", "RQ-b  ben"]);
-        assert!(findings.is_empty());
-    }
-
-    #[test]
-    fn a_finding_for_an_id_that_is_not_in_the_list_still_gives_a_no() {
-        // The gate with waivers says yes for the one requirement, but the question has a finding
-        // for an id that is not in the list, so the answer has a finding and is a no.
-        let found = all_yes(&[("RQ-a", "ana")]);
-        let question = Answer {
-            findings: vec![line("RQ-gone", "debt: due on 2027-06-30: the rest")],
-            ..Answer::default()
-        };
-        let (_, findings) = combine(&ids(&["RQ-a"]), found, vec![("chips.test", question)]);
-        assert_eq!(findings, ["RQ-gone: debt: due on 2027-06-30: the rest"]);
-    }
-
-    #[test]
-    fn the_finding_for_an_id_that_is_not_in_the_list_comes_after_the_others() {
-        let found = Comparison {
-            yes: Vec::new(),
-            findings: vec![Finding {
-                id: "RQ-a".into(),
-                word: "receipt",
-                reason: "there is no receipt in the lock".into(),
-            }],
-        };
-        let question = Answer {
-            findings: vec![line("RQ-gone", "x: y")],
-            ..Answer::default()
-        };
-        let (_, findings) = combine(&ids(&["RQ-a"]), found, vec![("chips.test", question)]);
-        assert_eq!(
-            findings,
-            [
-                "RQ-a: receipt: there is no receipt in the lock",
-                "RQ-gone: x: y",
-            ]
+    fn a_finding_for_an_id_that_is_not_in_the_list_gives_a_no_and_its_line_on_stderr() {
+        // The requirement has no receipt, so the gate itself says no. The question adds a line
+        // for an id that is not in the list, and that line comes after the line of the gate.
+        let question = Fake(
+            "chips.test",
+            Answer {
+                findings: vec![line("RQ-gone", "x: y")],
+                ..Answer::default()
+            },
         );
+        let (exit, out, err) = run_with("finding-not-listed", &[&question]);
+        assert_eq!(exit, Exit::Fail);
+        assert_eq!(out, "");
+        assert_eq!(
+            err,
+            "RQ-one-door: receipt: there is no receipt in the lock\nRQ-gone: x: y\n"
+        );
+    }
+
+    #[test]
+    fn the_lines_of_two_gate_questions_come_in_the_order_of_the_list() {
+        let first = Fake(
+            "chips.first",
+            Answer {
+                findings: vec![line("RQ-one-door", "first finding")],
+                ..Answer::default()
+            },
+        );
+        let second = Fake(
+            "chips.second",
+            Answer {
+                findings: vec![line("RQ-one-door", "second finding")],
+                ..Answer::default()
+            },
+        );
+        let (_, _, err) = run_with("two-questions", &[&first, &second]);
+        assert_eq!(
+            err,
+            "RQ-one-door: receipt: there is no receipt in the lock\n\
+             RQ-one-door: first finding\n\
+             RQ-one-door: second finding\n"
+        );
+    }
+
+    #[test]
+    fn the_yes_lines_of_two_gate_questions_come_in_the_order_of_the_list() {
+        let found = all_yes(&[("RQ-a", "ana")]);
+        let first = Answer {
+            yes: vec![line("RQ-a", "first")],
+            ..Answer::default()
+        };
+        let second = Answer {
+            yes: vec![line("RQ-a", "second")],
+            ..Answer::default()
+        };
+        let asked = vec![("chips.first", first), ("chips.second", second)];
+        let (yes, findings) = combine(&ids(&["RQ-a"]), found, asked);
+        assert_eq!(yes, ["RQ-a  ana", "RQ-a  first", "RQ-a  second"]);
+        assert!(findings.is_empty());
     }
 
     #[test]
@@ -442,29 +472,56 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// A gate question that has a folder name that a build must not have.
-    struct BadName(&'static str);
-
-    impl GateQuestion for BadName {
-        fn folder(&self) -> &'static str {
-            self.0
-        }
-
-        fn ask(&self, _: &Path, _: &HashSet<&str>, _: &[u8]) -> Answer {
-            Answer::default()
-        }
+    /// The error of `full-gate` for these questions. It must be an error, and no output may come.
+    fn refusal(name: &str, questions: &[&dyn GateQuestion]) -> String {
+        let folder = one_requirement(name);
+        let plugin = FullGate { questions };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let error = plugin
+            .run(&words(&folder, "2027-03-01"), &mut out, &mut err)
+            .unwrap_err();
+        assert!(out.is_empty() && err.is_empty());
+        fs::remove_dir_all(&folder).unwrap();
+        error.to_string()
     }
 
     #[test]
-    fn a_gate_question_with_a_capital_in_its_folder_stops_the_build() {
-        let bad = BadName("chips.Debts");
-        let questions: [&dyn GateQuestion; 1] = [&bad];
-        let plugin = FullGate {
-            questions: &questions,
-        };
-        let args: Vec<OsString> = ["f", "b", "s", "2027-06-30"].map(OsString::from).into();
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        assert!(plugin.run(&args, &mut out, &mut err).is_err());
-        assert!(out.is_empty());
+    fn a_gate_question_with_the_folder_of_chips_is_refused() {
+        let bad = Fake("chips.lock", Answer::default());
+        let message = refusal("refused-chips", &[&bad]);
+        assert!(message.contains("which is a folder of chips"), "{message}");
+    }
+
+    #[test]
+    fn two_gate_questions_with_one_folder_are_refused() {
+        let (a, b) = (
+            Fake("chips.debts", Answer::default()),
+            Fake("chips.debts", Answer::default()),
+        );
+        let message = refusal("refused-two", &[&a, &b]);
+        assert!(
+            message.contains("two gate questions have the folder 'chips.debts'"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_folder_with_nothing_after_the_dot_is_refused() {
+        let bad = Fake("chips.", Answer::default());
+        let message = refusal("refused-empty", &[&bad]);
+        assert!(
+            message.contains("not chips. and then small letters"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_folder_with_a_capital_is_refused() {
+        let bad = Fake("chips.Debts", Answer::default());
+        let message = refusal("refused-capital", &[&bad]);
+        assert!(
+            message.contains("not chips. and then small letters"),
+            "{message}"
+        );
     }
 }
