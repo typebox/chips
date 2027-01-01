@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-approval-needs-its-own-signature
+requirement-sha256: 5929e3a2a7c99ae5665e45d1683705054f259bd0ae17e51f33f81b1347e3476e
+build-sha256: 7d3dba0463f9e47052126f73b1299161337c8b81eb562514035688b39d0fb079
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

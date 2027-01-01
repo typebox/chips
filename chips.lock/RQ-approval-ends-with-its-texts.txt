@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-approval-ends-with-its-texts
+requirement-sha256: 509e7a59b3409ce2463a6413d923610a601dbdd210c52b49aedcdb655ea3bf06
+build-sha256: 7d3dba0463f9e47052126f73b1299161337c8b81eb562514035688b39d0fb079
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-approval-has-one-form
+requirement-sha256: c483e0247f665ae9b0301d2a53826fcec864bd5c3a6d0ece5b8c33d8959aa97e
+build-sha256: 7d3dba0463f9e47052126f73b1299161337c8b81eb562514035688b39d0fb079
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

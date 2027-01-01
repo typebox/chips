@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-approval-folder-has-the-rules-of-the-lock
+requirement-sha256: 47de70675d572419227489c16e3e838f211d226449376250efb15ae04ceb45d5
+build-sha256: 7d3dba0463f9e47052126f73b1299161337c8b81eb562514035688b39d0fb079
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

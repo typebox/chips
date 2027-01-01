@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-approval-takes-a-folder-and-an-id
+requirement-sha256: 538a2fcdb8d30830f1860615decc27442f64455562a29c5456a74e24de17bf1c
+build-sha256: 7d3dba0463f9e47052126f73b1299161337c8b81eb562514035688b39d0fb079
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
