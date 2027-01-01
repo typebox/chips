@@ -14,5 +14,5 @@ The plugin `chips-ask` uses the crate `ureq`, with `rustls`, and no async code.
 - **A small HTTP library.** It sends the bytes that it gets, and gives back those that came. We took
   this one.
 
-This has a price. The build gets about 20 more crates, and the first build takes longer. The core of
+This has a price. The build gets about 25 more crates, and the first build takes longer. The core of
 chips does not use them, and only this plugin opens the network.
