@@ -7,10 +7,12 @@
 //! clock.
 
 mod coverage;
+mod folder;
 mod paths;
 mod today;
 mod trace_file;
 
+pub use folder::read_folder;
 pub use today::{Difference, Look, Today, compare};
 pub use trace_file::{ReadTrace, TraceFile, number};
 
@@ -19,7 +21,8 @@ use chips_core::{file_bytes, is_id};
 use chips_plugin::{Exit, Plugin, report};
 use chips_tests::Finder;
 use coverage::{Record, read_report};
-use paths::{Disk, Missing, clear_form, folder_forms, full_rest, is_full, read_counted, slashes};
+pub use paths::{Disk, Missing, clear_form};
+use paths::{folder_forms, full_rest, is_full, read_counted, slashes};
 use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry};
 use std::ffi::OsString;
 use std::io::{self, Write};

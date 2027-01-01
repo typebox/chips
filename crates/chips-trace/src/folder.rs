@@ -1,9 +1,9 @@
-//! The folder of the traces that `chips graph` reads. Each name in it is `<id>.txt`, and it is a
-//! trace for that id. A name that breaks this is one line for standard error, and chips answers
-//! nothing.
+//! The folder of the traces of day 21, read as a whole. `chips graph` and `chips touched` both read
+//! it, so the rules are here once. Each name in it is `<id>.txt`, and it is a trace for that id. A
+//! name that breaks this is one line for standard error, and the reader gives no answer.
 
+use crate::{ReadTrace, read_trace_file};
 use chips_core::is_id;
-use chips_trace::{ReadTrace, read_trace_file};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -17,7 +17,7 @@ use std::path::Path;
 /// # Errors
 ///
 /// The lines for standard error, when a name is wrong or the folder cannot be listed.
-pub fn read(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
+pub fn read_folder(traces: &Path) -> Result<HashMap<String, ReadTrace>, Vec<String>> {
     let shown = traces.to_string_lossy().into_owned();
     let names = match list(traces) {
         Ok(names) => names,

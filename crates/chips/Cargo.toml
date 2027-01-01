@@ -20,6 +20,7 @@ chips-debts = { path = "../chips-debts" }
 chips-approvals = { path = "../chips-approvals" }
 chips-trace = { path = "../chips-trace" }
 chips-graph = { path = "../chips-graph" }
+chips-touched = { path = "../chips-touched" }
 chips-full-gate = { path = "../chips-full-gate" }
 chips-tests = { path = "../chips-tests" }
 chips-rust-tests = { path = "../chips-rust-tests" }

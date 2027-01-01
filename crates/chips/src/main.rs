@@ -26,12 +26,13 @@ fn main() -> ExitCode {
     let trace = chips_trace::Trace { finders: &finders };
     let check_trace = chips_trace::CheckTrace { finders: &finders };
     let graph = chips_graph::Graph { finders: &finders };
+    let touched = chips_touched::Touched { finders: &finders };
     // The gate questions of this build. The full gate asks each one before it answers.
     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 25] = [
+    let plugins: [&dyn Plugin; 26] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -55,6 +56,7 @@ fn main() -> ExitCode {
         &trace,
         &check_trace,
         &graph,
+        &touched,
         &chips_ask::Ask,
         &chips_ask::Reply,
     ];

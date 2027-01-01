@@ -7,13 +7,12 @@
 //! not ask the clock.
 
 mod answer;
-mod traces;
 
 use answer::Entry;
 use chips_approvals::read_tests;
 use chips_plugin::{Exit, Plugin, report};
 use chips_tests::Finder;
-use chips_trace::{Look, Today, compare, file_of};
+use chips_trace::{Look, Today, compare, file_of, read_folder};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
@@ -94,7 +93,7 @@ fn graph(
         Ok(tests) => tests,
         Err(lines) => return report(err, &lines),
     };
-    let found = match traces::read(traces) {
+    let found = match read_folder(traces) {
         Ok(found) => found,
         Err(lines) => return report(err, &lines),
     };
