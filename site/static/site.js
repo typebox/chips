@@ -45,7 +45,11 @@
   };
   solved = load();
   // A player who has a fork, or who plays without one, knows where to work.
-  const where = () => document.querySelectorAll('.where').forEach(e => { e.hidden = alone() || !!state && !guest; });
+  const where = () => {
+    document.querySelectorAll('.where').forEach(e => { e.hidden = alone() || !!state && !guest; });
+    // The editor in the browser opens your fork. Without one, GitHub makes it at your first commit.
+    document.querySelectorAll('.codespace').forEach(a => { a.href = `https://codespaces.new/${state && !guest ? state.fork : 'typebox/chips-play'}?quickstart=1`; });
+  };
   // Another tab can change the list, and a step back can show a page from before a change.
   const watch = paint => {
     const again = () => { const now = kept(); if (!guest && now !== undefined) state = now; solved = load(); paint(); };

@@ -796,6 +796,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <pre><code>$env:CHIPS_DAY = {n}; cargo test -p chips --test days</code></pre>
 <p>Or in another shell:</p>
 <pre><code>CHIPS_DAY={n} cargo test -p chips --test days</code></pre>
+<p>Do you have no Rust on this computer? <a class="codespace" href="https://codespaces.new/typebox/chips-play?quickstart=1" target="_blank" rel="noopener">Code in the browser</a> with GitHub Codespaces, and use the second command there.</p>
 <p>Without <code>CHIPS_DAY</code>, the cases of all days run. Is your program in another language? Then set <code>CHIPS_BIN</code> to its full path first.</p>
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
@@ -1220,7 +1221,7 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
 </nav>
 <section class="setup" id="in-your-fork">
 <h2>Play in your fork</h2>
-<p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub.</p>
+<p>You need an account on GitHub. To code on your own computer, you also need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>. To code in the browser, you install nothing.</p>
 <p>A fork is your own copy of chips-play on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
 <ol>
 <li><a href="https://github.com/typebox/chips-play/fork">Fork chips-play on GitHub</a>. It has the puzzles, and only the code of day 0.</li>
@@ -1228,10 +1229,14 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
 <li>Give the name of your fork here.
 <form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips-play"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
 <div id="fork-state" role="status"></div></li>
-<li>Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
+<li>Choose where you write the code.
+<p><strong>In the browser.</strong> GitHub opens an editor and a terminal for your fork, in a new tab. Rust is there already.</p>
+<p class="calls"><a class="button codespace" href="https://codespaces.new/typebox/chips-play?quickstart=1" target="_blank" rel="noopener">Code in the browser</a></p>
+<p class="note">This is GitHub Codespaces. The time counts on your own account, and <a href="https://docs.github.com/en/billing/concepts/product-billing/github-codespaces">GitHub says how much is free</a>. Stop the codespace when you finish. Did you make your fork some time ago? Then press "Sync fork" on its first page before you start, or Rust is not there.</p>
+<p><strong>On your own computer.</strong> Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
 <pre><code>git clone https://github.com/<span class="fork-name">YOUR-NAME/chips-play</span>.git chips-play
 cd chips-play</code></pre></li>
-<li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
+<li>Open day 0 on this website and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the day is solved, and the next one opens.</li>
 </ol>
 <p class="note">A day that you did not solve yet has no job, so the pipeline is red only when something broke. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
