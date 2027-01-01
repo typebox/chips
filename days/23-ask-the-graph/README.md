@@ -153,8 +153,8 @@ usage. `--help` as the only word shows the usage too, and ends with 0.
 This day is a crate of its own, `chips-graph`. It shares most of its work:
 
 - `chips-trace` knows the form of a trace, when it is current, and which file a path names. Make
-  public what you need, and do not copy it. Its reader does not keep the lines today, and now you
-  need them.
+  public what you need, and do not copy it. Day 22 reads a folder of traces too, with the same
+  rules. So one reader is enough for both days.
 - `chips-approvals` has the fingerprint of the tests, and the plugins that find tests give the line
   of each one.
 - `serde_json` is in the build since day 12. Use it for the strings. A map of it can put the names
@@ -200,8 +200,8 @@ each line. Line 1 of `src/door.rs` is `use crate::key;`: it is in no report, and
 The same is true for a file such as `Cargo.toml`. So two empty lists do not say that you can delete
 the line.
 
-There is no day 22 yet. [The plan](../../docs/plan.md) says what it will be, and this day does not
-need it.
+[Day 22](../22-what-does-this-change-touch/README.md) asks about a change, and today you ask about a
+line. The traces behind both answers are the same.
 
 **New words:** [graph](../../docs/dictionary/graph.md)
 
