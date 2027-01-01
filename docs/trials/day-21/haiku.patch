@@ -1,0 +1,2056 @@
+From 3fdc50b67534b6c11fe182fbbf9ed9530f605273 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Fri, 1 Jan 2027 23:29:34 +1100
+Subject: [PATCH 1/2] Day 21, try 1: chips trace and chips check-trace
+
+Added the crate chips-trace with two commands. `chips trace <folder> <id> <report>` reads an
+LCOV coverage report and prints the trace of one requirement: each file with a line that ran,
+its SHA-256 and its lines. `chips check-trace <folder> <trace>` says whether the trace is still
+current for the files and the tests of today. The fingerprint of the tests is read from
+chips-approvals, which now makes Tests, read_tests and has_test public. The build's plugin list
+has both commands, and the finders are given to them as to the approvals.
+
+Checks run: `cargo test --offline -q --workspace` passed, which includes all days through
+`days/run.rs` (CHIPS_DAY=21 passed too) and the unit tests of chips-trace (12 tests). Linux-only
+cases (linux.sh) could not run on Windows; they were read and checked by hand.
+`cargo fmt --check` passed. `cargo clippy --offline --all-targets -- -D warnings` passed.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                           |  12 +
+ crates/chips-approvals/src/lib.rs    |  11 +-
+ crates/chips-trace/Cargo.toml        |  17 +
+ crates/chips-trace/src/coverage.rs   | 107 +++++
+ crates/chips-trace/src/lib.rs        | 563 +++++++++++++++++++++++++++
+ crates/chips-trace/src/paths.rs      | 230 +++++++++++
+ crates/chips-trace/src/trace_file.rs | 192 +++++++++
+ crates/chips/Cargo.toml              |   1 +
+ crates/chips/src/main.rs             |   6 +-
+ 9 files changed, 1135 insertions(+), 4 deletions(-)
+ create mode 100644 crates/chips-trace/Cargo.toml
+ create mode 100644 crates/chips-trace/src/coverage.rs
+ create mode 100644 crates/chips-trace/src/lib.rs
+ create mode 100644 crates/chips-trace/src/paths.rs
+ create mode 100644 crates/chips-trace/src/trace_file.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index ac6babcd..9482a6bf 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -33,6 +33,7 @@ dependencies = [
+  "chips-python-tests",
+  "chips-rust-tests",
+  "chips-tests",
++ "chips-trace",
+  "chips-verdicts",
+  "chips-waivers",
+  "chips-words",
+@@ -148,6 +149,17 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-trace"
++version = "0.0.0"
++dependencies = [
++ "chips-approvals",
++ "chips-core",
++ "chips-find",
++ "chips-plugin",
++ "chips-tests",
++]
++
+ [[package]]
+ name = "chips-verdicts"
+ version = "0.0.0"
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index 85a35515..7d7068a4 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -53,7 +53,7 @@ fn read_approval_values(text: &[u8], id: &str) -> Result<ApprovalValues, Refusal
+ 
+ /// The tests of the list, as the approvals need them: the bytes of each file with a test, and the
+ /// paths of the files with a test of each requirement.
+-struct Tests {
++pub struct Tests {
+     /// The bytes of each file with a test, by its path in the list.
+     files: BTreeMap<String, Vec<u8>>,
+     /// The paths of the files with a test of each requirement, in the order of the bytes.
+@@ -61,10 +61,15 @@ struct Tests {
+ }
+ 
+ impl Tests {
++    /// Whether some test has the tag of the requirement `id`.
++    pub fn has_test(&self, id: &str) -> bool {
++        self.by_id.get(id).is_some_and(|paths| !paths.is_empty())
++    }
++
+     /// The fingerprint of the list of the files with a test of the requirement `id`. The list has
+     /// one line for each such file, with the fingerprint of its bytes and its path, in the order of
+     /// the bytes of the paths. A requirement with no test has an empty list.
+-    fn fingerprint(&self, id: &str) -> io::Result<String> {
++    pub fn fingerprint(&self, id: &str) -> io::Result<String> {
+         let mut rows = Vec::new();
+         for path in self.by_id.get(id).into_iter().flatten() {
+             let Some(bytes) = self.files.get(path) else {
+@@ -93,7 +98,7 @@ impl Tests {
+ /// # Errors
+ ///
+ /// The lines for standard error, when there is no answer about the tests.
+-fn read_tests(
++pub fn read_tests(
+     folder: &Path,
+     ids: &HashSet<&str>,
+     finders: &[Finder],
+diff --git a/crates/chips-trace/Cargo.toml b/crates/chips-trace/Cargo.toml
+new file mode 100644
+index 00000000..decf9a49
+--- /dev/null
++++ b/crates/chips-trace/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "chips-trace"
++description = "The commands chips trace and chips check-trace: the lines that the tests of one requirement ran, and whether that trace is still current"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-approvals = { path = "../chips-approvals" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
+diff --git a/crates/chips-trace/src/coverage.rs b/crates/chips-trace/src/coverage.rs
+new file mode 100644
+index 00000000..14f3abc0
+--- /dev/null
++++ b/crates/chips-trace/src/coverage.rs
+@@ -0,0 +1,107 @@
++//! Reads a coverage report in the form LCOV. chips keeps the path of each record and the lines that
++//! ran. Every other line means nothing to chips, such as `TN:`, `FNDA:` or an empty line.
++
++use crate::Bad;
++
++/// One record of the report: the path of a file, and each line of it that ran.
++pub struct Record {
++    /// The path after `SF:`, as the tool wrote it.
++    pub path: String,
++    /// The number of the line with `SF:`, from 1.
++    pub line: usize,
++    /// Each `DA` with a count of more than 0. A file can have more than one record, and each is kept.
++    pub ran: Vec<Ran>,
++}
++
++/// One `DA` of a record, whose count is more than 0.
++pub struct Ran {
++    /// The number of the line in the file, from 1. A number too large for 64 bits is the largest.
++    pub number: u64,
++    /// The number of the `DA` line in the report, from 1.
++    pub at: usize,
++}
++
++/// Reads the whole report. Each record must end before the next one starts, and the last one must
++/// end too. The first wrong line is the answer, so the form of each line is checked in order.
++///
++/// # Errors
++///
++/// The first wrong line, with its number. A report with no record, or with a last record that has
++/// no end, is wrong with no line number.
++pub fn read_report(text: &str) -> Result<Vec<Record>, Bad> {
++    // The editor of a Windows file can put one U+FEFF at its start. It is not a part of a line.
++    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
++    let mut records = Vec::new();
++    let mut open: Option<Record> = None;
++    for (index, raw) in text.split('\n').enumerate() {
++        let at = index + 1;
++        // A `\r` before the `\n` is a part of the line end on Windows, so it is not a part of the line.
++        let line = raw.strip_suffix('\r').unwrap_or(raw);
++        if let Some(path) = line.strip_prefix("SF:") {
++            if open.is_some() {
++                return Err(Bad::at(at, "a record starts before the record above ends"));
++            }
++            if path.is_empty() {
++                return Err(Bad::at(at, "the path after SF: is empty"));
++            }
++            open = Some(Record {
++                path: path.to_string(),
++                line: at,
++                ran: Vec::new(),
++            });
++        } else if line == "end_of_record" {
++            match open.take() {
++                Some(record) => records.push(record),
++                None => return Err(Bad::at(at, "end_of_record is not in a record")),
++            }
++        } else if let Some(da) = line.strip_prefix("DA:") {
++            let Some(record) = open.as_mut() else {
++                return Err(Bad::at(at, "DA is not in a record"));
++            };
++            let (number, ran) = count_line(da).map_err(|reason| Bad::at(at, reason))?;
++            if ran {
++                record.ran.push(Ran { number, at });
++            }
++        }
++    }
++    if open.is_some() {
++        return Err(Bad::whole("the last record has no end_of_record"));
++    }
++    if records.is_empty() {
++        return Err(Bad::whole("there is no record"));
++    }
++    Ok(records)
++}
++
++/// Reads the words after `DA:`: a line, a comma and a count, both with only digits. Text after a
++/// second comma means nothing. It gives the line, and whether the count is more than 0.
++fn count_line(da: &str) -> Result<(u64, bool), &'static str> {
++    let (line, rest) = da.split_once(',').ok_or("DA has no comma and no count")?;
++    if !is_digits(line) {
++        return Err("the line of DA is not a number");
++    }
++    let number = value(line);
++    if number == 0 {
++        return Err("DA has the line 0");
++    }
++    // `split` always gives a first part, which is the count before any second comma.
++    let count = rest.split(',').next().unwrap_or("");
++    if !is_digits(count) {
++        return Err("the count of DA is not a number");
++    }
++    Ok((number, count.bytes().any(|byte| byte != b'0')))
++}
++
++/// Whether the text is one or more digits, and nothing else.
++fn is_digits(text: &str) -> bool {
++    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
++}
++
++/// The value of digits, which is the largest number when it does not fit in 64 bits.
++fn value(digits: &str) -> u64 {
++    digits.bytes().fold(0u64, |number, byte| {
++        number
++            .saturating_mul(10)
++            .saturating_add(u64::from(byte - b'0'))
++    })
++}
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+new file mode 100644
+index 00000000..4ae5e201
+--- /dev/null
++++ b/crates/chips-trace/src/lib.rs
+@@ -0,0 +1,563 @@
++//! The traces of day 21. `chips trace <folder> <id> <report>` prints the trace of one requirement: each
++//! file with a line that its tests ran, the lines of it, and its fingerprint. `chips check-trace
++//! <folder> <trace>` says whether a trace is still current for the files and the tests of today.
++//!
++//! The report is a coverage report in the form LCOV. A trace is read only in its one form, and each
++//! other text is refused with its line. Neither command writes a file, starts a program or asks the
++//! clock.
++
++mod coverage;
++mod paths;
++mod trace_file;
++
++use chips_approvals::{Tests, read_tests};
++use chips_core::{file_bytes, is_id};
++use chips_plugin::{Exit, Plugin, report};
++use chips_tests::Finder;
++use coverage::{Record, read_report};
++use paths::{clear_form, folder_forms, full_rest, is_full, locate, read_counted, slashes};
++use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++use trace_file::{ranges, read_trace};
++
++/// The words of the command line of `chips trace`, as the help and the usage show them.
++const TRACE_USAGE: &str = "chips trace <folder> <id> <report>";
++
++/// The words of the command line of `chips check-trace`.
++const CHECK_USAGE: &str = "chips check-trace <folder> <trace>";
++
++/// The largest report or trace that chips reads, in bytes: 64 MiB.
++const LARGEST: usize = 64 << 20;
++
++/// A line that chips refuses, with the number of its line. A refusal with no line number is about
++/// the whole file, such as a file that is not UTF-8.
++pub(crate) struct Bad {
++    /// The number of the wrong line, from 1, or `None` when no line is to blame.
++    line: Option<usize>,
++    /// What is wrong, in words.
++    reason: String,
++}
++
++impl Bad {
++    /// A refusal of the line `line`.
++    pub(crate) fn at(line: usize, reason: impl Into<String>) -> Bad {
++        Bad {
++            line: Some(line),
++            reason: reason.into(),
++        }
++    }
++
++    /// A refusal of the whole file, with no line number.
++    pub(crate) fn whole(reason: impl Into<String>) -> Bad {
++        Bad {
++            line: None,
++            reason: reason.into(),
++        }
++    }
++}
++
++/// The plugin of `chips trace`. It holds the finders of the build, which are the second parts of the
++/// commands that find tests.
++pub struct Trace<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl Plugin for Trace<'_> {
++    fn name(&self) -> &'static str {
++        "trace"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Print the trace of one requirement: each file and the lines that its tests ran"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {TRACE_USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, id, report_path] = args else {
++            writeln!(err, "chips: usage: {TRACE_USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        // The id is checked before any file is read.
++        let Some(id) = id.to_str().filter(|text| is_id(text.as_bytes())) else {
++            writeln!(err, "id: the word is not the form of an id")?;
++            return Ok(Exit::Usage);
++        };
++        trace(
++            Path::new(folder),
++            id,
++            Path::new(report_path),
++            self.finders,
++            out,
++            err,
++        )
++    }
++}
++
++/// The plugin of `chips check-trace`. It holds the same finders as `chips trace`.
++pub struct CheckTrace<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    pub finders: &'a [Finder],
++}
++
++impl Plugin for CheckTrace<'_> {
++    fn name(&self) -> &'static str {
++        "check-trace"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Say whether a trace is current: its tests and its files did not change since the run"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {CHECK_USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, trace_path] = args else {
++            writeln!(err, "chips: usage: {CHECK_USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        check(
++            Path::new(folder),
++            Path::new(trace_path),
++            self.finders,
++            out,
++            err,
++        )
++    }
++}
++
++/// Writes one line for standard error, and ends with 3, which means that there is no answer.
++fn fail(err: &mut dyn Write, line: &str) -> io::Result<Exit> {
++    writeln!(err, "{line}")?;
++    Ok(Exit::Error)
++}
++
++/// The line of a refusal, with the path of its file as the command line has it.
++fn wrong(shown: &str, bad: &Bad) -> String {
++    match bad.line {
++        Some(line) => format!("{shown}:{line}: {}", bad.reason),
++        None => format!("{shown}: {}", bad.reason),
++    }
++}
++
++/// Reads a report or a trace as text. A file that cannot be read, is not UTF-8 or is larger than
++/// 64 MiB gives its line, which has no line number.
++fn read_text(path: &Path) -> Result<String, String> {
++    let shown = path.display();
++    let bytes = file_bytes(path, LARGEST).map_err(|e| format!("{shown}: {e}"))?;
++    if bytes.len() > LARGEST {
++        return Err(format!("{shown}: larger than 64 MiB"));
++    }
++    String::from_utf8(bytes).map_err(|_| format!("{shown}: not UTF-8"))
++}
++
++/// The path of a record of the report, as a path in the folder with `/` between its parts. A full
++/// path must start with the folder, in one of the forms that the folder has.
++fn file_of(
++    folder: &Path,
++    path: &str,
++    forms: &mut Option<Vec<String>>,
++) -> Result<String, &'static str> {
++    let path = slashes(path);
++    let rel = if is_full(&path) {
++        let forms = forms.get_or_insert_with(|| folder_forms(folder));
++        full_rest(&path, &forms[..]).ok_or("the full path is not in the folder")?
++    } else {
++        path
++    };
++    if !clear_form(&rel) {
++        return Err("the path is not in the form of a path in the folder");
++    }
++    Ok(rel)
++}
++
++/// What chips keeps of one file of a trace: its fingerprint, its number of lines, and the lines
++/// that ran.
++struct FileEntry {
++    /// The SHA-256 of the file.
++    sha256: String,
++    /// The number of its lines.
++    count: u64,
++    /// The numbers of the lines that ran.
++    lines: BTreeSet<u64>,
++}
++
++/// `chips trace`: reads the tests of the requirement, then the report, and prints the trace.
++fn trace(
++    folder: &Path,
++    id: &str,
++    report_path: &Path,
++    finders: &[Finder],
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    if !rows.iter().any(|row| row.id == id) {
++        writeln!(
++            err,
++            "{id}: there is no requirement with this id in the list"
++        )?;
++        return Ok(Exit::Error);
++    }
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let tests = match read_tests(folder, &ids, finders) {
++        Ok(tests) => tests,
++        Err(lines) => return report(err, &lines),
++    };
++    let shown = report_path.display().to_string();
++    let text = match read_text(report_path) {
++        Ok(text) => text,
++        Err(line) => return fail(err, &line),
++    };
++    let records = match read_report(&text) {
++        Ok(records) => records,
++        Err(bad) => return fail(err, &wrong(&shown, &bad)),
++    };
++    let mut files: BTreeMap<String, FileEntry> = BTreeMap::new();
++    let mut forms = None;
++    let mut any_ran = false;
++    for record in &records {
++        if record.ran.is_empty() {
++            continue;
++        }
++        any_ran = true;
++        if let Err(bad) = add_record(folder, record, &mut forms, &mut files) {
++            return fail(err, &wrong(&shown, &bad));
++        }
++    }
++    // Each test and each line is a point of its own, so both are said, in this order.
++    let mut lines = Vec::new();
++    if !tests.has_test(id) {
++        lines.push(format!("test: no test has the tag {id}"));
++    }
++    if !any_ran {
++        lines.push("line: no line of the report ran".to_string());
++    }
++    if !lines.is_empty() {
++        for line in &lines {
++            writeln!(err, "{line}")?;
++        }
++        return Ok(Exit::Fail);
++    }
++    let mut text = format!(
++        "trace: 1\nrequirement: {id}\ntests-sha256: {}\n",
++        tests.fingerprint(id)?
++    );
++    for (path, entry) in &files {
++        text.push_str(&format!(
++            "file: {path}\nfile-sha256: {}\nlines: {}\n",
++            entry.sha256,
++            ranges(&entry.lines)
++        ));
++    }
++    out.write_all(text.as_bytes())?;
++    Ok(Exit::Pass)
++}
++
++/// Adds the lines that ran in one record to the files. The file of the record is read the first
++/// time, and each of its lines that ran must be a line of the file.
++///
++/// # Errors
++///
++/// The refusal of the record, with the line of its `SF`, or of the `DA` of a line that is not in
++/// the file.
++fn add_record(
++    folder: &Path,
++    record: &Record,
++    forms: &mut Option<Vec<String>>,
++    files: &mut BTreeMap<String, FileEntry>,
++) -> Result<(), Bad> {
++    let rel =
++        file_of(folder, &record.path, forms).map_err(|reason| Bad::at(record.line, reason))?;
++    let entry = match files.entry(rel.clone()) {
++        Entry::Occupied(entry) => entry.into_mut(),
++        Entry::Vacant(vacant) => {
++            let read = locate(folder, &rel)
++                .map_err(|missing| missing.words().to_string())
++                .and_then(|path| {
++                    read_counted(&path).map_err(|e| format!("the file cannot be read: {e}"))
++                });
++            match read {
++                Ok((sha256, count)) => vacant.insert(FileEntry {
++                    sha256,
++                    count,
++                    lines: BTreeSet::new(),
++                }),
++                Err(reason) => return Err(Bad::at(record.line, reason)),
++            }
++        }
++    };
++    for ran in &record.ran {
++        if ran.number > entry.count {
++            return Err(Bad::at(ran.at, "the line is not in the file"));
++        }
++        entry.lines.insert(ran.number);
++    }
++    Ok(())
++}
++
++/// `chips check-trace`: reads the trace, then compares its requirement, its tests and its files
++/// with today. A file that cannot be read is an answer with no result, so it is said first.
++fn check(
++    folder: &Path,
++    trace_path: &Path,
++    finders: &[Finder],
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let tests: Tests = match read_tests(folder, &ids, finders) {
++        Ok(tests) => tests,
++        Err(lines) => return report(err, &lines),
++    };
++    let shown = trace_path.display().to_string();
++    let text = match read_text(trace_path) {
++        Ok(text) => text,
++        Err(line) => return fail(err, &line),
++    };
++    let trace = match read_trace(&text) {
++        Ok(trace) => trace,
++        Err(bad) => return fail(err, &wrong(&shown, &bad)),
++    };
++    let mut lines = Vec::new();
++    let mut unclear = Vec::new();
++    if !rows.iter().any(|row| row.id == trace.requirement) {
++        lines.push("requirement: the requirement is not in the list any more".to_string());
++    } else if tests.fingerprint(&trace.requirement)? != trace.tests_sha256 {
++        lines.push("tests: they changed after the trace".to_string());
++    }
++    for file in &trace.files {
++        match locate(folder, &file.path) {
++            Err(missing) => lines.push(format!("file: {}: {}", file.path, missing.words())),
++            Ok(path) => match read_counted(&path) {
++                Ok((sha256, _)) if sha256 == file.sha256 => {}
++                Ok(_) => lines.push(format!("file: {}: it changed after the trace", file.path)),
++                Err(e) => unclear.push(format!("{}: cannot read the file: {e}", file.path)),
++            },
++        }
++    }
++    if !unclear.is_empty() {
++        return report(err, &unclear);
++    }
++    if lines.is_empty() {
++        writeln!(out, "{}  current", trace.requirement)?;
++        return Ok(Exit::Pass);
++    }
++    for line in &lines {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Fail)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> std::path::PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
++            .join("../../target/trace-tests")
++            .join(name);
++        let _ = std::fs::remove_dir_all(&folder);
++        std::fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    fn forms(list: &[&str]) -> Vec<String> {
++        list.iter().map(|text| text.to_string()).collect()
++    }
++
++    #[test]
++    fn a_full_path_matches_the_folder_with_a_small_or_a_large_drive_letter() {
++        // The folder of the system has a large letter, and the tool writes a small one. The rest is
++        // the same whichever letter is used, and whether the slashes are forward or back.
++        let folder = forms(&["C:/house"]);
++        assert_eq!(
++            full_rest("C:/house/src/door.rs", &folder).as_deref(),
++            Some("src/door.rs")
++        );
++        assert_eq!(
++            full_rest("c:/house/src/door.rs", &folder).as_deref(),
++            Some("src/door.rs")
++        );
++        let small = forms(&["c:/house"]);
++        assert_eq!(
++            full_rest("C:/house/src/door.rs", &small).as_deref(),
++            Some("src/door.rs")
++        );
++    }
++
++    #[test]
++    fn a_full_path_of_another_folder_or_a_folder_with_another_prefix_is_not_in_it() {
++        let folder = forms(&["C:/house"]);
++        assert_eq!(full_rest("C:/houses/src/door.rs", &folder), None);
++        assert_eq!(full_rest("D:/house/src/door.rs", &folder), None);
++        assert_eq!(full_rest("C:/house", &folder), None);
++    }
++
++    #[test]
++    fn a_unc_folder_matches_its_own_full_path() {
++        let folder = forms(&["//host/house"]);
++        assert_eq!(
++            full_rest("//host/house/src/door.rs", &folder).as_deref(),
++            Some("src/door.rs")
++        );
++        assert_eq!(full_rest("//other/house/src/door.rs", &folder), None);
++    }
++
++    #[test]
++    fn the_folder_is_also_the_form_it_has_after_each_link() {
++        // A relative folder gives the full path of the current folder, with no `.` and no `..`.
++        let folder = test_folder("forms");
++        let forms = folder_forms(&folder);
++        assert!(!forms.is_empty());
++        assert!(
++            forms
++                .iter()
++                .all(|form| !form.contains("/./") && !form.contains("\\"))
++        );
++        let text = forms[0].clone();
++        assert!(text.ends_with("trace-tests/forms"), "{text}");
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn a_link_in_the_folder_gives_the_form_after_it() {
++        let root = test_folder("link-forms");
++        let real = root.join("real");
++        std::fs::create_dir_all(&real).unwrap();
++        std::os::unix::fs::symlink(&real, root.join("house")).unwrap();
++        let forms = folder_forms(&root.join("house"));
++        let after = real.to_string_lossy().replace('\\', "/");
++        assert!(forms.iter().any(|form| form == &after), "{forms:?}");
++    }
++
++    #[test]
++    fn a_path_in_the_folder_has_no_empty_part_and_no_dot_at_the_end() {
++        assert!(clear_form("src/door.rs"));
++        assert!(clear_form("a dir/.hidden/é ü.x,y"));
++        assert!(clear_form("1:a.rs"));
++        assert!(clear_form("src/a:b.rs"));
++        assert!(!clear_form(""));
++        assert!(!clear_form("src//door.rs"));
++        assert!(!clear_form("src/door.rs."));
++        assert!(!clear_form("src/door.rs "));
++        assert!(!clear_form("src/../door.rs"));
++        assert!(!clear_form("c:door.rs"));
++        assert!(!clear_form("/src/door.rs"));
++        assert!(!clear_form("src\\door.rs"));
++        assert!(!clear_form("src/\tdoor.rs"));
++    }
++
++    #[test]
++    fn a_line_is_counted_with_one_more_when_text_is_after_the_last_line_end() {
++        let folder = test_folder("count");
++        std::fs::write(folder.join("a.txt"), b"one\ntwo").unwrap();
++        std::fs::write(folder.join("b.txt"), b"one\ntwo\n").unwrap();
++        std::fs::write(folder.join("c.txt"), b"").unwrap();
++        let count = |name: &str| read_counted(&folder.join(name)).unwrap().1;
++        assert_eq!(count("a.txt"), 2);
++        assert_eq!(count("b.txt"), 2);
++        assert_eq!(count("c.txt"), 0);
++    }
++
++    #[test]
++    fn a_report_takes_the_lines_with_a_count_and_nothing_else() {
++        let text =
++            "\u{feff}TN:\r\nSF:src/a.rs\r\nFNDA:1,f\nDA:3,1,text\nDA:4,0\nDA:9,00\nend_of_record\n";
++        let records = read_report(text).ok().unwrap();
++        assert_eq!(records.len(), 1);
++        let ran: Vec<u64> = records[0].ran.iter().map(|ran| ran.number).collect();
++        assert_eq!(ran, [3]);
++    }
++
++    #[test]
++    fn a_report_refuses_a_line_zero_and_a_count_with_a_point() {
++        assert_eq!(
++            read_report("SF:a\nDA:0,1\nend_of_record\n")
++                .err()
++                .unwrap()
++                .line,
++            Some(2)
++        );
++        assert_eq!(
++            read_report("SF:a\nDA:1,1.0\nend_of_record\n")
++                .err()
++                .unwrap()
++                .line,
++            Some(2)
++        );
++        assert!(read_report("SF:a\nDA:1,1\n").err().unwrap().line.is_none());
++    }
++
++    #[test]
++    fn a_trace_has_one_form_and_its_lines_are_in_order_with_gaps() {
++        let sha = "a".repeat(64);
++        let text = format!(
++            "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/door.rs\nfile-sha256: {sha}\nlines: 4-6 9\n"
++        );
++        let trace = read_trace(&text).ok().unwrap();
++        assert_eq!(trace.requirement, "RQ-one-door");
++        assert_eq!(trace.files[0].path, "src/door.rs");
++        for bad in [
++            "lines: 4 5",
++            "lines: 4-4",
++            "lines: 9 4",
++            "lines: 4-5 6-7",
++            "lines: 04",
++            "lines: 4-5 5-7",
++        ] {
++            let text = format!(
++                "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/door.rs\nfile-sha256: {sha}\n{bad}\n"
++            );
++            assert_eq!(read_trace(&text).err().unwrap().line, Some(6), "{bad}");
++        }
++    }
++
++    #[test]
++    fn a_trace_with_no_last_line_end_is_wrong_at_its_last_line() {
++        let sha = "b".repeat(64);
++        let text = format!(
++            "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/door.rs\nfile-sha256: {sha}\nlines: 4"
++        );
++        assert_eq!(read_trace(&text).err().unwrap().line, Some(6));
++    }
++
++    #[test]
++    fn a_report_larger_than_64_mib_or_not_utf_8_has_no_line_number() {
++        let folder = test_folder("large");
++        let large = folder.join("large.info");
++        std::fs::write(&large, vec![b'a'; LARGEST + 1]).unwrap();
++        let line = read_text(&large).err().unwrap();
++        assert!(line.ends_with(": larger than 64 MiB"), "{line}");
++        let bad = folder.join("bad.info");
++        std::fs::write(&bad, [0xff, b'\n']).unwrap();
++        let line = read_text(&bad).err().unwrap();
++        assert!(line.ends_with(": not UTF-8"), "{line}");
++    }
++
++    #[test]
++    fn the_ranges_of_the_lines_are_written_as_the_trace_has_them() {
++        let lines: BTreeSet<u64> = [1, 2, 3, 5, 7, 8].into_iter().collect();
++        assert_eq!(ranges(&lines), "1-3 5 7-8");
++        assert_eq!(ranges(&BTreeSet::new()), "");
++    }
++}
+diff --git a/crates/chips-trace/src/paths.rs b/crates/chips-trace/src/paths.rs
+new file mode 100644
+index 00000000..225f75bf
+--- /dev/null
++++ b/crates/chips-trace/src/paths.rs
+@@ -0,0 +1,230 @@
++//! The paths of a coverage report and of a trace. A path has `/` between its parts on each computer.
++//! chips finds the file of a path from its words, and it never follows a link.
++
++use chips_core::{entry_named, open_regular, sha256_hex};
++use std::fs;
++use std::io::{self, Read};
++use std::path::{Component, Path, PathBuf};
++
++/// The most forms of the folder that chips tries. A folder with more links than this is refused.
++const MAX_FORMS: usize = 64;
++
++/// Why a path of the folder is not a regular file on the disk.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Missing {
++    /// No entry has this name.
++    NotThere,
++    /// One part of the path is a link, and chips does not follow a link.
++    Link,
++    /// The last part is not a file, or a part before it is not a folder.
++    NotRegular,
++    /// The name on the disk has other capitals than the path.
++    OtherCapitals,
++}
++
++impl Missing {
++    /// The words of the reason, after the path of the file.
++    pub fn words(self) -> &'static str {
++        match self {
++            Missing::NotThere => "it is not there",
++            Missing::Link => "it is a link, and chips does not follow a link",
++            Missing::NotRegular => "it is not a regular file",
++            Missing::OtherCapitals => "a name on the disk has other capitals",
++        }
++    }
++}
++
++/// Each `\` read as `/`, because a tool on Windows writes the one and a tool elsewhere the other.
++pub fn slashes(path: &str) -> String {
++    path.replace('\\', "/")
++}
++
++/// Whether a path is a full path: it starts with `/`, or with one letter and `:`.
++pub fn is_full(path: &str) -> bool {
++    let bytes = path.as_bytes();
++    bytes.first() == Some(&b'/')
++        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
++}
++
++/// Whether a path, with `/` between its parts, is the form of a path in the folder. No part is
++/// empty, and no part ends with a dot or a space, so `..` is refused too. The whole path does not
++/// start with one letter and `:`, and it has no `\` and no control character.
++pub fn clear_form(rel: &str) -> bool {
++    let bytes = rel.as_bytes();
++    if bytes.is_empty()
++        || rel.contains('\\')
++        || rel.chars().any(char::is_control)
++        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
++    {
++        return false;
++    }
++    rel.split('/')
++        .all(|part| !part.is_empty() && !part.ends_with(['.', ' ']))
++}
++
++/// The folder's full path with its drive letter lowered, so that `C:` and `c:` compare the same. The
++/// rest of the path is kept as it is.
++fn drive_lower(text: &str) -> String {
++    let bytes = text.as_bytes();
++    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
++        format!("{}{}", bytes[0].to_ascii_lowercase() as char, &text[1..])
++    } else {
++        text.to_string()
++    }
++}
++
++/// The part of the full path `path` after one of the `forms` of the folder and a `/`, or `None`
++/// when no form is a prefix of it. The drive letter can be small or large in either text.
++pub fn full_rest(path: &str, forms: &[String]) -> Option<String> {
++    let path = drive_lower(path);
++    forms.iter().find_map(|form| {
++        let form = drive_lower(form);
++        let rest = path.strip_prefix(form.as_str())?.strip_prefix('/')?;
++        Some(rest.to_string())
++    })
++}
++
++/// The folder as the system gives it, and each form that it takes after one of its links is
++/// followed. Each form is a full path with `/` between its parts, and none ends with `/`.
++///
++/// A tool can write the path of a file after a link, so chips accepts each of these forms. The
++/// list is empty when the system gives no path for the folder.
++pub fn folder_forms(folder: &Path) -> Vec<String> {
++    let Ok(start) = std::path::absolute(folder) else {
++        return Vec::new();
++    };
++    let mut queue = vec![lexical(&start)];
++    let mut index = 0;
++    while index < queue.len() && queue.len() < MAX_FORMS {
++        let form = queue[index].clone();
++        index += 1;
++        let parts: Vec<Component> = form.components().collect();
++        let mut prefix = PathBuf::new();
++        for (at, part) in parts.iter().enumerate() {
++            prefix.push(part);
++            if !is_link(&prefix) {
++                continue;
++            }
++            let Ok(target) = fs::read_link(&prefix) else {
++                continue;
++            };
++            let base = prefix.parent().map(Path::to_path_buf).unwrap_or_default();
++            let mut next = if target.is_absolute() {
++                target
++            } else {
++                base.join(target)
++            };
++            for rest in &parts[at + 1..] {
++                next.push(rest);
++            }
++            let next = lexical(&next);
++            if !queue.contains(&next) {
++                queue.push(next);
++            }
++        }
++    }
++    queue.iter().map(|form| text_of(form)).collect()
++}
++
++/// The path without its `.` and `..` parts, as far as the words of the path show them.
++fn lexical(path: &Path) -> PathBuf {
++    let mut out = PathBuf::new();
++    for part in path.components() {
++        match part {
++            Component::CurDir => {}
++            Component::ParentDir
++                if matches!(out.components().next_back(), Some(Component::Normal(_))) =>
++            {
++                out.pop();
++            }
++            other => out.push(other),
++        }
++    }
++    out
++}
++
++/// The text of a path with `/` between its parts. The verbatim prefix that Windows gives a full
++/// path, such as `\\?\C:`, and `\\?\UNC\host`, is taken off, so the text is the form that a tool
++/// writes.
++fn text_of(path: &Path) -> String {
++    let slashed = slashes(&path.to_string_lossy());
++    let plain = match slashed.strip_prefix("//?/UNC/") {
++        Some(rest) => format!("//{rest}"),
++        None => slashed.strip_prefix("//?/").unwrap_or(&slashed).to_string(),
++    };
++    plain.trim_end_matches('/').to_string()
++}
++
++/// Whether the path is a link, without following it.
++fn is_link(path: &Path) -> bool {
++    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
++}
++
++/// The file at `rel` below `folder`, found part by part. Each part has exactly the name of the disk,
++/// with the same capitals, and no part is a link. The last part is a regular file, which is not
++/// opened here.
++///
++/// # Errors
++///
++/// The reason that the file is not there, as a [`Missing`].
++pub fn locate(folder: &Path, rel: &str) -> Result<PathBuf, Missing> {
++    let parts: Vec<&str> = rel.split('/').collect();
++    let mut at = folder.to_path_buf();
++    for (index, part) in parts.iter().enumerate() {
++        let last = index + 1 == parts.len();
++        let next = match entry_named(&at, part) {
++            Ok(Some(path)) => path,
++            Ok(None) if fs::symlink_metadata(at.join(part)).is_ok() => {
++                return Err(Missing::OtherCapitals);
++            }
++            Ok(None) | Err(_) => return Err(Missing::NotThere),
++        };
++        let meta = fs::symlink_metadata(&next).map_err(|_| Missing::NotThere)?;
++        if meta.file_type().is_symlink() {
++            return Err(Missing::Link);
++        }
++        if (last && !meta.is_file()) || (!last && !meta.is_dir()) {
++            return Err(Missing::NotRegular);
++        }
++        at = next;
++    }
++    Ok(at)
++}
++
++/// Reads the file once, and gives its SHA-256 and its number of lines. A line is each `\n`, and
++/// one more when there is text after the last `\n`.
++///
++/// Counting while the hash reads means that chips reads each file one time.
++///
++/// # Errors
++///
++/// The error of opening or reading the file.
++pub fn read_counted(path: &Path) -> io::Result<(String, u64)> {
++    let mut counter = Counter {
++        inner: open_regular(path)?,
++        newlines: 0,
++        last: None,
++    };
++    let sha256 = sha256_hex(&mut counter)?;
++    let lines = counter.newlines + u64::from(counter.last.is_some_and(|byte| byte != b'\n'));
++    Ok((sha256, lines))
++}
++
++/// A reader that counts the `\n` of what it gives, and keeps the last byte.
++struct Counter<R> {
++    inner: R,
++    newlines: u64,
++    last: Option<u8>,
++}
++
++impl<R: Read> Read for Counter<R> {
++    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++        let n = self.inner.read(buf)?;
++        let bytes = &buf[..n];
++        self.newlines += bytes.iter().filter(|byte| **byte == b'\n').count() as u64;
++        if let Some(last) = bytes.last() {
++            self.last = Some(*last);
++        }
++        Ok(n)
++    }
++}
+diff --git a/crates/chips-trace/src/trace_file.rs b/crates/chips-trace/src/trace_file.rs
+new file mode 100644
+index 00000000..867ecac2
+--- /dev/null
++++ b/crates/chips-trace/src/trace_file.rs
+@@ -0,0 +1,192 @@
++//! The form of a trace: the text that `chips trace` prints and `chips check-trace` reads. It has these
++//! lines, and nothing else, so that a person can write it with a tool that knows nothing about chips.
++
++use crate::Bad;
++use crate::paths::clear_form;
++use chips_core::is_id;
++use std::collections::BTreeSet;
++
++/// A trace that is read: its requirement, the fingerprint of its tests, and each file.
++pub struct Trace {
++    /// The id of the requirement.
++    pub requirement: String,
++    /// The SHA-256 of the list of the tests of the requirement.
++    pub tests_sha256: String,
++    /// Each file with a line that ran, in the order of the bytes of the paths.
++    pub files: Vec<TraceFile>,
++}
++
++/// One file of a trace.
++pub struct TraceFile {
++    /// The path in the folder, with `/` between its parts.
++    pub path: String,
++    /// The SHA-256 of the file, as the run saw it.
++    pub sha256: String,
++}
++
++/// The lines of a text, with their numbers. The text must end with `\n` or be empty; a last line
++/// without its end is found after the form is checked.
++struct Cursor<'a> {
++    lines: Vec<&'a str>,
++    taken: usize,
++}
++
++impl<'a> Cursor<'a> {
++    fn new(text: &'a str) -> Cursor<'a> {
++        let mut lines: Vec<&str> = text.split('\n').collect();
++        if text.ends_with('\n') {
++            lines.pop();
++        }
++        Cursor { lines, taken: 0 }
++    }
++
++    /// The next line and its number. A line that is missing has the number it must have.
++    fn take_line(&mut self) -> Result<(usize, &'a str), Bad> {
++        let line = *self
++            .lines
++            .get(self.taken)
++            .ok_or_else(|| Bad::at(self.taken + 1, "a line is missing"))?;
++        self.taken += 1;
++        Ok((self.taken, line))
++    }
++
++    /// Whether every line has been taken.
++    fn done(&self) -> bool {
++        self.taken == self.lines.len()
++    }
++}
++
++/// Reads a trace in its one form.
++///
++/// # Errors
++///
++/// The first line that is not of the form, with its number. A text with a last line that has no
++/// line end is wrong at that line.
++pub fn read_trace(text: &str) -> Result<Trace, Bad> {
++    let mut cursor = Cursor::new(text);
++    let (n, line) = cursor.take_line()?;
++    if line != "trace: 1" {
++        return Err(Bad::at(n, "the first line is not trace: 1"));
++    }
++    let (n, line) = cursor.take_line()?;
++    let requirement = match line.strip_prefix("requirement: ") {
++        Some(id) if is_id(id.as_bytes()) => id.to_string(),
++        _ => return Err(Bad::at(n, "the line is not requirement: and an id")),
++    };
++    let (n, line) = cursor.take_line()?;
++    let tests_sha256 = sha_field(n, line, "tests-sha256: ")?;
++    let mut files: Vec<TraceFile> = Vec::new();
++    // A trace has one file or more, so the first file is read even when the text ends before it.
++    while files.is_empty() || !cursor.done() {
++        let (n, line) = cursor.take_line()?;
++        let path = match line.strip_prefix("file: ") {
++            Some(path) if clear_form(path) => path,
++            _ => return Err(Bad::at(n, "the line is not file: and a path in the folder")),
++        };
++        if files.last().is_some_and(|last| last.path.as_str() >= path) {
++            return Err(Bad::at(
++                n,
++                "the files are not in the order of the bytes of their paths, or one is there two times",
++            ));
++        }
++        let (n, line) = cursor.take_line()?;
++        let sha256 = sha_field(n, line, "file-sha256: ")?;
++        let (n, line) = cursor.take_line()?;
++        check_lines(n, line)?;
++        files.push(TraceFile {
++            path: path.to_string(),
++            sha256,
++        });
++    }
++    if !text.is_empty() && !text.ends_with('\n') {
++        return Err(Bad::at(cursor.lines.len(), "the last line has no line end"));
++    }
++    Ok(Trace {
++        requirement,
++        tests_sha256,
++        files,
++    })
++}
++
++/// Reads one line of a fingerprint: the prefix and 64 lowercase hex digits.
++fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
++    match line.strip_prefix(prefix) {
++        Some(sha) if is_sha(sha) => Ok(sha.to_string()),
++        _ => Err(Bad::at(
++            n,
++            format!("the line is not {prefix}and 64 lowercase hex digits"),
++        )),
++    }
++}
++
++/// Whether the text is a SHA-256 in lowercase hex: 64 digits.
++fn is_sha(text: &str) -> bool {
++    text.len() == 64
++        && text
++            .bytes()
++            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
++}
++
++/// Checks the `lines:` line. Its numbers go from small to large, with one space between them. A
++/// part `a-b` has `a` below `b`, and two parts must not follow each other, because they would be
++/// one part.
++fn check_lines(n: usize, line: &str) -> Result<(), Bad> {
++    let wrong = || {
++        Bad::at(
++            n,
++            "the lines are not numbers in order, with one part for each run and one space between them",
++        )
++    };
++    let parts = line.strip_prefix("lines: ").ok_or_else(wrong)?;
++    let mut last: Option<u64> = None;
++    for token in parts.split(' ') {
++        let (first, end) = match token.split_once('-') {
++            Some((a, b)) => match (number(a), number(b)) {
++                (Some(a), Some(b)) if a < b => (a, b),
++                _ => return Err(wrong()),
++            },
++            None => match number(token) {
++                Some(a) => (a, a),
++                None => return Err(wrong()),
++            },
++        };
++        if last.is_some_and(|prev| first <= prev + 1) {
++            return Err(wrong());
++        }
++        last = Some(end);
++    }
++    Ok(())
++}
++
++/// A number of a trace: digits with no 0 before them, at most 18 digits, and not 0.
++fn number(text: &str) -> Option<u64> {
++    let bytes = text.as_bytes();
++    let ok = !bytes.is_empty()
++        && bytes.len() <= 18
++        && bytes[0] != b'0'
++        && bytes.iter().all(u8::is_ascii_digit);
++    if ok { text.parse().ok() } else { None }
++}
++
++/// The text of the `lines:` line for the numbers of a file: runs of numbers with `-`, one space
++/// between the parts. `4-6 9` is the lines 4, 5, 6 and 9.
++pub fn ranges(lines: &BTreeSet<u64>) -> String {
++    let mut parts: Vec<(u64, u64)> = Vec::new();
++    for &number in lines {
++        match parts.last_mut() {
++            Some((_, end)) if end.saturating_add(1) == number => *end = number,
++            _ => parts.push((number, number)),
++        }
++    }
++    parts
++        .iter()
++        .map(|&(first, end)| {
++            if first == end {
++                first.to_string()
++            } else {
++                format!("{first}-{end}")
++            }
++        })
++        .collect::<Vec<String>>()
++        .join(" ")
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 45030d2c..2070337e 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -18,6 +18,7 @@ chips-gate = { path = "../chips-gate" }
+ chips-waivers = { path = "../chips-waivers" }
+ chips-debts = { path = "../chips-debts" }
+ chips-approvals = { path = "../chips-approvals" }
++chips-trace = { path = "../chips-trace" }
+ chips-full-gate = { path = "../chips-full-gate" }
+ chips-tests = { path = "../chips-tests" }
+ chips-rust-tests = { path = "../chips-rust-tests" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 10f2db82..21e8408d 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -23,12 +23,14 @@ fn main() -> ExitCode {
+     ];
+     let approvals = chips_approvals::Approvals { finders: &finders };
+     let approval = chips_approvals::Approval { finders: &finders };
++    let trace = chips_trace::Trace { finders: &finders };
++    let check_trace = chips_trace::CheckTrace { finders: &finders };
+     // The gate questions of this build. The full gate asks each one before it answers.
+     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 20] = [
++    let plugins: [&dyn Plugin; 22] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -49,6 +51,8 @@ fn main() -> ExitCode {
+         &chips_verdicts::Verdicts,
+         &chips_words::Words,
+         &approval,
++        &trace,
++        &check_trace,
+     ];
+     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
+ }
+-- 
+2.45.1.windows.1
+
+
+From c85117dfaff78c9b2504cd90d5c5a1b2a7f32d5c Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 00:00:20 +1100
+Subject: [PATCH 2/2] Day 21, try 2: repair the faults that no case shows
+
+- Keep the io::Error of a folder that cannot be read; only NotFound is "not there".
+- Folder forms are the path as given and the path after links, and nothing else.
+- A last line with no line end is refused under its own number.
+- Files of a command list each folder once.
+- is_fingerprint is public in chips-core and used for the fingerprints of a trace.
+- The help and the comments say that chips knows the files when the trace was made.
+- Rename the field for the count of line ends.
+- Tests: a relative folder, a link, a report with a byte order mark and CRs, a trace
+  that stops with no line end, and two files in the wrong order.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-core/src/lib.rs         |   3 +-
+ crates/chips-core/src/receipt.rs     |   2 +-
+ crates/chips-trace/src/lib.rs        |  87 ++++----
+ crates/chips-trace/src/paths.rs      | 317 +++++++++++++++++----------
+ crates/chips-trace/src/trace_file.rs |  36 ++-
+ 5 files changed, 266 insertions(+), 179 deletions(-)
+
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index bd806af1..1779d55e 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -44,7 +44,8 @@ pub use debt::{DEBT_MAX, Debt, read_debt};
+ pub use evidence::{evidence_line, evidence_value};
+ pub use file::{file_bytes, open_regular, read_limited};
+ pub use receipt::{
+-    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, read_item, read_receipt,
++    Item, RECEIPT_LINE, RECEIPT_MAX, RECEIPT_PURPOSE, check_document, is_fingerprint, read_item,
++    read_receipt,
+ };
+ pub use requirement::{
+     HeaderLine, MAX_LEN, Refusal, Requirement, header_line, is_id, next_line, read_requirement,
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index 9a494904..c97b08a6 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -130,7 +130,7 @@ pub(crate) fn line<'a>(
+ }
+ 
+ /// Whether `text` is a fingerprint: 64 characters from `0` to `9` and `a` to `f`.
+-pub(crate) fn is_fingerprint(text: &[u8]) -> bool {
++pub fn is_fingerprint(text: &[u8]) -> bool {
+     text.len() == 64 && text.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+ }
+ 
+diff --git a/crates/chips-trace/src/lib.rs b/crates/chips-trace/src/lib.rs
+index 4ae5e201..e69a893b 100644
+--- a/crates/chips-trace/src/lib.rs
++++ b/crates/chips-trace/src/lib.rs
+@@ -15,7 +15,7 @@ use chips_core::{file_bytes, is_id};
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_tests::Finder;
+ use coverage::{Record, read_report};
+-use paths::{clear_form, folder_forms, full_rest, is_full, locate, read_counted, slashes};
++use paths::{Disk, Missing, clear_form, folder_forms, full_rest, is_full, read_counted, slashes};
+ use std::collections::{BTreeMap, BTreeSet, HashSet, btree_map::Entry};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -113,7 +113,7 @@ impl Plugin for CheckTrace<'_> {
+     }
+ 
+     fn summary(&self) -> &'static str {
+-        "Say whether a trace is current: its tests and its files did not change since the run"
++        "Say whether a trace is current: its tests and its files did not change since the trace was made"
+     }
+ 
+     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
+@@ -137,12 +137,6 @@ impl Plugin for CheckTrace<'_> {
+     }
+ }
+ 
+-/// Writes one line for standard error, and ends with 3, which means that there is no answer.
+-fn fail(err: &mut dyn Write, line: &str) -> io::Result<Exit> {
+-    writeln!(err, "{line}")?;
+-    Ok(Exit::Error)
+-}
+-
+ /// The line of a refusal, with the path of its file as the command line has it.
+ fn wrong(shown: &str, bad: &Bad) -> String {
+     match bad.line {
+@@ -221,13 +215,14 @@ fn trace(
+     let shown = report_path.display().to_string();
+     let text = match read_text(report_path) {
+         Ok(text) => text,
+-        Err(line) => return fail(err, &line),
++        Err(line) => return report(err, &[line]),
+     };
+     let records = match read_report(&text) {
+         Ok(records) => records,
+-        Err(bad) => return fail(err, &wrong(&shown, &bad)),
++        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
+     };
+     let mut files: BTreeMap<String, FileEntry> = BTreeMap::new();
++    let mut disk = Disk::new(folder);
+     let mut forms = None;
+     let mut any_ran = false;
+     for record in &records {
+@@ -235,8 +230,8 @@ fn trace(
+             continue;
+         }
+         any_ran = true;
+-        if let Err(bad) = add_record(folder, record, &mut forms, &mut files) {
+-            return fail(err, &wrong(&shown, &bad));
++        if let Err(bad) = add_record(folder, &mut disk, record, &mut forms, &mut files) {
++            return report(err, &[wrong(&shown, &bad)]);
+         }
+     }
+     // Each test and each line is a point of its own, so both are said, in this order.
+@@ -277,6 +272,7 @@ fn trace(
+ /// the file.
+ fn add_record(
+     folder: &Path,
++    disk: &mut Disk,
+     record: &Record,
+     forms: &mut Option<Vec<String>>,
+     files: &mut BTreeMap<String, FileEntry>,
+@@ -286,8 +282,12 @@ fn add_record(
+     let entry = match files.entry(rel.clone()) {
+         Entry::Occupied(entry) => entry.into_mut(),
+         Entry::Vacant(vacant) => {
+-            let read = locate(folder, &rel)
+-                .map_err(|missing| missing.words().to_string())
++            let read = disk
++                .locate(&rel)
++                .map_err(|missing| match missing {
++                    Missing::Unreadable(e) => format!("the file cannot be read: {e}"),
++                    other => other.words().to_string(),
++                })
+                 .and_then(|path| {
+                     read_counted(&path).map_err(|e| format!("the file cannot be read: {e}"))
+                 });
+@@ -331,12 +331,13 @@ fn check(
+     let shown = trace_path.display().to_string();
+     let text = match read_text(trace_path) {
+         Ok(text) => text,
+-        Err(line) => return fail(err, &line),
++        Err(line) => return report(err, &[line]),
+     };
+     let trace = match read_trace(&text) {
+         Ok(trace) => trace,
+-        Err(bad) => return fail(err, &wrong(&shown, &bad)),
++        Err(bad) => return report(err, &[wrong(&shown, &bad)]),
+     };
++    let mut disk = Disk::new(folder);
+     let mut lines = Vec::new();
+     let mut unclear = Vec::new();
+     if !rows.iter().any(|row| row.id == trace.requirement) {
+@@ -345,7 +346,10 @@ fn check(
+         lines.push("tests: they changed after the trace".to_string());
+     }
+     for file in &trace.files {
+-        match locate(folder, &file.path) {
++        match disk.locate(&file.path) {
++            Err(Missing::Unreadable(e)) => {
++                unclear.push(format!("{}: cannot read the file: {e}", file.path));
++            }
+             Err(missing) => lines.push(format!("file: {}: {}", file.path, missing.words())),
+             Ok(path) => match read_counted(&path) {
+                 Ok((sha256, _)) if sha256 == file.sha256 => {}
+@@ -423,33 +427,6 @@ mod tests {
+         assert_eq!(full_rest("//other/house/src/door.rs", &folder), None);
+     }
+ 
+-    #[test]
+-    fn the_folder_is_also_the_form_it_has_after_each_link() {
+-        // A relative folder gives the full path of the current folder, with no `.` and no `..`.
+-        let folder = test_folder("forms");
+-        let forms = folder_forms(&folder);
+-        assert!(!forms.is_empty());
+-        assert!(
+-            forms
+-                .iter()
+-                .all(|form| !form.contains("/./") && !form.contains("\\"))
+-        );
+-        let text = forms[0].clone();
+-        assert!(text.ends_with("trace-tests/forms"), "{text}");
+-    }
+-
+-    #[cfg(unix)]
+-    #[test]
+-    fn a_link_in_the_folder_gives_the_form_after_it() {
+-        let root = test_folder("link-forms");
+-        let real = root.join("real");
+-        std::fs::create_dir_all(&real).unwrap();
+-        std::os::unix::fs::symlink(&real, root.join("house")).unwrap();
+-        let forms = folder_forms(&root.join("house"));
+-        let after = real.to_string_lossy().replace('\\', "/");
+-        assert!(forms.iter().any(|form| form == &after), "{forms:?}");
+-    }
+-
+     #[test]
+     fn a_path_in_the_folder_has_no_empty_part_and_no_dot_at_the_end() {
+         assert!(clear_form("src/door.rs"));
+@@ -480,11 +457,13 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_report_takes_the_lines_with_a_count_and_nothing_else() {
++    fn a_report_takes_the_path_and_the_lines_with_a_count_and_nothing_else() {
++        // One U+FEFF before `SF:`, and a `\r` after the path and after `end_of_record`.
+         let text =
+-            "\u{feff}TN:\r\nSF:src/a.rs\r\nFNDA:1,f\nDA:3,1,text\nDA:4,0\nDA:9,00\nend_of_record\n";
++            "\u{feff}SF:src/a.rs\r\nTN:\nFNDA:1,f\nDA:3,1,text\nDA:4,0\nDA:9,00\nend_of_record\r\n";
+         let records = read_report(text).ok().unwrap();
+         assert_eq!(records.len(), 1);
++        assert_eq!(records[0].path, "src/a.rs");
+         let ran: Vec<u64> = records[0].ran.iter().map(|ran| ran.number).collect();
+         assert_eq!(ran, [3]);
+     }
+@@ -541,6 +520,22 @@ mod tests {
+         assert_eq!(read_trace(&text).err().unwrap().line, Some(6));
+     }
+ 
++    #[test]
++    fn a_trace_that_stops_without_a_line_end_is_wrong_at_the_line_that_has_none() {
++        assert_eq!(read_trace("trace: 1").err().unwrap().line, Some(1));
++        let text = "trace: 1\nrequirement: RQ-one-door";
++        assert_eq!(read_trace(text).err().unwrap().line, Some(2));
++    }
++
++    #[test]
++    fn a_trace_with_two_files_in_the_wrong_order_is_wrong_at_the_second_file() {
++        let sha = "c".repeat(64);
++        let text = format!(
++            "trace: 1\nrequirement: RQ-one-door\ntests-sha256: {sha}\nfile: src/b.rs\nfile-sha256: {sha}\nlines: 1\nfile: src/a.rs\nfile-sha256: {sha}\nlines: 1\n"
++        );
++        assert_eq!(read_trace(&text).err().unwrap().line, Some(7));
++    }
++
+     #[test]
+     fn a_report_larger_than_64_mib_or_not_utf_8_has_no_line_number() {
+         let folder = test_folder("large");
+diff --git a/crates/chips-trace/src/paths.rs b/crates/chips-trace/src/paths.rs
+index 225f75bf..8a5d4ebf 100644
+--- a/crates/chips-trace/src/paths.rs
++++ b/crates/chips-trace/src/paths.rs
+@@ -1,18 +1,17 @@
+ //! The paths of a coverage report and of a trace. A path has `/` between its parts on each computer.
+ //! chips finds the file of a path from its words, and it never follows a link.
+ 
+-use chips_core::{entry_named, open_regular, sha256_hex};
++use chips_core::{open_regular, sha256_hex};
++use std::collections::HashMap;
++use std::ffi::{OsStr, OsString};
+ use std::fs;
+ use std::io::{self, Read};
+-use std::path::{Component, Path, PathBuf};
+-
+-/// The most forms of the folder that chips tries. A folder with more links than this is refused.
+-const MAX_FORMS: usize = 64;
++use std::path::{Path, PathBuf};
+ 
+ /// Why a path of the folder is not a regular file on the disk.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++#[derive(Debug)]
+ pub enum Missing {
+-    /// No entry has this name.
++    /// No entry has this name, or a part before it is not there.
+     NotThere,
+     /// One part of the path is a link, and chips does not follow a link.
+     Link,
+@@ -20,41 +19,56 @@ pub enum Missing {
+     NotRegular,
+     /// The name on the disk has other capitals than the path.
+     OtherCapitals,
++    /// The disk refused to say what is there, such as a folder without permission to list it.
++    /// This is no answer, and it is not the same as a missing file.
++    Unreadable(io::Error),
+ }
+ 
+ impl Missing {
+     /// The words of the reason, after the path of the file.
+-    pub fn words(self) -> &'static str {
++    pub fn words(&self) -> &'static str {
+         match self {
+             Missing::NotThere => "it is not there",
+             Missing::Link => "it is a link, and chips does not follow a link",
+             Missing::NotRegular => "it is not a regular file",
+             Missing::OtherCapitals => "a name on the disk has other capitals",
++            Missing::Unreadable(_) => "the disk does not say what is there",
+         }
+     }
+ }
+ 
++/// The reason of an error of the disk: only a file that is really not there is `NotThere`.
++pub fn not_there(error: io::Error) -> Missing {
++    if error.kind() == io::ErrorKind::NotFound {
++        Missing::NotThere
++    } else {
++        Missing::Unreadable(error)
++    }
++}
++
+ /// Each `\` read as `/`, because a tool on Windows writes the one and a tool elsewhere the other.
+ pub fn slashes(path: &str) -> String {
+     path.replace('\\', "/")
+ }
+ 
++/// Whether the bytes start with one ASCII letter and `:`, which is the start of a drive.
++fn has_drive(bytes: &[u8]) -> bool {
++    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
++}
++
+ /// Whether a path is a full path: it starts with `/`, or with one letter and `:`.
+ pub fn is_full(path: &str) -> bool {
+-    let bytes = path.as_bytes();
+-    bytes.first() == Some(&b'/')
+-        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
++    path.as_bytes().first() == Some(&b'/') || has_drive(path.as_bytes())
+ }
+ 
+ /// Whether a path, with `/` between its parts, is the form of a path in the folder. No part is
+ /// empty, and no part ends with a dot or a space, so `..` is refused too. The whole path does not
+ /// start with one letter and `:`, and it has no `\` and no control character.
+ pub fn clear_form(rel: &str) -> bool {
+-    let bytes = rel.as_bytes();
+-    if bytes.is_empty()
++    if rel.is_empty()
+         || rel.contains('\\')
+         || rel.chars().any(char::is_control)
+-        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
++        || has_drive(rel.as_bytes())
+     {
+         return false;
+     }
+@@ -62,12 +76,15 @@ pub fn clear_form(rel: &str) -> bool {
+         .all(|part| !part.is_empty() && !part.ends_with(['.', ' ']))
+ }
+ 
+-/// The folder's full path with its drive letter lowered, so that `C:` and `c:` compare the same. The
+-/// rest of the path is kept as it is.
++/// The path with its drive letter lowered, so that `C:` and `c:` compare the same. The rest of the
++/// path is kept as it is.
+ fn drive_lower(text: &str) -> String {
+-    let bytes = text.as_bytes();
+-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+-        format!("{}{}", bytes[0].to_ascii_lowercase() as char, &text[1..])
++    if has_drive(text.as_bytes()) {
++        format!(
++            "{}{}",
++            text.as_bytes()[0].to_ascii_lowercase() as char,
++            &text[1..]
++        )
+     } else {
+         text.to_string()
+     }
+@@ -84,111 +101,105 @@ pub fn full_rest(path: &str, forms: &[String]) -> Option<String> {
+     })
+ }
+ 
+-/// The folder as the system gives it, and each form that it takes after one of its links is
+-/// followed. Each form is a full path with `/` between its parts, and none ends with `/`.
+-///
+-/// A tool can write the path of a file after a link, so chips accepts each of these forms. The
+-/// list is empty when the system gives no path for the folder.
++/// The two forms of the path of the folder: as the system gives it, and after its links, which is
++/// the path that `fs::canonicalize` gives. A form that is not UTF-8 is left out, because two names
++/// that are not UTF-8 can look the same once they are made into text.
+ pub fn folder_forms(folder: &Path) -> Vec<String> {
+-    let Ok(start) = std::path::absolute(folder) else {
+-        return Vec::new();
+-    };
+-    let mut queue = vec![lexical(&start)];
+-    let mut index = 0;
+-    while index < queue.len() && queue.len() < MAX_FORMS {
+-        let form = queue[index].clone();
+-        index += 1;
+-        let parts: Vec<Component> = form.components().collect();
+-        let mut prefix = PathBuf::new();
+-        for (at, part) in parts.iter().enumerate() {
+-            prefix.push(part);
+-            if !is_link(&prefix) {
+-                continue;
+-            }
+-            let Ok(target) = fs::read_link(&prefix) else {
+-                continue;
+-            };
+-            let base = prefix.parent().map(Path::to_path_buf).unwrap_or_default();
+-            let mut next = if target.is_absolute() {
+-                target
+-            } else {
+-                base.join(target)
+-            };
+-            for rest in &parts[at + 1..] {
+-                next.push(rest);
+-            }
+-            let next = lexical(&next);
+-            if !queue.contains(&next) {
+-                queue.push(next);
+-            }
++    let mut forms: Vec<String> = Vec::new();
++    let given = std::path::absolute(folder).ok();
++    let after_links = fs::canonicalize(folder).ok();
++    for path in [given, after_links].into_iter().flatten() {
++        if let Some(form) = text_of(&path)
++            && !forms.contains(&form)
++        {
++            forms.push(form);
+         }
+     }
+-    queue.iter().map(|form| text_of(form)).collect()
++    forms
+ }
+ 
+-/// The path without its `.` and `..` parts, as far as the words of the path show them.
+-fn lexical(path: &Path) -> PathBuf {
+-    let mut out = PathBuf::new();
+-    for part in path.components() {
+-        match part {
+-            Component::CurDir => {}
+-            Component::ParentDir
+-                if matches!(out.components().next_back(), Some(Component::Normal(_))) =>
+-            {
+-                out.pop();
+-            }
+-            other => out.push(other),
+-        }
+-    }
+-    out
+-}
+-
+-/// The text of a path with `/` between its parts. The verbatim prefix that Windows gives a full
+-/// path, such as `\\?\C:`, and `\\?\UNC\host`, is taken off, so the text is the form that a tool
+-/// writes.
+-fn text_of(path: &Path) -> String {
+-    let slashed = slashes(&path.to_string_lossy());
++/// The text of a path with `/` between its parts. The verbatim prefix that Windows gives, such as
++/// `\\?\C:` or `\\?\UNC\host`, is taken off, so the text is the form that a tool writes. `None`
++/// for a path that is not UTF-8.
++fn text_of(path: &Path) -> Option<String> {
++    let slashed = slashes(path.to_str()?);
+     let plain = match slashed.strip_prefix("//?/UNC/") {
+         Some(rest) => format!("//{rest}"),
+         None => slashed.strip_prefix("//?/").unwrap_or(&slashed).to_string(),
+     };
+-    plain.trim_end_matches('/').to_string()
++    Some(plain.trim_end_matches('/').to_string())
+ }
+ 
+-/// Whether the path is a link, without following it.
+-fn is_link(path: &Path) -> bool {
+-    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
++/// The names of the entries of each folder that is read. One command reads each folder once, so a
++/// folder with many files is listed one time, not once for each file.
++pub struct Disk {
++    /// The folder of the command, where a path of a trace or a report begins.
++    folder: PathBuf,
++    /// The names in each folder that was read, or the kind and message of the error of reading it.
++    listings: HashMap<PathBuf, Result<Vec<OsString>, (io::ErrorKind, String)>>,
+ }
+ 
+-/// The file at `rel` below `folder`, found part by part. Each part has exactly the name of the disk,
+-/// with the same capitals, and no part is a link. The last part is a regular file, which is not
+-/// opened here.
+-///
+-/// # Errors
+-///
+-/// The reason that the file is not there, as a [`Missing`].
+-pub fn locate(folder: &Path, rel: &str) -> Result<PathBuf, Missing> {
+-    let parts: Vec<&str> = rel.split('/').collect();
+-    let mut at = folder.to_path_buf();
+-    for (index, part) in parts.iter().enumerate() {
+-        let last = index + 1 == parts.len();
+-        let next = match entry_named(&at, part) {
+-            Ok(Some(path)) => path,
+-            Ok(None) if fs::symlink_metadata(at.join(part)).is_ok() => {
+-                return Err(Missing::OtherCapitals);
+-            }
+-            Ok(None) | Err(_) => return Err(Missing::NotThere),
+-        };
+-        let meta = fs::symlink_metadata(&next).map_err(|_| Missing::NotThere)?;
+-        if meta.file_type().is_symlink() {
+-            return Err(Missing::Link);
++impl Disk {
++    /// A disk for the files below `folder`, with no folder read yet.
++    pub fn new(folder: &Path) -> Disk {
++        Disk {
++            folder: folder.to_path_buf(),
++            listings: HashMap::new(),
+         }
+-        if (last && !meta.is_file()) || (!last && !meta.is_dir()) {
+-            return Err(Missing::NotRegular);
++    }
++
++    /// The names in `dir`, read the first time that it is asked for.
++    fn names(&mut self, dir: &Path) -> io::Result<&[OsString]> {
++        let listing = self.listings.entry(dir.to_path_buf()).or_insert_with(|| {
++            fs::read_dir(dir)
++                .and_then(|entries| {
++                    entries
++                        .map(|entry| entry.map(|found| found.file_name()))
++                        .collect()
++                })
++                .map_err(|e| (e.kind(), e.to_string()))
++        });
++        match listing {
++            Ok(names) => Ok(names.as_slice()),
++            Err((kind, text)) => Err(io::Error::new(*kind, text.clone())),
+         }
+-        at = next;
+     }
+-    Ok(at)
++
++    /// The file at `rel` below the folder, found part by part. Each part has exactly the name of the
++    /// disk, with the same capitals, and no part is a link. The last part is a regular file, which
++    /// is not opened here.
++    ///
++    /// # Errors
++    ///
++    /// The reason that the file is not there, or that the disk does not say. A folder that cannot be
++    /// listed is [`Missing::Unreadable`], and it is never taken for a folder with no file.
++    pub fn locate(&mut self, rel: &str) -> Result<PathBuf, Missing> {
++        let parts: Vec<&str> = rel.split('/').collect();
++        let mut at = self.folder.clone();
++        for (index, part) in parts.iter().enumerate() {
++            let last = index + 1 == parts.len();
++            let names = self.names(&at).map_err(not_there)?;
++            if !names
++                .iter()
++                .any(|name| name.as_os_str() == OsStr::new(part))
++            {
++                return Err(match fs::symlink_metadata(at.join(part)) {
++                    Ok(_) => Missing::OtherCapitals,
++                    Err(e) => not_there(e),
++                });
++            }
++            let next = at.join(part);
++            let meta = fs::symlink_metadata(&next).map_err(not_there)?;
++            if meta.file_type().is_symlink() {
++                return Err(Missing::Link);
++            }
++            if (last && !meta.is_file()) || (!last && !meta.is_dir()) {
++                return Err(Missing::NotRegular);
++            }
++            at = next;
++        }
++        Ok(at)
++    }
+ }
+ 
+ /// Reads the file once, and gives its SHA-256 and its number of lines. A line is each `\n`, and
+@@ -202,18 +213,18 @@ pub fn locate(folder: &Path, rel: &str) -> Result<PathBuf, Missing> {
+ pub fn read_counted(path: &Path) -> io::Result<(String, u64)> {
+     let mut counter = Counter {
+         inner: open_regular(path)?,
+-        newlines: 0,
++        line_ends: 0,
+         last: None,
+     };
+     let sha256 = sha256_hex(&mut counter)?;
+-    let lines = counter.newlines + u64::from(counter.last.is_some_and(|byte| byte != b'\n'));
++    let lines = counter.line_ends + u64::from(counter.last.is_some_and(|byte| byte != b'\n'));
+     Ok((sha256, lines))
+ }
+ 
+ /// A reader that counts the `\n` of what it gives, and keeps the last byte.
+ struct Counter<R> {
+     inner: R,
+-    newlines: u64,
++    line_ends: u64,
+     last: Option<u8>,
+ }
+ 
+@@ -221,10 +232,92 @@ impl<R: Read> Read for Counter<R> {
+     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+         let n = self.inner.read(buf)?;
+         let bytes = &buf[..n];
+-        self.newlines += bytes.iter().filter(|byte| **byte == b'\n').count() as u64;
++        self.line_ends += bytes.iter().filter(|byte| **byte == b'\n').count() as u64;
+         if let Some(last) = bytes.last() {
+             self.last = Some(*last);
+         }
+         Ok(n)
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
++            .join("../../target/trace-paths-tests")
++            .join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    #[test]
++    fn a_relative_folder_has_the_form_that_canonicalize_gives() {
++        // The tests run in the folder of this crate, where `src` is a real folder.
++        let forms = folder_forms(Path::new("src"));
++        let after = text_of(&fs::canonicalize("src").unwrap()).unwrap();
++        assert!(forms.contains(&after), "{forms:?} does not have {after}");
++        assert!(after.ends_with("/chips-trace/src"), "{after}");
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn a_link_in_the_folder_gives_the_form_after_it() {
++        // `house` is a link to `real`. The folder as given has the name of the link, and the form
++        // after the links has the name of the real folder.
++        let root = test_folder("link");
++        let real = root.join("real");
++        fs::create_dir_all(&real).unwrap();
++        std::os::unix::fs::symlink(&real, root.join("house")).unwrap();
++        let forms = folder_forms(&root.join("house"));
++        let after = text_of(&fs::canonicalize(&real).unwrap()).unwrap();
++        assert!(forms.contains(&after), "{forms:?} does not have {after}");
++        assert_eq!(forms.len(), 2, "{forms:?}");
++    }
++
++    #[cfg(unix)]
++    #[test]
++    fn a_form_that_is_not_utf8_is_left_out() {
++        use std::os::unix::ffi::OsStrExt;
++        let path = Path::new(OsStr::from_bytes(b"/tmp/\xff"));
++        assert_eq!(text_of(path), None);
++    }
++
++    #[test]
++    fn a_folder_that_is_not_there_is_not_there_and_a_file_in_the_way_is_not_a_folder() {
++        let root = test_folder("missing");
++        let mut disk = Disk::new(&root.join("no-such-folder"));
++        assert!(matches!(disk.locate("src/door.rs"), Err(Missing::NotThere)));
++        fs::write(root.join("file"), b"text").unwrap();
++        let mut disk = Disk::new(&root);
++        assert!(matches!(
++            disk.locate("file/door.rs"),
++            Err(Missing::NotRegular)
++        ));
++    }
++
++    #[test]
++    fn a_refused_listing_is_no_answer_and_not_a_missing_file() {
++        // The disk can refuse to list a folder, which is not the same as the folder being gone. The
++        // error is kept, so that the command can say that it has no answer.
++        let refused = io::Error::from(io::ErrorKind::PermissionDenied);
++        assert!(matches!(not_there(refused), Missing::Unreadable(_)));
++        let gone = io::Error::from(io::ErrorKind::NotFound);
++        assert!(matches!(not_there(gone), Missing::NotThere));
++    }
++
++    #[test]
++    fn each_folder_is_listed_once_for_one_disk() {
++        let root = test_folder("listed-once");
++        fs::create_dir_all(root.join("src")).unwrap();
++        fs::write(root.join("src/a.rs"), b"a").unwrap();
++        fs::write(root.join("src/b.rs"), b"b").unwrap();
++        let mut disk = Disk::new(&root);
++        assert!(disk.locate("src/a.rs").is_ok());
++        assert!(disk.locate("src/b.rs").is_ok());
++        assert_eq!(disk.listings.len(), 2, "the root and src, and no more");
++    }
++}
+diff --git a/crates/chips-trace/src/trace_file.rs b/crates/chips-trace/src/trace_file.rs
+index 867ecac2..9b266cf8 100644
+--- a/crates/chips-trace/src/trace_file.rs
++++ b/crates/chips-trace/src/trace_file.rs
+@@ -3,7 +3,7 @@
+ 
+ use crate::Bad;
+ use crate::paths::clear_form;
+-use chips_core::is_id;
++use chips_core::{is_fingerprint, is_id};
+ use std::collections::BTreeSet;
+ 
+ /// A trace that is read: its requirement, the fingerprint of its tests, and each file.
+@@ -20,15 +20,17 @@ pub struct Trace {
+ pub struct TraceFile {
+     /// The path in the folder, with `/` between its parts.
+     pub path: String,
+-    /// The SHA-256 of the file, as the run saw it.
++    /// The SHA-256 of the file when the trace was made.
+     pub sha256: String,
+ }
+ 
+-/// The lines of a text, with their numbers. The text must end with `\n` or be empty; a last line
+-/// without its end is found after the form is checked.
++/// The lines of a text, with their numbers. A last line that has no line end is wrong at its own
++/// number, so it is refused when it is taken, and no line after it is looked at.
+ struct Cursor<'a> {
+     lines: Vec<&'a str>,
+     taken: usize,
++    /// Whether the text ends with a line end, or is empty.
++    complete: bool,
+ }
+ 
+ impl<'a> Cursor<'a> {
+@@ -37,7 +39,11 @@ impl<'a> Cursor<'a> {
+         if text.ends_with('\n') {
+             lines.pop();
+         }
+-        Cursor { lines, taken: 0 }
++        Cursor {
++            lines,
++            taken: 0,
++            complete: text.is_empty() || text.ends_with('\n'),
++        }
+     }
+ 
+     /// The next line and its number. A line that is missing has the number it must have.
+@@ -47,6 +53,9 @@ impl<'a> Cursor<'a> {
+             .get(self.taken)
+             .ok_or_else(|| Bad::at(self.taken + 1, "a line is missing"))?;
+         self.taken += 1;
++        if !self.complete && self.taken == self.lines.len() {
++            return Err(Bad::at(self.taken, "the last line has no line end"));
++        }
+         Ok((self.taken, line))
+     }
+ 
+@@ -60,8 +69,8 @@ impl<'a> Cursor<'a> {
+ ///
+ /// # Errors
+ ///
+-/// The first line that is not of the form, with its number. A text with a last line that has no
+-/// line end is wrong at that line.
++/// The first line that is not of the form, with its number. A last line with no line end is wrong
++/// at its own number.
+ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
+     let mut cursor = Cursor::new(text);
+     let (n, line) = cursor.take_line()?;
+@@ -98,9 +107,6 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
+             sha256,
+         });
+     }
+-    if !text.is_empty() && !text.ends_with('\n') {
+-        return Err(Bad::at(cursor.lines.len(), "the last line has no line end"));
+-    }
+     Ok(Trace {
+         requirement,
+         tests_sha256,
+@@ -111,7 +117,7 @@ pub fn read_trace(text: &str) -> Result<Trace, Bad> {
+ /// Reads one line of a fingerprint: the prefix and 64 lowercase hex digits.
+ fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
+     match line.strip_prefix(prefix) {
+-        Some(sha) if is_sha(sha) => Ok(sha.to_string()),
++        Some(sha) if is_fingerprint(sha.as_bytes()) => Ok(sha.to_string()),
+         _ => Err(Bad::at(
+             n,
+             format!("the line is not {prefix}and 64 lowercase hex digits"),
+@@ -119,14 +125,6 @@ fn sha_field(n: usize, line: &str, prefix: &str) -> Result<String, Bad> {
+     }
+ }
+ 
+-/// Whether the text is a SHA-256 in lowercase hex: 64 digits.
+-fn is_sha(text: &str) -> bool {
+-    text.len() == 64
+-        && text
+-            .bytes()
+-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+-}
+-
+ /// Checks the `lines:` line. Its numbers go from small to large, with one space between them. A
+ /// part `a-b` has `a` below `b`, and two parts must not follow each other, because they would be
+ /// one part.
+-- 
+2.45.1.windows.1
+
