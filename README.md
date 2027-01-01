@@ -10,14 +10,14 @@ to the exact bytes, and tells you when something changed after.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 17. The tool can take the fingerprint of a file and of a list of files, and check a
+**State:** day 18. The tool can take the fingerprint of a file and of a list of files, and check a
 signature. It can read one requirement, write one item of evidence, and write a receipt. It also
 says who signed a receipt, and if the receipt is still true for the files of today. It finds each
 requirement of a repository with the tests that show it, and takes their verdicts from the report of
 a test tool. It keeps the receipts in a lock, and the gate says yes only when each requirement has a
 signed receipt that is still true. It also names each word that the dictionary does not want, and
-finds the tests in Rust, C# and Python that show a requirement. It can do nothing more. Do not use
-it for real work.
+finds the tests in Rust, C# and Python that show a requirement. A second gate also takes a signed
+waiver with a last date. It can do nothing more. Do not use it for real work.
 
 ## One day at a time
 
@@ -42,8 +42,8 @@ lenses explain each one to three readers: a person who asks why, an engineer and
 [The dictionary](docs/dictionary/README.md) has the words with a special meaning. From day 4 on,
 chips learns to read them, and at the end it checks itself with them.
 
-[The concepts](docs/concepts/README.md) are the ideas of computer science behind the days. Each page has
-one idea, a small example, and other places where you meet it.
+[The concepts](docs/concepts/README.md) are the ideas of computer science behind the days. Each page
+has one idea, a small example, and other places where you meet it.
 
 ## A small core, and plugins
 
