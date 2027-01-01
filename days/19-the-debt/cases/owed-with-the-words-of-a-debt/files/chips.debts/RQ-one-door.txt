@@ -1,0 +1,4 @@
+debt: 1
+requirement: RQ-one-door
+owed: debt until 2030-01-01
+due-date: 2027-06-30

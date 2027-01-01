@@ -33,3 +33,4 @@ Solve the day first, and then read the page: some of them say what was difficult
 | [Table of names](table-of-names.md) | 16 | First find what each name means, then use it. |
 | [Stack](stack.md) | 17 | The last one in is the first one out. |
 | [Hidden input](hidden-input.md) | 18 | The clock is an input too. |
+| [Closed by default](closed-by-default.md) | 19 | When you do not know a thing, do not say yes. |

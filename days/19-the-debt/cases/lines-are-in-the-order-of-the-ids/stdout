@@ -1,0 +1,10 @@
+RQ-1  ana  waiver until 2027-03-31: the new lamp comes in March
+RQ-a  ana
+RQ-a  debt until 2027-06-30: the door also opens from the outside
+RQ-a-b  ana  waiver until 2027-03-31: the new lamp comes in March
+RQ-a-b  debt until 2027-06-30: the door also opens from the outside
+RQ-a1  ana
+RQ-ab  ana  waiver until 2027-03-31: the new lamp comes in March
+RQ-ab  debt until 2027-06-30: the door also opens from the outside
+RQ-b  ana
+RQ-b  debt until 2027-06-30: the door also opens from the outside

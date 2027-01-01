@@ -1,0 +1,4 @@
+requirement: RQ-one-door
+debt: 1
+owed: the door also opens from the outside
+due-date: 2027-06-30
