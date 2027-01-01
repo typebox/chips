@@ -9,8 +9,6 @@ use chips_core::{Refusal, is_fingerprint};
 /// The values of a record, as the six lines of `record.txt` give them.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Record<'a> {
-    /// The address that the call went to, as the text of the line `address`.
-    pub address: &'a str,
     /// The fingerprint of `request.json`.
     pub request_sha256: &'a str,
     /// The number with which the service answered, such as 200.
@@ -37,7 +35,8 @@ pub fn read_record(text: &[u8]) -> Result<Record<'_>, Refusal> {
     if take_line(&mut rest, 1)? != "record: 1" {
         return Err(wrong(1, "the first line is not record: 1"));
     }
-    let address = field(
+    // The address is checked, but no command reads it again: the call has its own address.
+    field(
         &mut rest,
         2,
         "address: ",
@@ -68,7 +67,6 @@ pub fn read_record(text: &[u8]) -> Result<Record<'_>, Refusal> {
         return Err(wrong(7, "there is a line after the sixth line"));
     }
     Ok(Record {
-        address,
         request_sha256,
         status,
         reply_sha256,
@@ -129,7 +127,6 @@ mod tests {
         assert_eq!(
             record,
             Record {
-                address: "https://h/v1",
                 request_sha256: SHA,
                 status: 200,
                 reply_sha256: SHA,

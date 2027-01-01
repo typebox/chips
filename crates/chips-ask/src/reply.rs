@@ -18,6 +18,11 @@ use std::path::Path;
 ///
 /// The error of writing the text to `out`.
 pub fn check(record: &OsStr, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
+    // An empty name would be the folder in which chips runs, so it is refused before any file is read.
+    if record.is_empty() {
+        let line = "/record.txt: the name of the record is empty".to_string();
+        return report(err, &[line]);
+    }
     let shown = record.to_string_lossy().into_owned();
     let dir = Path::new(record);
     let text = match read_file(&dir.join("record.txt"), &format!("{shown}/record.txt")) {
@@ -84,5 +89,23 @@ fn kept_if_fingerprint(
             lines.push(line);
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use chips_plugin::Exit;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn an_empty_record_name_reads_no_file_and_ends_with_3() {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = check(OsStr::new(""), &mut out, &mut err).unwrap();
+        assert_eq!(exit, Exit::Error);
+        assert!(out.is_empty());
+        let err = String::from_utf8(err).unwrap();
+        assert!(err.starts_with("/record.txt: "), "{err}");
+        assert_eq!(err.lines().count(), 1);
     }
 }

@@ -1,6 +1,7 @@
-//! The command `chips ask <address> <request> <record>`. It keeps the record before it makes the
-//! call, and it writes the reply before it prints anything. Then it checks the record as
-//! `chips reply` does, so the text that it prints is the text that a later `chips reply` prints.
+//! The command `chips ask <address> <request> <record>`. Before the call there are only the folder
+//! and `request.json`. After the call it writes `reply.json` and then `record.txt`, and then it
+//! checks the record as `chips reply` does, so the text that it prints is the text that a later
+//! `chips reply` prints.
 
 use crate::address::is_address;
 use crate::call::send;
@@ -99,16 +100,22 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::run;
+    use chips_plugin::Exit;
     use std::ffi::{OsStr, OsString};
     use std::fs;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::path::{Path, PathBuf};
     use std::thread;
+    use std::time::{Duration, Instant};
 
     const HEAD: &[u8] =
         br#"{"type":"message","stop_reason":"end_turn","content":[{"type":"text","text":""#;
     const TAIL: &[u8] = br#""}]}"#;
+
+    /// How long a false server waits for its call. chips makes the call at once, so only a bug
+    /// waits this long, and then the test fails instead of hanging.
+    const WAIT: Duration = Duration::from_secs(20);
 
     /// A reply of exactly `len` bytes, with one text of the rest.
     fn reply_of(len: usize) -> Vec<u8> {
@@ -118,13 +125,36 @@ mod tests {
         body
     }
 
-    /// A false server that takes one call, reads its body, and gives back `body` with the status
-    /// 200. It returns the address, and the thread that serves the one call.
-    fn serve_once(body: Vec<u8>) -> (String, thread::JoinHandle<()>) {
+    /// One connection, or none when no call came within `WAIT`.
+    fn accept_within(listener: &TcpListener) -> Option<TcpStream> {
+        listener.set_nonblocking(true).unwrap();
+        let until = Instant::now() + WAIT;
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    // An accepted socket can keep the non-blocking mode of the listener.
+                    stream.set_nonblocking(false).unwrap();
+                    return Some(stream);
+                }
+                Err(_) if Instant::now() < until => thread::sleep(Duration::from_millis(5)),
+                Err(_) => return None,
+            }
+        }
+    }
+
+    /// A false server for one call. With `Some(body)` it reads the call and gives back `body` with
+    /// the status 200. With `None` it closes the connection at once, after the call came. It returns
+    /// the address, and the thread that serves the one call.
+    fn serve(reply: Option<Vec<u8>>) -> (String, thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/v1/messages", listener.local_addr().unwrap());
         let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let Some(mut stream) = accept_within(&listener) else {
+                return;
+            };
+            let Some(body) = reply else {
+                return;
+            };
             let mut got = Vec::new();
             let mut part = [0; 8192];
             loop {
@@ -168,29 +198,34 @@ mod tests {
         items.iter().map(OsString::from).collect()
     }
 
+    /// Runs `chips ask` against `address`, with the request of `dir`, and the record `dir/record`.
+    fn ask(dir: &Path, address: &str, key: Option<&OsStr>) -> (Exit, Vec<u8>, Vec<u8>) {
+        let args = words(&[
+            "ask",
+            address,
+            &dir.join("request.json").to_string_lossy(),
+            &dir.join("record").to_string_lossy(),
+        ]);
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = run(&args[1..], key, &mut out, &mut err).unwrap();
+        (exit, out, err)
+    }
+
+    fn contains(bytes: &[u8], needle: &str) -> bool {
+        bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+    }
+
     #[test]
     fn a_reply_of_15_mib_and_one_of_exactly_16_mib_are_kept_and_printed() {
         for len in [15 << 20, 16 << 20] {
             let dir = scratch(&format!("big-{len}"));
-            let (address, server) = serve_once(reply_of(len));
-            let record = dir.join("record");
-            let args = words(&[
-                "ask",
-                &address,
-                &dir.join("request.json").to_string_lossy(),
-                &record.to_string_lossy(),
-            ]);
-            let (mut out, mut err) = (Vec::new(), Vec::new());
-            let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
+            let (address, server) = serve(Some(reply_of(len)));
+            let (exit, out, err) = ask(&dir, &address, Some(OsStr::new("k")));
+            assert_eq!(exit, Exit::Pass, "{}", String::from_utf8_lossy(&err));
             server.join().unwrap();
-            assert_eq!(
-                exit,
-                chips_plugin::Exit::Pass,
-                "{}",
-                String::from_utf8_lossy(&err)
-            );
             let text_len = len - HEAD.len() - TAIL.len();
             assert_eq!(out.len(), text_len + 1);
+            let record = dir.join("record");
             assert_eq!(
                 fs::metadata(record.join("reply.json")).unwrap().len(),
                 len as u64
@@ -202,21 +237,14 @@ mod tests {
     #[test]
     fn a_reply_of_more_than_16_mib_is_no_reply_and_the_record_stops_before_it() {
         let dir = scratch("too-large");
-        let (address, server) = serve_once(reply_of((16 << 20) + 1));
-        let record = dir.join("record");
-        let args = words(&[
-            "ask",
-            &address,
-            &dir.join("request.json").to_string_lossy(),
-            &record.to_string_lossy(),
-        ]);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let exit = run(&args[1..], Some(OsStr::new("k")), &mut out, &mut err).unwrap();
+        let (address, server) = serve(Some(reply_of((16 << 20) + 1)));
+        let (exit, out, err) = ask(&dir, &address, Some(OsStr::new("k")));
+        assert_eq!(exit, Exit::Error);
         server.join().unwrap();
-        assert_eq!(exit, chips_plugin::Exit::Error);
         assert!(out.is_empty());
         let err = String::from_utf8(err).unwrap();
         assert!(err.starts_with(&format!("{address}: ")), "{err}");
+        let record = dir.join("record");
         assert!(record.join("request.json").is_file());
         assert!(!record.join("reply.json").exists());
         assert!(!record.join("record.txt").exists());
@@ -225,42 +253,42 @@ mod tests {
 
     #[test]
     fn the_key_is_never_in_a_record_or_a_message() {
-        let dir = scratch("key");
-        let (address, server) = serve_once(reply_of(1 << 10));
-        let record = dir.join("record");
-        let args = words(&[
-            "ask",
-            &address,
-            &dir.join("request.json").to_string_lossy(),
-            &record.to_string_lossy(),
-        ]);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
         let secret = "secret-key-text-0123";
-        let exit = run(&args[1..], Some(OsStr::new(secret)), &mut out, &mut err).unwrap();
+        // A good call: the key is in no file of the record, and in no message.
+        let dir = scratch("key-good");
+        let (address, server) = serve(Some(reply_of(1 << 10)));
+        let (exit, _, err) = ask(&dir, &address, Some(OsStr::new(secret)));
+        assert_eq!(exit, Exit::Pass, "{}", String::from_utf8_lossy(&err));
         server.join().unwrap();
-        assert_eq!(exit, chips_plugin::Exit::Pass);
-        assert!(!String::from_utf8_lossy(&err).contains(secret));
+        assert!(!contains(&err, secret));
         for file in ["request.json", "reply.json", "record.txt"] {
-            let bytes = fs::read(record.join(file)).unwrap();
-            assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()));
+            let bytes = fs::read(dir.join("record").join(file)).unwrap();
+            assert!(!contains(&bytes, secret), "{file}");
         }
+        fs::remove_dir_all(&dir).unwrap();
+
+        // A call that fails after the key was sent: the message still names the address, and it
+        // has no key in it.
+        let dir = scratch("key-failed");
+        let (address, server) = serve(None);
+        let (exit, out, err) = ask(&dir, &address, Some(OsStr::new(secret)));
+        assert_eq!(exit, Exit::Error);
+        server.join().unwrap();
+        assert!(out.is_empty());
+        let err = String::from_utf8_lossy(&err).into_owned();
+        assert!(err.starts_with(&format!("{address}: ")), "{err}");
+        assert!(err.len() > address.len() + 2, "{err}");
+        assert!(!err.contains(secret), "{err}");
+        assert!(!dir.join("record").join("reply.json").exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_missing_key_makes_no_record_folder() {
         let dir = scratch("no-key");
-        let record = dir.join("record");
-        let args = words(&[
-            "ask",
-            "https://example.com/v1",
-            "x",
-            &record.to_string_lossy(),
-        ]);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let exit = run(&args[1..], None, &mut out, &mut err).unwrap();
-        assert_eq!(exit, chips_plugin::Exit::Error);
-        assert!(!Path::new(&record).exists());
+        let (exit, _, _) = ask(&dir, "https://example.com/v1", None);
+        assert_eq!(exit, Exit::Error);
+        assert!(!dir.join("record").exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

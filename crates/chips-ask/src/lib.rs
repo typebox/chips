@@ -2,8 +2,10 @@
 //! to a model, keeps a record of the call, and prints the text of the reply when it is complete.
 //! `chips reply <record>` checks a record and prints the same text again. It sends nothing.
 //!
-//! A reply is not an answer: chips does not say that its text is true. It says only that the text
-//! is in the record, and that the record is the one that was sent.
+//! A reply is not an answer: chips does not say that its text is true. `chips reply` checks only
+//! that the record has the six lines of its form, that the two files have the fingerprints that the
+//! record gives, and that the reply is complete. A person can write a record by hand, and chips
+//! cannot tell.
 
 mod address;
 mod ask;
@@ -19,7 +21,7 @@ use std::io::{self, Write};
 
 /// The version of the service, which chips sends in the header `anthropic-version`, and writes in
 /// each record.
-pub const VERSION: &str = "2026-10-21";
+const VERSION: &str = "2026-10-21";
 
 /// The largest file that chips reads, and the largest reply: 16 MiB.
 const MAX_FILE: usize = 16 << 20;

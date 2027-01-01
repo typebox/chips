@@ -6,8 +6,8 @@ use std::ffi::OsStr;
 /// The name of the environment variable that holds the API key.
 pub const VARIABLE: &str = "ANTHROPIC_API_KEY";
 
-/// The key, when the value of the variable is one or more characters from `!` to `~`. Those are
-/// the only characters that a header can hold.
+/// The key, when the value of the variable is one or more characters from `!` to `~`. This is a
+/// rule of chips. It is stricter than a header, which can also hold a space or a tab.
 ///
 /// # Errors
 ///

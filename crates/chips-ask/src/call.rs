@@ -17,8 +17,11 @@ pub struct Reply {
 
 /// Sends `request` to `address` with the key, and reads the whole body.
 ///
-/// A status that is not 200 is a reply too, so it is returned and not an error. Only a call that
-/// gives no complete reply is an error: no connection, a cut body, or a reply of more than 16 MiB.
+/// A status that is not 200 is a reply too, so it is returned and not an error. A call gives no
+/// reply when there is no connection, or when the body is cut and its length or its parts say how
+/// long it is, or when it is more than 16 MiB. A body with neither a length nor parts ends when the
+/// connection closes, so a connection that breaks there looks like the end of the reply. Then only
+/// the check of the JSON can see that the text is cut, and `chips` refuses that text.
 ///
 /// # Errors
 ///
@@ -29,7 +32,6 @@ pub fn send(address: &str, key: &str, request: &[u8]) -> Result<Reply, String> {
         .http_status_as_error(false)
         // A redirect is never followed: the address of the service is the one in the record.
         .max_redirects(0)
-        .max_redirects_will_error(false)
         // No proxy, even when the environment names one, so the key goes to the address only.
         .proxy(None)
         // chips asks for no compressed reply. This build of the library has no code to read one.

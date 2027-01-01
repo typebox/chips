@@ -23,7 +23,9 @@ pub fn complete_text(reply: &[u8]) -> Result<String, &'static str> {
         return Err("the type of the reply is not message");
     }
     if object.get("stop_reason").and_then(Value::as_str) != Some("end_turn") {
-        return Err("the reply did not end, so its text may be cut or wait for a tool");
+        return Err(
+            "the stop_reason is not end_turn, so chips does not know that the text is complete",
+        );
     }
     let Some(content) = object.get("content").and_then(Value::as_array) else {
         return Err("the content of the reply is not a list");
@@ -82,7 +84,7 @@ mod tests {
         );
         assert_eq!(
             refused(r#"{"type":"message","stop_reason":"max_tokens","content":[]}"#.into()),
-            "the reply did not end, so its text may be cut or wait for a tool"
+            "the stop_reason is not end_turn, so chips does not know that the text is complete"
         );
         assert_eq!(
             refused(format!("\u{feff}{}", reply(text))),
