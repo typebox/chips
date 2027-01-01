@@ -1,0 +1,1 @@
+mkfifo report.info

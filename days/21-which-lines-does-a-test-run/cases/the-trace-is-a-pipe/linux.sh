@@ -1,0 +1,1 @@
+mkfifo one-door.trace

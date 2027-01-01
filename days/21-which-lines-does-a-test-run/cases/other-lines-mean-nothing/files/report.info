@@ -1,0 +1,21 @@
+# a tool wrote this
+TN:
+
+VER:2
+SF:src/door.rs
+FN:4,open
+FNDA:0,open
+FNF:x
+BRDA:5,0,0,-
+
+da:1,1
+ DA:2,1
+DA 3,1
+DA:4,1
+LF:900
+LH:0
+end_of_record 
+end_of_record
+end_of_record of
+END_OF_RECORD
+TN:x

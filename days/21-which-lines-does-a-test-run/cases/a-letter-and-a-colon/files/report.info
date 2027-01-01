@@ -1,0 +1,9 @@
+SF:src/key.rs
+DA:1,1
+DA:2,1
+DA:3,1
+end_of_record
+SF:s:src/door.rs
+DA:1,0
+DA:2,1
+end_of_record

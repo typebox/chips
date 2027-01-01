@@ -1,0 +1,6 @@
+SF:1:a.rs
+DA:1,1
+end_of_record
+SF:src/a:b.rs
+DA:1,1
+end_of_record
