@@ -21,6 +21,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [day](day.md) | 0 | One step of this repository: a puzzle, its cases, and the code that passes them. |
 | [debt](debt.md) | 19 | A file that says what the team still owes for a requirement, and when it is due. After that date, the full gate says no. |
 | [decision](decision.md) | 0 | A document that says what we chose, and the reason. |
+| [diff](diff.md) | 22 | A text that says how files change: which lines go away, and which lines are new. `git diff` writes it. |
 | [epic](epic.md) | 0 | One subject of chips, with its own folder of documents. |
 | [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. A person types the verdict, the tool and the version. chips does not check that they are true. |
 | [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
@@ -30,6 +31,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [graph](graph.md) | 23 | Each requirement together with its document, its tests and the lines of code that they ran. chips makes it again for each question, and keeps no copy of it. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
+| [hunk](hunk.md) | 22 | One part of a diff: some lines of one file that follow each other, before and after the change. It starts with a line `@@`, which says where the lines are. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |
 | [judge](judge.md) | 0 | The tool or the person that gives a verdict. chips is never the judge, and the builder is never the judge. |
 | [key](key.md) | 3 | Two numbers that belong to one person. The person signs with the private key and keeps it secret. Each other person checks with the public key. |

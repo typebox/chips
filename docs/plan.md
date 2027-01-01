@@ -266,9 +266,12 @@ You learn to read a coverage report and keep only the part that matters.
 - **Needs:** days 1, 9 and 20.
 
 ### Day 22. What does this change touch?
+You learn to read a diff, and to find the tests that a change needs.
 - **Requirement:** for a diff, chips names each requirement whose tests run a changed line, with no
   test run.
 - **Cases:** a changed line; a line that no test runs; a moved line; an old trace is said to be old.
+- **Judge:** `git diff`, and a second program on random changes.
+- **New words:** diff, hunk.
 - **Needs:** day 21.
 
 ### Day 23. Ask the graph
