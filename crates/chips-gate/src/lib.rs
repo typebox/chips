@@ -193,9 +193,9 @@ pub fn read_inputs(build: &Path, signers: &Path, wrong: &mut Vec<String>) -> Opt
     }
 }
 
-/// Writes the answer of a gate whose files are all read. When there are findings, each one goes to
-/// standard error and the answer is no, with exit 1. Otherwise each line of `yes` goes to standard
-/// output and the answer is yes, with exit 0.
+/// Writes the answer of a gate whose files are all read. When there are findings, each of their
+/// lines goes to standard error and the answer is no, with exit 1. Otherwise each line of `yes`
+/// goes to standard output and the answer is yes, with exit 0.
 ///
 /// # Errors
 ///
@@ -204,11 +204,11 @@ pub fn write_answer(
     out: &mut dyn Write,
     err: &mut dyn Write,
     yes: &[String],
-    findings: &[Finding],
+    findings: &[String],
 ) -> io::Result<Exit> {
     if !findings.is_empty() {
-        for finding in findings {
-            writeln!(err, "{}", finding.line())?;
+        for line in findings {
+            writeln!(err, "{line}")?;
         }
         return Ok(Exit::Fail);
     }
@@ -276,5 +276,6 @@ fn gate(
             Compared::Findings(found) => findings.extend(found),
         }
     }
-    write_answer(out, err, &yes, &findings)
+    let lines: Vec<String> = findings.iter().map(Finding::line).collect();
+    write_answer(out, err, &yes, &lines)
 }

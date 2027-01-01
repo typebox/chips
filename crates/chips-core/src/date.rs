@@ -19,6 +19,14 @@ pub fn is_date(text: &[u8]) -> bool {
     year >= 1 && (1..=12).contains(&month) && (1..=days_in_month(year, month)).contains(&day)
 }
 
+/// Whether the date `date` is past on the day `today`: it is before `today`. A date is still good on
+/// its own day, so the last day of a waiver and the due date of a debt are not past on that day.
+/// Both must be dates that [`is_date`] takes. The waiver and the debt both use this function, so
+/// they count the last day in the same way.
+pub fn is_past(date: &[u8], today: &[u8]) -> bool {
+    date < today
+}
+
 /// The value of the digits in `text`, or `None` when one of the bytes is not a digit `0` to `9`.
 fn number(text: &[u8]) -> Option<u32> {
     text.iter().try_fold(0, |n, b| {
@@ -80,6 +88,16 @@ mod tests {
         ] {
             assert!(!is_date(date.as_bytes()), "{date} is no date");
         }
+    }
+
+    #[test]
+    fn a_date_is_past_only_after_its_own_day() {
+        assert!(is_past(b"2027-03-31", b"2027-04-01"));
+        assert!(!is_past(b"2027-03-31", b"2027-03-31"));
+        assert!(!is_past(b"2027-03-31", b"2027-03-30"));
+        // The order of the bytes is the order of the days, also across a year and a month.
+        assert!(is_past(b"2026-12-31", b"2027-01-01"));
+        assert!(is_past(b"2027-02-28", b"2027-03-01"));
     }
 
     #[test]

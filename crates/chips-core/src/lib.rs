@@ -16,12 +16,14 @@
 //! here from the crate `chips-find`. Day 13 moves the reading of a signature, [`read_limited`], the
 //! purpose `chips-receipt`, [`RECEIPT_PURPOSE`], and the words of a no, [`Reason::why`], here from
 //! the crate `chips`. Day 18 adds the date, [`is_date`], and the reading of a waiver,
-//! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`].
+//! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`]. Day 19 adds the test that a date is past,
+//! [`is_past`], and the reading of a debt, [`read_debt`].
 //! `docs/plan.md` has the order.
 
 mod agreement;
 mod base64;
 mod date;
+mod debt;
 mod evidence;
 mod file;
 mod receipt;
@@ -33,7 +35,8 @@ mod tree;
 mod waiver;
 
 pub use agreement::{Agreement, Points, agreement};
-pub use date::is_date;
+pub use date::{is_date, is_past};
+pub use debt::{DEBT_MAX, Debt, read_debt};
 pub use evidence::{evidence_line, evidence_value};
 pub use file::{file_bytes, open_regular, read_limited};
 pub use receipt::{

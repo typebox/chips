@@ -22,8 +22,10 @@ name = "chips"
 version = "0.0.0"
 dependencies = [
  "chips-core",
+ "chips-debts",
  "chips-dotnet-tests",
  "chips-find",
+ "chips-full-gate",
  "chips-gate",
  "chips-lock",
  "chips-plugin",
@@ -45,6 +47,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chips-debts"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-lock",
+ "chips-plugin",
+]
+
+[[package]]
 name = "chips-dotnet-tests"
 version = "0.0.0"
 dependencies = [
@@ -59,6 +70,16 @@ version = "0.0.0"
 dependencies = [
  "chips-core",
  "chips-plugin",
+]
+
+[[package]]
+name = "chips-full-gate"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-gate",
+ "chips-plugin",
+ "chips-waivers",
 ]
 
 [[package]]

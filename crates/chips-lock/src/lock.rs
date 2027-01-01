@@ -1,6 +1,6 @@
 //! Reads a folder that holds one file for each requirement: the lock `chips.lock` of the receipts,
-//! and the folder `chips.waivers` of the waivers. `chips save` reads the lock and writes one receipt
-//! into it. `chips gate` and `chips gate-with-waivers` only read.
+//! the folder `chips.waivers` of the waivers, and the folder `chips.debts` of the debts. `chips save`
+//! reads the lock and writes one receipt into it. The gates only read.
 
 use chips_core::{
     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,
@@ -15,12 +15,15 @@ use std::path::{Path, PathBuf};
 pub struct Kind<T> {
     /// The name of the folder in `<folder>`, such as `chips.lock`.
     pub name: &'static str,
-    /// The word for one file in a message, such as `receipt` or `waiver`.
+    /// The word for one file in a message, such as `receipt`, `waiver` or `debt`.
     pub noun: &'static str,
     /// The words that a message uses for the folder, after `a name in`, such as `the lock`.
     pub words: &'static str,
     /// The largest file, in bytes. A larger file is refused.
     pub max: usize,
+    /// Whether each document has a signature next to it, as `<id>.txt.sig`. A folder with no
+    /// signatures refuses each such file.
+    pub signed: bool,
     /// Reads the bytes of one file, which must be the document of the requirement `id`. It gives
     /// the values of the document, or the reason that chips refuses it.
     pub read: fn(&[u8], &str) -> Result<T, Refusal>,
@@ -40,6 +43,7 @@ const LOCK: Kind<ReceiptValues> = Kind {
     noun: "receipt",
     words: "the lock",
     max: RECEIPT_MAX,
+    signed: true,
     read: read_receipt_values,
 };
 
@@ -55,7 +59,8 @@ pub struct Folder<T> {
     /// Each document that chips reads with no problem, by the id of its requirement.
     pub docs: BTreeMap<String, Stored<T>>,
     /// The path of each signature that is a regular file with its document next to it, by the id
-    /// of the document. `read_folder` does not open these: [`read_signatures`] does.
+    /// of the document. `read_folder` does not open these: [`read_signatures`] does. A kind with no
+    /// signatures has none.
     pub signatures: BTreeMap<String, PathBuf>,
 }
 
@@ -74,8 +79,8 @@ pub fn read_lock(folder: &Path, ids: &HashSet<&str>) -> Folder<ReceiptValues> {
 }
 
 /// Reads the folder of `kind` in `folder`. The rules are the same for each kind: a name is
-/// `<id>.txt` or `<id>.txt.sig`, and a signature needs its document next to it. `ids` holds the ids
-/// of the list.
+/// `<id>.txt`, and a kind with signatures also takes `<id>.txt.sig`, which needs its document next
+/// to it. `ids` holds the ids of the list.
 pub fn read_folder<T>(folder: &Path, kind: &Kind<T>, ids: &HashSet<&str>) -> Folder<T> {
     let mut read = Folder {
         name: kind.name,
@@ -194,11 +199,20 @@ fn check_entry<T>(
     ids: &HashSet<&str>,
 ) {
     let (id, is_doc) = if let Some(id) = file.strip_suffix(".txt.sig") {
+        if !kind.signed {
+            let reason = format!("a {} needs no signature, so delete this file", kind.noun);
+            return refuse(dir, rel, &reason);
+        }
         (id, false)
     } else if let Some(id) = file.strip_suffix(".txt") {
         (id, true)
     } else {
-        return refuse(dir, rel, "the name is not <id>.txt or <id>.txt.sig");
+        let form = if kind.signed {
+            "<id>.txt or <id>.txt.sig"
+        } else {
+            "<id>.txt"
+        };
+        return refuse(dir, rel, &format!("the name is not {form}"));
     };
     if !is_id(id.as_bytes()) {
         return refuse(dir, rel, "the name has no requirement id");

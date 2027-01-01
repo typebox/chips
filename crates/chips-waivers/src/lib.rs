@@ -3,12 +3,16 @@
 //! the folder `chips.waivers`. `chips gate` does not change. `<today>` is a date that the person
 //! gives, because chips never asks the clock.
 
-use chips_core::{Refusal, Signature, Signer, WAIVER_MAX, WAIVER_PURPOSE, is_date, read_waiver};
+use chips_core::{
+    Refusal, Signature, Signer, WAIVER_MAX, WAIVER_PURPOSE, is_date, is_past, read_waiver,
+};
 use chips_find::Row;
-use chips_gate::{Compared, Finding, check_signed, compare_receipt, read_inputs, write_answer};
-use chips_lock::{Folder, Kind, Stored, read_folder, read_lock, read_signatures};
+use chips_gate::{
+    Compared, Finding, Inputs, check_signed, compare_receipt, read_inputs, write_answer,
+};
+use chips_lock::{Folder, Kind, ReceiptValues, Stored, read_folder, read_lock, read_signatures};
 use chips_plugin::{Exit, Plugin, report};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -72,6 +76,7 @@ const WAIVERS: Kind<WaiverValues> = Kind {
     noun: "waiver",
     words: "the waivers folder",
     max: WAIVER_MAX,
+    signed: true,
     read: read_waiver_values,
 };
 
@@ -117,8 +122,7 @@ fn compare_waiver<'a>(
     if let Err(reason) = &signed {
         point("waiver-signature", reason.clone());
     }
-    // Two dates of the calendar are in the order of their bytes, so `<` tells which is earlier.
-    if waiver.values.last_date.as_bytes() < today {
+    if is_past(waiver.values.last_date.as_bytes(), today) {
         point(
             "waiver-last-date",
             format!("the last date was {}", waiver.values.last_date),
@@ -128,6 +132,118 @@ fn compare_waiver<'a>(
         Ok(name) if findings.is_empty() => Ok(Compared::Current(name)),
         _ => Ok(Compared::Findings(findings)),
     }
+}
+
+/// What the gate with waivers reads before it compares: the requirements of the list, the lock, the
+/// waivers, and the signatures next to each of them. Each file is read one time.
+pub struct Files {
+    /// The requirements of the list, in the order of the bytes of their ids.
+    rows: Vec<Row>,
+    /// The receipts of the lock, and the problems of the lock.
+    lock: Folder<ReceiptValues>,
+    /// The waivers of the folder `chips.waivers`, and the problems of that folder.
+    waivers: Folder<WaiverValues>,
+    /// The good signatures of the receipts, by the id of the requirement.
+    signatures: BTreeMap<String, Signature>,
+    /// The good signatures of the waivers, by the id of the requirement.
+    waiver_signatures: BTreeMap<String, Signature>,
+}
+
+impl Files {
+    /// The ids of the requirements of the list.
+    pub fn ids(&self) -> HashSet<&str> {
+        self.rows.iter().map(|row| row.id.as_str()).collect()
+    }
+
+    /// The line for each wrong file of the lock, and then for each wrong file of the waivers. The
+    /// gate puts the other wrong files after these.
+    pub fn problems(&self) -> Vec<String> {
+        self.lock
+            .problems
+            .iter()
+            .chain(&self.waivers.problems)
+            .map(|(_, line)| line.clone())
+            .collect()
+    }
+}
+
+/// Reads the requirements of `folder`, then its lock and its waivers. When `chips find` has no
+/// list, its lines are the error, and no other file is read.
+///
+/// # Errors
+///
+/// The lines for standard error, as `chips find` gives them.
+pub fn read_files(folder: &Path) -> Result<Files, Vec<String>> {
+    let rows = chips_find::find(folder)?;
+    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    let mut lock = read_lock(folder, &ids);
+    let mut waivers: Folder<WaiverValues> = read_folder(folder, &WAIVERS, &ids);
+    let signatures = read_signatures(&mut lock);
+    let waiver_signatures = read_signatures(&mut waivers);
+    Ok(Files {
+        rows,
+        lock,
+        waivers,
+        signatures,
+        waiver_signatures,
+    })
+}
+
+/// The answer of the comparison of each requirement: the lines of a yes, as the id and the text
+/// after it, and each point that does not agree.
+pub struct Comparison {
+    /// Each line of a yes, by the id of its requirement. The text comes after `<id>  `.
+    pub yes: Vec<(String, String)>,
+    /// Each point that makes the answer no.
+    pub findings: Vec<Finding>,
+}
+
+/// Compares each requirement of `files` with the build and the signers of `inputs`, at the date
+/// `today`. A requirement is good when it has a current receipt, or else a current waiver.
+///
+/// # Errors
+///
+/// The error of reading a signed file, as [`check_signed`] gives it.
+pub fn compare(files: &Files, inputs: &Inputs, today: &[u8]) -> io::Result<Comparison> {
+    let mut findings = Vec::new();
+    let mut yes = Vec::new();
+    for row in &files.rows {
+        let id = row.id.as_str();
+        // A receipt that is current is enough, and then the waiver is not named.
+        let mut found = match compare_receipt(
+            row,
+            &inputs.build_sha256,
+            files.lock.docs.get(id),
+            files.signatures.get(id),
+            &inputs.signers,
+        )? {
+            Compared::Current(name) => {
+                yes.push((id.to_string(), name.to_string()));
+                continue;
+            }
+            Compared::Findings(found) => found,
+        };
+        if let Some(waiver) = files.waivers.docs.get(id) {
+            let compared = compare_waiver(
+                row,
+                today,
+                waiver,
+                files.waiver_signatures.get(id),
+                &inputs.signers,
+            )?;
+            match compared {
+                Compared::Current(name) => {
+                    let (last, reason) = (&waiver.values.last_date, &waiver.values.reason);
+                    let text = format!("{name}  waiver until {last}: {reason}");
+                    yes.push((id.to_string(), text));
+                    continue;
+                }
+                Compared::Findings(more) => found.extend(more),
+            }
+        }
+        findings.extend(found);
+    }
+    Ok(Comparison { yes, findings })
 }
 
 /// Gives the answer of the gate with waivers. The requirements come first, as `chips find` reads
@@ -142,61 +258,20 @@ fn gate(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<Exit> {
-    let rows = match chips_find::find(folder) {
-        Ok(rows) => rows,
+    let files = match read_files(folder) {
+        Ok(files) => files,
         Err(lines) => return report(err, &lines),
     };
-    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let mut lock = read_lock(folder, &ids);
-    let mut waivers: Folder<WaiverValues> = read_folder(folder, &WAIVERS, &ids);
-    let signatures = read_signatures(&mut lock);
-    let waiver_signatures = read_signatures(&mut waivers);
-    // Each wrong file has its line: the lock, then the waivers, then the build, then the signers.
-    let mut wrong: Vec<String> = lock
-        .problems
-        .iter()
-        .chain(&waivers.problems)
-        .map(|(_, line)| line.clone())
-        .collect();
+    let mut wrong = files.problems();
     let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
         return report(err, &wrong);
     };
-    let mut findings = Vec::new();
-    let mut yes = Vec::new();
-    for row in &rows {
-        let id = row.id.as_str();
-        // A receipt that is current is enough, and then the waiver is not named.
-        let mut found = match compare_receipt(
-            row,
-            &inputs.build_sha256,
-            lock.docs.get(id),
-            signatures.get(id),
-            &inputs.signers,
-        )? {
-            Compared::Current(name) => {
-                yes.push(format!("{id}  {name}"));
-                continue;
-            }
-            Compared::Findings(found) => found,
-        };
-        if let Some(waiver) = waivers.docs.get(id) {
-            let compared = compare_waiver(
-                row,
-                today,
-                waiver,
-                waiver_signatures.get(id),
-                &inputs.signers,
-            )?;
-            match compared {
-                Compared::Current(name) => {
-                    let (last, reason) = (&waiver.values.last_date, &waiver.values.reason);
-                    yes.push(format!("{id}  {name}  waiver until {last}: {reason}"));
-                    continue;
-                }
-                Compared::Findings(more) => found.extend(more),
-            }
-        }
-        findings.extend(found);
-    }
-    write_answer(out, err, &yes, &findings)
+    let found = compare(&files, &inputs, today)?;
+    let yes: Vec<String> = found
+        .yes
+        .iter()
+        .map(|(id, text)| format!("{id}  {text}"))
+        .collect();
+    let lines: Vec<String> = found.findings.iter().map(Finding::line).collect();
+    write_answer(out, err, &yes, &lines)
 }
