@@ -1,6 +1,6 @@
 //! Reads a receipt, and the six lines of an item of evidence that a receipt holds. `chips receipt`,
 //! `chips verify-receipt` and the lock of day 10 all read them the same way. The line reader
-//! [`line`] is also the one that reads a waiver, in `waiver.rs`.
+//! [`line`] is also the one that reads a waiver, in `waiver.rs`, and a debt, in `debt.rs`.
 
 use crate::{MAX_LEN, Refusal, evidence_value, is_id};
 

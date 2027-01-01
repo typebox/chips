@@ -276,6 +276,68 @@ mod tests {
         }
     }
 
+    /// A folder with one requirement, `RQ-one-door`, which has no receipt. Its build and its list
+    /// of signers are files of their own, and the list of signers has no one in it.
+    fn one_requirement(name: &str) -> PathBuf {
+        let folder = test_folder(name);
+        let requirements = folder.join("docs/epics/house/requirements");
+        fs::create_dir_all(&requirements).unwrap();
+        let text = "---\nid: RQ-one-door\ntitle: One door\n---\nThe door opens.\n";
+        fs::write(requirements.join("RQ-one-door.md"), text).unwrap();
+        fs::write(folder.join("build"), b"program").unwrap();
+        fs::write(folder.join("signers"), b"").unwrap();
+        folder
+    }
+
+    /// The four words of `chips full-gate` for `folder`, with the date `today`.
+    fn words(folder: &Path, today: &str) -> Vec<OsString> {
+        vec![
+            folder.as_os_str().to_owned(),
+            folder.join("build").into_os_string(),
+            folder.join("signers").into_os_string(),
+            OsString::from(today),
+        ]
+    }
+
+    #[test]
+    fn with_no_gate_question_a_requirement_with_no_receipt_is_a_no() {
+        let folder = one_requirement("no-questions");
+        let none: [&dyn GateQuestion; 0] = [];
+        let plugin = FullGate { questions: &none };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = plugin
+            .run(&words(&folder, "2027-03-01"), &mut out, &mut err)
+            .unwrap();
+        assert_eq!(exit, Exit::Fail);
+        assert!(out.is_empty());
+        let err = String::from_utf8(err).unwrap();
+        assert_eq!(
+            err,
+            "RQ-one-door: receipt: there is no receipt in the lock\n"
+        );
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn with_no_gate_question_a_folder_of_debts_is_refused_and_says_nothing_on_stdout() {
+        let folder = one_requirement("no-questions-debts");
+        fs::create_dir(folder.join("chips.debts")).unwrap();
+        let none: [&dyn GateQuestion; 0] = [];
+        let plugin = FullGate { questions: &none };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = plugin
+            .run(&words(&folder, "2027-03-01"), &mut out, &mut err)
+            .unwrap();
+        assert_eq!(exit, Exit::Error);
+        assert!(out.is_empty());
+        let err = String::from_utf8(err).unwrap();
+        assert!(
+            err.starts_with("chips.debts: this build does not know this folder"),
+            "{err:?}"
+        );
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[test]
     fn with_no_gate_question_the_answer_is_that_of_the_gate_with_waivers() {
         let found = all_yes(&[("RQ-a", "ana"), ("RQ-b", "ben")]);
