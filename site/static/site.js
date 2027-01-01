@@ -44,14 +44,24 @@
   const first = days => days.find(d => !solved.has(d));
   const stateOf = (d, days) => solved.has(d) ? word() : d === first(days) ? 'open' : 'locked';
 
-  const rows = [...document.querySelectorAll('.missions li')];
+  const rows = [...document.querySelectorAll('.front .missions li')];
   const days = rows.map(r => +r.dataset.day);
+  // The list shows the open day and the few after it. The days before and after are one press away.
+  const shown = document.querySelectorAll('.now li').length;
+  const fold = () => {
+    const past = document.querySelector('.past'), more = document.querySelector('.more'), next = first(days);
+    const from = next === undefined ? 0 : Math.max(0, Math.min(days.indexOf(next), rows.length - shown)), to = from + shown;
+    past.querySelector('ol').replaceChildren(...rows.slice(0, from)); document.querySelector('.now').replaceChildren(...rows.slice(from, to)); more.querySelector('ol').replaceChildren(...rows.slice(to));
+    past.hidden = !from; past.querySelector('summary').textContent = from === 1 ? 'Show the day before' : `Show the ${from} days before`;
+    more.hidden = to >= rows.length; more.querySelector('summary').textContent = from ? `Show the ${rows.length - to} days after` : `Show all ${rows.length} missions`;
+  };
   const paintList = () => {
     where();
     rows.forEach(r => {
       const s = stateOf(+r.dataset.day, days), e = r.querySelector('.state');
-      e.textContent = s; e.className = 'state ' + s; r.classList.toggle('locked-row', s === 'locked');
+      e.textContent = s; e.className = 'state ' + s; r.classList.toggle('locked-row', s === 'locked'); r.classList.toggle('open-row', s === 'open');
     });
+    fold();
     const n = days.filter(d => solved.has(d)).length, next = first(days), start = document.getElementById('start');
     document.getElementById('score').textContent = n ? (state ? `${state.fork} solved ${n} of ${days.length}.` : `You marked ${n} of ${days.length}.`) : '';
     if (next !== undefined) {
@@ -108,7 +118,7 @@
     const say = (text, tag) => { const e = document.createElement(tag || 'span'); e.textContent = text + '\n'; log.append(e); };
     const link = d => rows[days.indexOf(d)].querySelector('a').getAttribute('href');
     const commands = {
-      help: () => say('ls              show the missions\nopen <day>      open a mission\nfork <name>     follow your fork on GitHub\nalone           play without a fork\nsolve <day>     mark a mission, without a fork\nstatus          show how far you are\nreset           forget your marks\nclear           clean the screen\nchips           ask chips'),
+      help: () => say('ls              show the missions\nopen <day>      open a mission\nfork <name>     follow your fork on GitHub\nalone           play without a fork\nsolve <day>     mark a day, without a fork\nstatus          show how far you are\nreset           forget your marks\nclear           clean the screen\nchips           ask chips'),
       ls: () => rows.forEach(r => { const d = +r.dataset.day; say(`${String(d).padStart(2, '0')}  ${stateOf(d, days).padEnd(6)}  ${r.querySelector('.t').textContent}`); }),
       open: d => { if (!days.includes(d)) return say('open: give the number of a mission, such as: open 1', 'em'); location.href = link(d); },
       solve: d => {
@@ -128,22 +138,49 @@
     };
     commands.cat = commands.cd = commands.open; commands.dir = commands.ls;
     form.hidden = false;
-    form.onsubmit = e => {
-      e.preventDefault();
-      const line = input.value.trim(); input.value = '';
-      if (!line) return;
+    const run = line => {
       past.push(line); at = past.length; say('$ ' + line, 'b');
       const [name, arg] = line.toLowerCase().split(/\s+/);
       if (Object.hasOwn(commands, name)) commands[name](/^\d+$/.test(arg || '') ? +arg : undefined, arg);
       else say(`${name}: unknown command. Type help.`, 'em');
       lines.scrollTop = lines.scrollHeight;
     };
+    form.onsubmit = e => { e.preventDefault(); const line = input.value.trim(); input.value = ''; if (line) run(line); };
+    const words = document.querySelector('.try'); words.hidden = false;
+    words.querySelectorAll('button').forEach(b => { b.onclick = () => run(b.textContent); });
     input.onkeydown = e => {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault(); at = Math.max(0, Math.min(past.length, at + (e.key === 'ArrowUp' ? -1 : 1))); input.value = past[at] || '';
     };
     // A click anywhere in the terminal goes to the prompt, but not when you mark text to copy it.
     lines.onclick = () => { if (getSelection().isCollapsed) input.focus({ preventScroll: true }); };
+  }
+  // The path without code has a list of its own, so that reading a day never opens a mission.
+  const READ = 'chips-read';
+  const page = document.querySelector('.follow'), questions = [...document.querySelectorAll('.questions li')];
+  if (page || questions.length) {
+    let read = new Set();
+    const get = () => { try { return new Set(JSON.parse(localStorage.getItem(READ)) || []); } catch { return new Set(read); } };
+    const paint = () => {
+      if (page) {
+        const day = +page.dataset.day, done = read.has(day), button = page.querySelector('.read');
+        button.textContent = done ? 'Take that back' : `Mark day ${day} as read`; button.classList.toggle('quiet', done);
+        page.querySelector('.result').textContent = done ? `You read day ${day}.` : '';
+        document.querySelector('.steps .after').classList.toggle('ready', done);
+        return;
+      }
+      questions.forEach(q => { const e = q.querySelector('.state'), done = read.has(+q.dataset.day); e.textContent = done ? 'read' : ''; e.className = done ? 'state read' : 'state'; });
+      const all = questions.map(q => +q.dataset.day), n = all.filter(d => read.has(d)).length, next = all.find(d => !read.has(d)) ?? all[0];
+      if (n) document.getElementById('follow-score').textContent = `You read ${n} of ${all.length}. This browser remembers it, and nobody else sees it.`;
+      const start = document.getElementById('follow-start');
+      start.textContent = n === all.length ? 'Read day 0 again' : `Read day ${next}`; start.href = questions[all.indexOf(next)].querySelector('a').getAttribute('href');
+    };
+    if (page) {
+      page.querySelector('.mark').hidden = false;
+      page.querySelector('.read').onclick = () => { const day = +page.dataset.day; const had = read.has(day); read = get(); had ? read.delete(day) : read.add(day); try { localStorage.setItem(READ, JSON.stringify([...read])); } catch { /* private mode */ } paint(); };
+    }
+    const again = () => { read = get(); paint(); };
+    again(); addEventListener('storage', again); addEventListener('pageshow', e => { if (e.persisted) again(); });
   }
   const box = document.getElementById('fork');
   const paintFork = () => {

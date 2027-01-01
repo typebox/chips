@@ -1,4 +1,5 @@
-//! Makes the website of chips from the folders `days/` and `docs/`.
+//! Makes the website of chips from the folders `days/` and `docs/`, and from `site/follow/`, which
+//! explains each day to people who do not code.
 //!
 //! It writes to `target/site`. It stops when a link in a document goes nowhere.
 
@@ -38,7 +39,7 @@ fn main() {
 
 fn make(root: &Path, out: &Path) -> Result<(), String> {
     let mut docs = Docs::new();
-    for top in ["days", "docs"] {
+    for top in ["days", "docs", "site/follow"] {
         collect(root, &root.join(top), &mut docs)?;
     }
     docs.insert(
@@ -53,8 +54,18 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     for name in ["style.css", "fork.js", "site.js"] {
         write(out, name, &read(&root.join("site/static").join(name))?)?;
     }
+    fs::copy(root.join("site/static/card.png"), out.join("card.png"))
+        .map_err(|e| format!("card.png: {e}"))?;
     let mut lost = Vec::new();
+    for day in &days {
+        let path = plain(day.number);
+        let page = follow_day(root, &days, day, &docs, &mut lost)?;
+        write(out, &page_of(&path), &page)?;
+    }
     for (path, text) in &docs {
+        if path.starts_with("site/follow/") {
+            continue;
+        }
         // A lens has no page of its own. It is on the page of its document.
         if path.contains("/lenses/") {
             continue;
@@ -68,10 +79,15 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
         };
         write(out, &page_of(path), &page)?;
     }
+    write(
+        out,
+        "follow/index.html",
+        &follow_index(&days, &docs, &mut lost)?,
+    )?;
+    let plan = docs.get("docs/plan.md").ok_or("there is no plan")?;
     if !lost.is_empty() {
         return Err(format!("links that go nowhere:\n{}", lost.join("\n")));
     }
-    let plan = docs.get("docs/plan.md").ok_or("there is no plan")?;
     write(out, "index.html", &front(&days, &later(plan, days.len())))
 }
 
@@ -212,21 +228,49 @@ fn days(root: &Path, docs: &Docs) -> Result<Vec<Day>, String> {
     Ok(days)
 }
 
-/// The number and the title of each day of the plan from the day `first` on.
-fn later(plan: &str, first: usize) -> Vec<(usize, String)> {
+/// A day of the plan that has no puzzle yet.
+struct Later {
+    number: usize,
+    title: String,
+    /// What the day is about, in one sentence of the plan.
+    hint: String,
+}
+
+/// Each day of the plan from the day `first` on.
+fn later(plan: &str, first: usize) -> Vec<Later> {
     let mut found = Vec::new();
-    for line in plan.lines() {
-        let Some((number, title)) = line
-            .strip_prefix("### Day ")
-            .and_then(|l| l.split_once(". "))
-        else {
+    for part in plan.split("\n### Day ").skip(1) {
+        let (line, text) = part.split_once('\n').unwrap_or((part, ""));
+        let Some((number, title)) = line.split_once(". ") else {
             continue;
         };
         let title = title.split(" *(").next().unwrap_or(title);
+        let (intro, points) = text.split_once("- **").unwrap_or((text, ""));
+        let about = if intro.trim().is_empty() {
+            points
+                .split("\n- **")
+                .next()
+                .and_then(|p| p.strip_prefix("Requirement:**"))
+                .unwrap_or("")
+        } else {
+            intro
+        };
+        let words: String = Parser::new(about)
+            .filter_map(|e| match e {
+                Event::Text(t) | Event::Code(t) => Some(t.to_string()),
+                Event::SoftBreak => Some(" ".into()),
+                _ => None,
+            })
+            .collect();
+        let hint = words.split_once(". ").map_or(words.trim(), |(h, _)| h);
         if let Ok(number) = number.parse()
             && number >= first
         {
-            found.push((number, title.to_string()));
+            found.push(Later {
+                number,
+                title: title.to_string(),
+                hint: capital(hint.trim_end_matches('.')),
+            });
         }
     }
     found
@@ -267,8 +311,10 @@ fn split(text: &str) -> (Vec<(&str, &str)>, &str) {
     }
 }
 
-/// The page of a document. `README.md` is the index of its folder.
+/// The page of a document. `README.md` is the index of its folder. The folder `site` is not in the
+/// address of a page.
 fn page_of(path: &str) -> String {
+    let path = path.strip_prefix("site/").unwrap_or(path);
     match path.strip_suffix("README.md") {
         Some(folder) => format!("{folder}index.html"),
         None => format!("{}.html", path.strip_suffix(".md").unwrap_or(path)),
@@ -277,7 +323,7 @@ fn page_of(path: &str) -> String {
 
 /// The way from the page of a document back to the front page.
 fn up(path: &str) -> String {
-    "../".repeat(path.matches('/').count())
+    "../".repeat(page_of(path).matches('/').count())
 }
 
 /// The path in the repository of the file that the document `from` names with `file`.
@@ -439,6 +485,9 @@ fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
     out
 }
 
+/// What chips is, for a search engine and for a link in a chat.
+const DESCRIPTION: &str = "chips ties a promise, its test and a program together, and tells you when the promise or the program changes. Build it yourself, one mission at a time, or follow along without coding.";
+
 /// One page, with the parts that all pages share.
 fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
     format!(
@@ -449,17 +498,25 @@ fn shell(up: &str, title: &str, class: &str, main: &str) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>{title}</title>
+<meta name="description" content="{DESCRIPTION}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="chips">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{DESCRIPTION}">
+<meta property="og:image" content="https://typebox.github.io/chips/card.png">
+<meta property="og:image:alt" content="One byte changed. Would you know?">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23040a06'/%3E%3Cpath d='M3 4l4 4-4 4M8 12h5' stroke='%2346ff8a' stroke-width='2' fill='none'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="{up}style.css">
 </head>
 <body class="{class}" data-up="{up}">
 <a class="skip" href="#main">Go to the text</a>
 <header><a class="home" href="{up}index.html">chips</a>
-<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a><a href="{up}docs/concepts/index.html">Concepts</a></nav></header>
+<nav aria-label="Pages"><a href="{up}index.html#missions">Missions</a><a href="{up}follow/index.html">Follow along</a><a href="{up}docs/introduction.html">Introduction</a><a href="{up}docs/epics/index.html">Requirements</a><a href="{up}docs/dictionary/index.html">Dictionary</a><a href="{up}docs/concepts/index.html">Concepts</a></nav></header>
 <main id="main">
 {main}
 </main>
-<footer><p>These pages come from the folders <code>days</code> and <code>docs</code>. They send nothing to anybody, until you give the name of your fork. Then your browser asks GitHub about it.</p><p>The code and the texts have the licence <a href="https://github.com/typebox/chips/blob/main/LICENSE">Apache-2.0</a>.</p></footer>
+<footer><p>These pages come from the repository <a href="https://github.com/typebox/chips">chips</a>. They send nothing to anybody, until you give the name of your fork. Then your browser asks GitHub about it.</p><p>The code and the texts have the licence <a href="https://github.com/typebox/chips/blob/main/LICENSE">Apache-2.0</a>.</p></footer>
 <script src="{up}known.js"></script>
 <script src="{up}fork.js"></script>
 <script src="{up}site.js"></script>
@@ -677,7 +734,8 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <p><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
 <div class="open">
-<p class="note where">You solve this in <a href="{up}index.html#play">your own fork of chips-play</a>.</p>
+<p class="note where">You solve this in <a href="{up}index.html#play">your own copy of chips-play</a>.</p>
+<p class="note">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a>.</p>
 {guide}{puzzle}
 </div>
 </div>
@@ -695,7 +753,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 <h3>All cases pass? Push it</h3>
 <pre><code>{commit}
 git push</code></pre>
-<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved. Is there no such job? Then a case fails there, and the page of the pipeline says which one.</p>
+<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved, and the next one opens. Is there no such job? Then a case fails there, and the page of the pipeline says which one.</p>
 </div>
 <div class="by-fork" role="status"></div>
 <p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
@@ -716,62 +774,367 @@ git push</code></pre>
     shell(&up, &title, "mission", &main)
 }
 
-/// The front page.
-fn front(days: &[Day], later: &[(usize, String)]) -> String {
+/// The plain page of a day, as a path in the repository.
+fn plain(number: usize) -> String {
+    format!("site/follow/{number:02}.md")
+}
+
+/// The question of a day: the title of its plain page, when it has one.
+fn question(day: &Day, docs: &Docs) -> Option<String> {
+    docs.get(&plain(day.number))
+        .map(|text| heading(text).to_string())
+}
+
+/// The picture of a promise, its test and a program, and the receipt that ties them together.
+const DIAGRAM: &str = r#"<figure class="ties"><svg viewBox="0 0 480 236" role="img" aria-labelledby="ties-name ties-text"><title id="ties-name">How chips ties three things together</title><desc id="ties-text">Three boxes, promise, test and program, each have a line to one box below them, the receipt.</desc><path d="M75 64V104H240M405 64V104H240M240 64V156"/><rect x="5" y="8" width="140" height="56"/><rect x="170" y="8" width="140" height="56"/><rect x="335" y="8" width="140" height="56"/><rect class="tied" x="120" y="156" width="240" height="64"/><text x="75" y="43">promise</text><text x="240" y="43">test</text><text x="405" y="43">program</text><text class="tied" x="240" y="195">receipt</text></svg>
+<figcaption>A receipt says that a test tool gave this program a "pass" for this promise. When the promise or the program changes, chips tells you that the receipt is not current any more.</figcaption></figure>
+"#;
+
+/// Puts the real cases in the place of `<!-- case name -->` and `<!-- file name path -->`, so that
+/// an example is never older than the puzzle.
+fn examples(root: &Path, day: &Day, text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    for line in text.lines() {
+        let mark = line
+            .strip_prefix("<!-- ")
+            .and_then(|l| l.strip_suffix(" -->"));
+        let Some(mark) = mark else {
+            out += line;
+            out.push('\n');
+            continue;
+        };
+        let words: Vec<&str> = mark.split(' ').collect();
+        let folder = |name: &str| root.join(&day.folder).join("cases").join(name);
+        match words[..] {
+            ["case", name] => {
+                let case = day.cases.iter().find(|c| c.name == name);
+                let case = case.ok_or(format!("day {}: no case {name}", day.number))?;
+                out += &example(&folder(name), case)?;
+            }
+            ["file", name, file] => {
+                let text = read(&folder(name).join("files").join(file))?;
+                out += &format!("<pre class=\"demo\"><code>{}</code></pre>\n", escape(&text));
+            }
+            _ => return Err(format!("day {}: what is '{mark}'?", day.number)),
+        }
+    }
+    Ok(out)
+}
+
+/// The commands that ask chips for a yes or a no. Each other command does some work, and a "yes" after
+/// it would mislead: a report with a "fail" in it is read correctly too.
+const QUESTIONS: [&str; 7] = [
+    "verify",
+    "verify-receipt",
+    "check",
+    "words",
+    "gate",
+    "gate-with-waivers",
+    "full-gate",
+];
+
+/// One case as a person sees it: the command, the answer and the meaning of the exit code.
+fn example(folder: &Path, case: &Case) -> Result<String, String> {
+    let has = |name: &str| {
+        let file = folder.join(name);
+        if file.exists() {
+            read(&file)
+        } else {
+            Ok(String::new())
+        }
+    };
+    let command = case.command.split(' ').nth(1).unwrap_or("");
+    let meaning = match case.exit.as_str() {
+        "0" if QUESTIONS.contains(&command) => "yes",
+        "0" => "done",
+        "1" => "no",
+        "2" => "the command is wrong, so chips did nothing",
+        _ => "no answer, because chips cannot do this work",
+    };
+    let mut said = escape(&has("stdout")?);
+    // A case fixes the start of a message or a part of it. Each build has its own words for the rest.
+    for line in has("stderr-starts")?.lines() {
+        said += &format!("<em>{} …</em>\n", escape(line.trim_end()));
+    }
+    for line in has("stderr-has")?.lines() {
+        if said.contains(&escape(line.trim_end())) {
+            continue;
+        }
+        said += &format!("<em>… {} …</em>\n", escape(line.trim_end()));
+    }
+    if said.is_empty() {
+        said = "<em>…</em>\n".into();
+    }
+    Ok(format!(
+        "<pre class=\"demo\"><b>$ {}</b>\n{said}<i># {}: {meaning}</i></pre>\n",
+        escape(&case.command),
+        case.exit
+    ))
+}
+
+/// The first term in `text`, and the longest one at that place: its start, its end and its number in
+/// `terms`. A plural counts too, and a part of a longer word does not.
+fn first_term(text: &str, terms: &[(String, String)]) -> Option<(usize, usize, usize)> {
+    let lower = text.to_ascii_lowercase();
+    let edge = |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || c == '-');
+    let found = terms.iter().enumerate().filter_map(|(i, (term, _))| {
+        lower.match_indices(term.as_str()).find_map(|(at, _)| {
+            let end = at + term.len();
+            let end = end + usize::from(lower[end..].starts_with('s'));
+            let whole = edge(lower[..at].chars().last()) && edge(lower[end..].chars().next());
+            whole.then_some((at, end, i))
+        })
+    });
+    found.min_by_key(|(at, end, _)| (*at, std::cmp::Reverse(*end)))
+}
+
+/// Gives the first use of each word of the dictionary a link to its page. It changes no heading, no
+/// link and no example. "Day" and "rule" have their common meaning in these pages.
+fn link_terms(page: &str, up: &str, docs: &Docs) -> String {
+    let mut terms: Vec<(String, String)> = Vec::new();
+    for (path, text) in docs
+        .iter()
+        .filter(|(p, _)| p.starts_with("docs/dictionary/"))
+    {
+        if let Some((_, term)) = split(text).0.iter().find(|(n, _)| *n == "term")
+            && !["day", "rule"].contains(term)
+        {
+            terms.push((term.to_lowercase(), page_of(path)));
+        }
+    }
+    // "Gate question" comes before "gate".
+    terms.sort_by_key(|(term, _)| std::cmp::Reverse(term.len()));
+    let mut out = String::new();
+    let mut closed = 0;
+    let mut rest = page;
+    while !rest.is_empty() {
+        if rest.starts_with('<') {
+            let end = rest.find('>').map_or(rest.len(), |e| e + 1);
+            let (tag, after) = rest.split_at(end);
+            let name: String = tag
+                .trim_start_matches(['<', '/'])
+                .chars()
+                .take_while(|c| c.is_alphanumeric())
+                .collect();
+            if ["a", "h1", "h2", "h3", "pre", "code", "svg"].contains(&name.as_str()) {
+                closed += if tag.starts_with("</") { -1 } else { 1 };
+            }
+            out += tag;
+            rest = after;
+            continue;
+        }
+        let (mut text, after) = rest.split_at(rest.find('<').unwrap_or(rest.len()));
+        rest = after;
+        if closed == 0 {
+            while let Some((at, end, i)) = first_term(text, &terms) {
+                let (_, to) = terms.remove(i);
+                out += &format!(
+                    "{}<a class=\"term\" href=\"{up}{to}\">{}</a>",
+                    &text[..at],
+                    &text[at..end]
+                );
+                text = &text[end..];
+            }
+        }
+        out += text;
+    }
+    out
+}
+
+/// How to read an example. It is on each plain page, because a reader can start on any of them.
+const LEGEND: &str = r#"<section class="legend">
+<h2>How to read the examples</h2>
+<ul>
+<li>After the <code>$</code> is what a person types: the word chips, what it must do, and what it needs for that, such as the names of files.</li>
+<li>Below it is what chips says. A <code>…</code> stands for words that can be different in each program.</li>
+<li>A name such as <code>RQ-one-door</code> is the id of a requirement. A long row of letters and numbers is a fingerprint.</li>
+<li>The last line has the number that the command ends with, and its meaning: 0 is yes or done, 1 is no, 2 is a wrong command, and 3 is no answer.</li>
+</ul>
+</section>
+"#;
+
+/// The page of a day for people who do not code.
+fn follow_day(
+    root: &Path,
+    days: &[Day],
+    day: &Day,
+    docs: &Docs,
+    lost: &mut Vec<String>,
+) -> Result<String, String> {
+    let path = plain(day.number);
+    let (n, up) = (day.number, up(&path));
+    let asks = question(day, docs).unwrap_or_else(|| day.title.clone());
+    let text = match docs.get(&path) {
+        Some(text) => {
+            let body = text.split_once('\n').map_or("", |(_, rest)| rest);
+            markdown(&path, &examples(root, day, body)?, docs, lost)
+        }
+        // A new day can come before its plain page, and the website must still work.
+        None => {
+            eprintln!("site: TODO: day {n} has no plain page, {path}");
+            "<p class=\"warning\">TODO: this day has no page without code yet.</p>\n".into()
+        }
+    };
+    let record = if docs.contains_key(&format!("{}/BUILD.md", day.folder)) {
+        format!(
+            "<p class=\"note\"><a href=\"{up}{}/BUILD.html\">The full record of this day</a> is for people who code.</p>\n",
+            day.folder
+        )
+    } else {
+        String::new()
+    };
+    let at = days.iter().position(|d| d.number == n).unwrap_or(0);
+    let link = |d: &Day, class: &str, word: &str| {
+        format!(
+            "<a class=\"{class}\" href=\"{:02}.html\"><small>{word}: day {}</small>{}</a>",
+            d.number,
+            d.number,
+            escape(&question(d, docs).unwrap_or_else(|| d.title.clone()))
+        )
+    };
+    let before = at
+        .checked_sub(1)
+        .map_or(String::new(), |b| link(&days[b], "before", "Before"));
+    let after = days.get(at + 1).map_or_else(
+        || "<a class=\"after\" href=\"index.html\"><small>That was the last open day</small>See all days</a>".into(),
+        |d| link(d, "after", "Next"),
+    );
+    let main = format!(
+        r#"<div class="follow" data-day="{n}">
+<p class="id">Without code · Day {n}: {title}</p>
+<h1>{asks}</h1>
+<p class="note">New here? chips ties a promise, its test and a program together. A promise is a business rule, written so that a tool can check it. <a href="index.html">Start here</a>.</p>
+{text}<p class="mark" hidden><button type="button" class="read">Mark day {n} as read</button> <span class="result" role="status"></span></p>
+</div>
+<nav class="steps" aria-label="Days">{before}{after}</nav>
+<p class="note">Do you write code? <a href="{up}{folder}/index.html">Build day {n} yourself</a>.</p>"#,
+        title = escape(&day.title),
+        asks = escape(&asks),
+        text = link_terms(&format!("{text}{record}{LEGEND}"), &up, docs),
+        folder = day.folder,
+    );
+    Ok(shell(
+        &up,
+        &format!("Day {n}: {}", escape(&asks)),
+        "text plain",
+        &main,
+    ))
+}
+
+/// The first page for people who do not code, with the question of each day.
+fn follow_index(days: &[Day], docs: &Docs, lost: &mut Vec<String>) -> Result<String, String> {
+    let path = "site/follow/README.md";
+    let text = docs.get(path).ok_or(format!("there is no {path}"))?;
+    let text = markdown(path, text, docs, lost);
+    let text = link_terms(&text, &up(path), docs).replace("<!-- diagram -->", DIAGRAM);
     let mut rows = String::new();
     for day in days {
         rows += &format!(
+            "<li data-day=\"{n}\"><a href=\"{n:02}.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"state\"></span></a></li>\n",
+            escape(&question(day, docs).unwrap_or_else(|| day.title.clone())),
+            n = day.number
+        );
+    }
+    let first = days.first().map_or(0, |d| d.number);
+    let main = format!(
+        "{text}<p><a class=\"button\" href=\"{first:02}.html\" id=\"follow-start\">Read day {first}</a></p>\n<h2 id=\"days\">The question of each day</h2>\n<p id=\"follow-score\" role=\"status\">This browser remembers what you read, and nobody else sees it.</p>\n<ol class=\"missions questions\">\n{rows}</ol>\n"
+    );
+    Ok(shell(
+        &up(path),
+        "Follow along without coding",
+        "text plain",
+        &main,
+    ))
+}
+
+/// How many missions the front page shows before you ask for all of them.
+const SHOWN: usize = 4;
+
+/// The front page.
+fn front(days: &[Day], later: &[Later]) -> String {
+    let rows: Vec<String> = days
+        .iter()
+        .map(|day| format!(
             "<li data-day=\"{n}\"><a href=\"{}/index.html\"><span class=\"n\">{n:02}</span><span class=\"t\">{}</span><span class=\"c\">{} cases</span><span class=\"state\"></span></a></li>\n",
             day.folder,
             escape(&day.title),
             day.cases.len(),
             n = day.number,
-        );
-    }
+        ))
+        .collect();
+    let (shown, hidden) = rows.split_at(rows.len().min(SHOWN));
     let mut soon = String::new();
-    for (n, title) in later {
+    for day in later {
         soon += &format!(
-            "<li><span class=\"n\">{n:02}</span><span class=\"t\">{}</span></li>\n",
-            escape(title)
+            "<li><span class=\"n\">{:02}</span><span><span class=\"t\">{}</span><small>{}.</small></span></li>\n",
+            day.number,
+            escape(&day.title),
+            escape(&day.hint)
         );
     }
     let cases: usize = days.iter().map(|d| d.cases.len()).sum();
     let level = HeadingLevel::H1;
     let main = format!(
-        r#"<section class="hero">
-<div>
-<{level}>One byte changed. Would you know?</{level}>
-<p>chips is a small tool. It ties a promise, its test and a program together, and tells you when one of them changes.</p>
-<p>You write chips yourself, one mission at a time, in any language.</p>
-<p class="where">You solve the missions in <a href="index.html#play">your own fork of chips-play</a>, a repository with only the code of day 0.</p>
-<p><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a href="docs/introduction.html">What is chips?</a></p>
-</div>
+        r##"<section class="hero">
+<{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
 <div class="screen" id="terminal">
 <p class="bar">chips</p>
 <div class="lines">
-<pre id="log" role="log" aria-label="Terminal"><b>$ chips verify note.txt note.txt.sig signers release</b>
+<pre id="log" role="log" aria-label="Terminal"><b class="long">$ chips verify note.txt note.txt.sig signers release</b><b class="short">$ chips verify a.txt a.sig team release</b>
 ana
-<i># exit code 0: yes, ana signed exactly this</i>
+<i># 0: yes, ana signed exactly this</i>
 
-<i># somebody changes one byte of note.txt</i>
+<i># somebody changes one byte of the file</i>
 
-<b>$ chips verify note.txt note.txt.sig signers release</b>
+<b class="long">$ chips verify note.txt note.txt.sig signers release</b><b class="short">$ chips verify a.txt a.sig team release</b>
 <em>chips: the signature is not good for these bytes</em>
-<i># exit code 1: no</i>
+<i># 1: no</i>
 </pre>
-<form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type help" aria-label="Command"></form>
+<form hidden><label for="command">$</label><input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type here" aria-label="Command"></form>
 </div>
+<p class="try" hidden>Try it: <button type="button">help</button> <button type="button">ls</button> <button type="button">status</button></p>
+</div>
+<div class="pitch">
+<p>A <strong>promise</strong> is a business rule, written so that a tool can check it. chips ties each promise to its test and to the program. When the promise or the program changes, chips tells you.</p>
+<p class="calls"><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <a class="button quiet" href="follow/index.html">Not a coder? Follow along</a></p>
+<p><a href="docs/introduction.html">What is chips?</a></p>
+</div>
+</section>
+<section id="who">
+<h2>Who is it for?</h2>
+<div>
+<p>chips is for people who want to understand how the code and the business rules change each other. It is a game to learn from, and a tool that you keep.</p>
+<ul class="pair">
+<li><h3>Developers build it</h3><p>To play the missions, you write code. You build your own chips, one mission at a time. Write it in any language. You need Rust too, because the cases run with Rust. At the end, you have a working chips, and you know how it works.</p><p><a href="#play">See how to play</a></p></li>
+<li><h3>Analysts follow it</h3><p>You write no code. You read the question that each day answers, why a business cares, and what went wrong on the way. At the end, you understand what chips tells you.</p><p><a href="follow/index.html">Follow along without coding</a></p></li>
+</ul>
+{DIAGRAM}
+<p class="dare"><strong>Can you beat Haiku?</strong> A small AI model solved the days from 1 on, with the same puzzles. It needed 1 try for some days, and 4 for others. The record of each day says where it went wrong.</p>
 </div>
 </section>
 <section id="missions">
 <h2>Missions</h2>
-<p>Each mission is one day of the plan, and adds one part to the same tool: your chips. Take as long as you want. A <strong>case</strong> is one test of your program, and there are {cases}. Solve a mission to open the next. <span id="score"></span></p>
-<ol class="missions">
-{rows}</ol>
+<div>
+<p>Each mission is one day of the plan, and adds one part to your chips. Take as long as you want. A <strong>case</strong> gives your program a command, and says what must come out. There are {cases} cases. When you solve a day, the next one opens. <span id="score"></span></p>
+<details class="past" hidden><summary></summary><ol class="missions"></ol></details>
+<ol class="missions now">
+{shown}</ol>
+<details class="more"><summary>Show all {count} missions</summary><ol class="missions" start="{start}">
+{hidden}</ol></details>
+<h3>What you will have built</h3>
+<p>After the open days, you have your own working chips. It finds each promise of a project, and the tests that show it. It keeps signed receipts, and it says which ones are not true any more. Before a release, it gives one answer for the whole project: yes or no.</p>
+</div>
 </section>
 <section id="play">
-<h2>Play in your fork</h2>
-<p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub. The cases run with Rust, also when you write chips in another language.</p>
+<h2>Three ways in</h2>
+<div>
+<ul class="ways">
+<li><h3>Play in your fork</h3><p>You write code. GitHub runs the cases and keeps the score.</p><a class="button" href="#in-your-fork">Set up your fork</a></li>
+<li><h3>Play without a fork</h3><p>You write code. All is on your own computer, and you keep the score.</p><a class="button" href="#without-a-fork">Set up your copy</a></li>
+<li><h3>Follow along</h3><p>You write no code. You need no account and no tools.</p><a class="button" href="follow/index.html">Start to read</a></li>
+</ul>
+<h3 id="in-your-fork">Play in your fork</h3>
+<p>You need <a href="https://git-scm.com">Git</a>, <a href="https://rustup.rs">Rust</a> and an account on GitHub.</p>
 <p>A fork is your own copy of chips-play on GitHub. Its pipeline runs the cases after each push, and this website shows what passed. So your fork keeps the score, and there is no database here.</p>
 <ol>
 <li><a href="https://github.com/typebox/chips-play/fork">Fork chips-play on GitHub</a>. It has the puzzles, and only the code of day 0.</li>
@@ -780,33 +1143,53 @@ ana
 <form id="fork" hidden><label for="fork-name">Your fork on GitHub</label><div><input id="fork-name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/chips-play"><button>Follow</button> <button type="button" class="again" hidden>Ask again</button> <button type="button" class="stop" hidden>Stop</button></div></form>
 <div id="fork-state" role="status"></div></li>
 <li>Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
-<pre><code>git clone https://github.com/<span class="fork-name">YOUR-NAME/chips-play</span>.git chips-play</code></pre></li>
+<pre><code>git clone https://github.com/<span class="fork-name">YOUR-NAME/chips-play</span>.git chips-play
+cd chips-play</code></pre></li>
 <li>Open day 0 and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
-<li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the next day opens.</li>
+<li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the day is solved, and the next one opens.</li>
 </ol>
 <p class="note">A day that you did not solve yet has no job, so the pipeline is red only when something broke. Your fork must be public. Change nothing in <code>days</code> and in <code>.github</code>, or the day does not count. You can still cheat, because it is your fork: this is your progress, and not proof for somebody else.</p>
-<details id="alone"><summary>Play without a fork</summary>
-<p>You need no account for this. Nobody runs the cases for you, so you mark each day yourself. This browser remembers it, and nobody else sees it.</p>
-<pre><code>git clone https://github.com/typebox/chips-play.git chips-play</code></pre>
-<p>Then open day 0. At the end of its page, press "I play without a fork". While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p></details>
+<h3 id="without-a-fork">Play without a fork</h3>
+<p>You need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>, and no account. All happens on your own computer.</p>
+<ol>
+<li>Get the files:
+<pre><code>git clone https://github.com/typebox/chips-play.git chips-play
+cd chips-play</code></pre></li>
+<li>Open day 0 on this website. Read the puzzle, and write the code in the folder <code>crates</code>.</li>
+<li>Run the cases of the day in the folder <code>chips-play</code>. This is for day 0, in PowerShell:
+<pre><code>$env:CHIPS_DAY = 0; cargo test -p chips --test days</code></pre>
+And in each other shell:
+<pre><code>CHIPS_DAY=0 cargo test -p chips --test days</code></pre></li>
+<li>Do all cases pass? At the end of the page of the day, press "I play without a fork", and mark the day. Then the next one opens.</li>
+</ol>
+<p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop.</p>
+<h3 id="new-days">Get new days</h3>
+<p>When a new day opens, commit your own work first. Then run this in the folder <code>chips-play</code>, with a fork or without one:</p>
+<pre><code>git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main</code></pre>
+</div>
 </section>
 <section class="rules">
 <h2>The rules of the game</h2>
 <ul>
-<li><strong>Read the puzzle, then write the code.</strong> Any language is fine. The cases test your program from outside.</li>
+<li><strong>Read the puzzle, then write the code.</strong> Any language is fine, and the cases run with Rust. They check your program from outside.</li>
 <li><strong>An outside tool says what is right.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
 <li><strong>"I do not know" is not "yes".</strong> A program that cannot do its work must say so.</li>
-<li><strong>Can you beat Haiku?</strong> A small AI model solved the days from 1 on, with the same puzzles. The record of each day says how many tries it needed, and where it went wrong.</li>
 </ul>
 </section>
 <section>
 <h2>Not open yet</h2>
-<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet. When a new day opens, commit your work and get the day with <code>git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main</code>.</p>
+<div>
+<p>These days are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
 <ol class="soon">
 {soon}</ol>
-</section>"#,
+</div>
+</section>"##,
         first = days.first().map_or("", |d| &d.folder),
         n = days.first().map_or(0, |d| d.number),
+        shown = shown.concat(),
+        hidden = hidden.concat(),
+        count = days.len(),
+        start = SHOWN + 1,
     );
     shell(
         "",

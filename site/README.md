@@ -3,8 +3,22 @@
 It is at <https://typebox.github.io/chips/>. The pipeline publishes it after each push to `main` of
 chips, when all days pass.
 
-The site shows the days as missions. It has no text of its own about a day: a program reads `days/`
-and `docs/`, and writes the pages. So a change of a puzzle is a change of the site.
+The site shows the days as missions. A program reads `days/` and `docs/`, and writes the pages. So a
+change of a puzzle is a change of the site.
+
+## The path without code
+
+`follow/` has one page for each day, for people who do not code, such as business analysts. Each page
+starts with a question of a business. Then it says what chips can do after that day, shows it, and
+tells how the AI model did. **A new day needs a new page here**, such as `follow/20.md`. Without it,
+the site still works, but the page of that day says TODO.
+
+- `<!-- case name -->` on a line of its own shows a case of that day: the command, the answer and
+  the meaning of the exit code. `<!-- file name path -->` shows a file of a case. The site stops
+  when there is no such case.
+- The first use of each word of the dictionary gets a link. So use such a word only with the meaning
+  that the dictionary gives it. The words "day" and "rule" get no link.
+- The browser keeps what a person read, in a list of its own. Reading a day solves no mission.
 
 ```sh
 cargo run --manifest-path site/Cargo.toml
@@ -33,6 +47,7 @@ server of ours.
 | `src/main.rs` | Reads the documents and writes the pages. It stops at a link that goes nowhere. |
 | `static/style.css` | The look |
 | `static/fork.js` | Asks GitHub how far a fork is. `node site/tests/fork.js` tests it. |
+| `static/card.png` | The picture that a chat shows next to a link |
 | `static/site.js` | The terminal and the list of solved missions. Each page works without it. |
 
 - A page of a requirement or a decision has its three lenses below it.
