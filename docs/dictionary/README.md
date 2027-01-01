@@ -9,6 +9,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | Word | Day | Meaning |
 |---|---|---|
 | [answer](answer.md) | 0 | What chips says when its work is done: yes, no, or a value such as a fingerprint. When chips cannot do the work, there is no answer. |
+| [approval](approval.md) | 20 | A signed file in which a person says yes to the exact text of a requirement and its tests. It ends when one of them changes. |
 | [attempt](attempt.md) | 12 | One start of a test, or of one row of its examples. A tool can start it again when it did not pass, and that is a second attempt. |
 | [build](build.md) | 0 | A program that you can run, as its exact bytes. A build of chips has a list of plugins. |
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
@@ -22,8 +23,8 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [evidence](evidence.md) | 5 | A verdict with its source: the tool, its version, the exact requirement and the exact build. |
 | [finding](finding.md) | 13 | One thing that makes the gate say no. It has the id of a requirement, a word for the point that is wrong, and a reason. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
-| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts. |
-| [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt is one. |
+| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts, and since day 20 for approvals. |
+| [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt and the approval are two gate questions. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |
 | [id](id.md) | 4 | The short name of a document. It never changes, and no other document has it. |

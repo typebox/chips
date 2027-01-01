@@ -236,11 +236,15 @@ You learn the difference between "we cannot show it yet" and "we shipped less th
 
 ### Day 20. The approval
 You learn that a person says yes to exact text, and that a new text needs a new yes.
-- **Requirement:** an approval ends when the requirement or one of its tests changes.
+- **Requirement:** an approval ends when the requirement or one of its tests changes. The full gate
+  asks for one for each requirement, as soon as the folder for them is there. The hook grows here:
+  [a gate question gets what the gate
+  read](epics/approval/decisions/DD-gate-question-gets-what-the-gate-read.md).
 - **Cases:** a good approval; a changed document; a changed test; an approval copied from another
   requirement.
+- **Judge:** `sha256sum` and `ssh-keygen`, on random repositories with tests in four languages.
 - **New words:** approval.
-- **Needs:** days 7 and 13.
+- **Needs:** days 2, 7, 11, 15 to 17 and 19.
 
 ---
 

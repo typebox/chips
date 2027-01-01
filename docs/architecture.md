@@ -84,11 +84,17 @@ A plugin adds a command. A **gate question**, since day 19, is a part of a build
 `chips full-gate` asks it before it answers. It has one folder of its own in the repository, such as
 `chips.debts`. The trait for it is next to `Plugin`, in the crate `chips-plugin`.
 
-The full gate gives it the folder, the ids of the requirements and the date of today. It gives back
-a line for each unclear file, its findings, and its lines for a yes. The name of the folder is
-`chips.` and then only small letters, so that a build without this gate question refuses it. [It can
-take nothing away](epics/debt/decisions/DD-gate-questions-only-add.md). Your build gives the full
-gate the list of its gate questions, as it gives `main` the list of its plugins.
+The full gate gives it the folder, each requirement with its fingerprint, the bytes of the list of
+signers, and the date of today. It gives back a line for each unclear file, its findings, and its
+lines for a yes. The name of the folder is `chips.` and then only small letters, so that a build
+without this gate question refuses it. [It can take nothing
+away](epics/debt/decisions/DD-gate-questions-only-add.md). Your build gives the full gate the list
+of its gate questions, as it gives `main` the list of its plugins.
+
+Since day 20, the gate question for the approvals has a list of its own: the plugins that find
+tests. [When you write one for a new
+language](epics/approval/decisions/DD-gate-question-gets-what-the-gate-read.md), put it in that list
+too.
 
 ## Make your own build
 

@@ -9,5 +9,6 @@ know](RQ-full-gate-refuses-a-folder-it-does-not-know.md).
 When `chips find <folder>` has no list, chips gives the same messages, ends with 3 and says nothing
 more. When it refuses one or more other files or folders, it ends with 3 too. Standard error then
 has exactly one line for each of them. The lines come in this order: the lock, the waivers, the
-debts, the folders that this build does not know, `<build>`, `<signers>`. In each group the lines
-are in the order of the bytes of their paths. There is no line for a finding.
+debts, the other gate questions in the build, the folders that this build does not know, `<build>`,
+`<signers>`. In each group the lines are in the order of the bytes of their paths. Only another gate
+question can have an order of its own. There is no line for a finding.
