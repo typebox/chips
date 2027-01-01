@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-has-no-answer-for-unclear-files
+requirement-sha256: f181bcab21c16c4156e555f78e26e1866aefe6bc53d573d3c4640f18ddc0068a
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

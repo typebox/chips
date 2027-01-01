@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-names-what-nobody-knows
+requirement-sha256: ff9532bccbfe606e4fda51bc0f04e0b647650b401c475830bf73478143cad756
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

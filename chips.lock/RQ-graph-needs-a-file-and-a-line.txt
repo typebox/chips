@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-needs-a-file-and-a-line
+requirement-sha256: 5b2d3b9267e799275242f6b86761b637f223f75bb9a1738ed79ae5cdfbf09b2a
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

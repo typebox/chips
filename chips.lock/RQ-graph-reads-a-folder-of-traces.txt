@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-reads-a-folder-of-traces
+requirement-sha256: d77906def1b6782d3d1fb9860ba9884bf42e839eb19ef36f4f34d2e59dd71e08
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

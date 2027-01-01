@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-answer-has-one-form
+requirement-sha256: e242a1c0ae6ab996e240398a9c983884fdfce0733aa2e9dc85ea9f52f1afc091
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

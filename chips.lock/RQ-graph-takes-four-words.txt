@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-takes-four-words
+requirement-sha256: cfe58f6e3a020a757f6752845ac02f9e773d87c4a569db9d6fe80209637a9506
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

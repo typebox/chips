@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-graph-agrees-with-common-tools
+requirement-sha256: 3c39b59b9a829ee7c96a58aa5603ba34e96ef6c94c5cdc0d2dc542485dd806ea
+build-sha256: 23beae7b4bcaf7db13cfdf3d7cd5a0cfa64d41c94aeb6559db35b83ecc6f67ff
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
