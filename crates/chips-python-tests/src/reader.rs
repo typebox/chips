@@ -319,3 +319,134 @@ impl<'a> Checker<'a, '_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BRACKET, MARK, TAG_FORM, TAG_TARGET, tagged_tests};
+    use crate::lex::STRING;
+    use chips_core::Refusal;
+    use std::collections::HashSet;
+
+    /// The tests of `text` as (line, id), for the ids of the list of these tests.
+    fn tests(text: &str) -> Result<Vec<(usize, String)>, Refusal> {
+        let ids: HashSet<&str> = ["RQ-one-door", "RQ-back-door"].into_iter().collect();
+        tagged_tests(text, &ids).map(|set| set.into_iter().collect())
+    }
+
+    /// The line and the reason of the refusal of `text`.
+    fn refused(text: &str) -> (usize, &'static str) {
+        match tests(text) {
+            Err(Refusal::Line { line, reason }) => (line, reason),
+            other => panic!("expected a refusal with a line, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_tag_on_a_test_is_on_the_line_of_its_def() {
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(vec![(2, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn a_tag_on_a_class_is_for_each_test_in_it_and_in_a_class_in_it() {
+        let text = "@pytest.mark.requirement(\"RQ-back-door\")\nclass TestA:\n    def test_a(): pass\n    class B(TestCase):\n        def test_b(): pass\n";
+        assert_eq!(
+            tests(text),
+            Ok(vec![
+                (3, "RQ-back-door".to_string()),
+                (5, "RQ-back-door".to_string())
+            ])
+        );
+    }
+
+    #[test]
+    fn a_test_in_a_function_is_no_test_so_its_class_tag_is_refused() {
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def helper():\n        def test_a(): pass\n";
+        assert_eq!(refused(text), (1, TAG_TARGET));
+    }
+
+    #[test]
+    fn a_tab_counts_to_the_next_multiple_of_eight() {
+        // With a tab of width 1, the test would be in the class: with width 8, it is in `helper`.
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass TestA:\n    def helper():\n\tdef test_a(): pass\n";
+        assert_eq!(refused(text), (1, TAG_TARGET));
+    }
+
+    #[test]
+    fn a_string_that_does_not_end_comes_before_a_wrong_tag() {
+        let text = "@pytest.mark.requirement(\"nope\")\ndef test_a(): pass\nx = 'abc\n";
+        assert_eq!(refused(text), (3, STRING));
+    }
+
+    #[test]
+    fn a_bracket_that_does_not_end_comes_before_a_wrong_tag() {
+        let text = "@pytest.mark.requirement(\"nope\")\ndef test_a(): pass\ny = (1,\n";
+        assert_eq!(refused(text), (3, BRACKET));
+    }
+
+    #[test]
+    fn a_tag_with_a_backslash_in_its_string_has_the_wrong_form() {
+        let text = "@pytest.mark.requirement(\"RQ-one\\x\")\ndef test_a(): pass\n";
+        assert_eq!(refused(text), (1, TAG_FORM));
+    }
+
+    #[test]
+    fn the_words_mark_requirement_in_other_code_are_refused() {
+        assert_eq!(refused("needs = pytest.mark.requirement\n"), (1, MARK));
+        assert_eq!(tests("x = mark.a.requirement\n"), Ok(Vec::new()));
+        assert_eq!(tests("s = \"mark.requirement\"\n"), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_class_with_a_testcase_word_in_its_bases_is_a_test_class() {
+        let text = "@pytest.mark.requirement(\"RQ-one-door\")\nclass A(unittest.TestCase):\n    def test_a(self): pass\n";
+        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn a_hole_with_a_tag_inside_a_string_is_no_tag() {
+        let text = "x = f\"{'@pytest.mark.requirement(\"RQ-one-door\")'}\"\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_short_string_in_a_hole_that_does_not_end_names_the_outer_line() {
+        let text = "x = 1\ny = f\"{'a\n}\"\n";
+        assert_eq!(refused(text), (2, STRING));
+    }
+
+    #[test]
+    fn a_format_with_a_hole_and_a_double_brace_reads_to_the_end() {
+        let text = "x = f\"{{ {a:{b}} }}\"\n@pytest.mark.requirement(\"RQ-one-door\")\ndef test_a(): pass\n";
+        assert_eq!(tests(text), Ok(vec![(3, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn many_nested_classes_do_not_overflow_and_each_tag_counts() {
+        let mut text = String::new();
+        for depth in 0..600 {
+            text.push_str(&format!(
+                "{}@pytest.mark.requirement(\"RQ-one-door\")\n{}class TestC{depth}:\n",
+                " ".repeat(depth),
+                " ".repeat(depth)
+            ));
+        }
+        text.push_str(&format!("{}def test_a(): pass\n", " ".repeat(600)));
+        assert_eq!(tests(&text), Ok(vec![(1201, "RQ-one-door".to_string())]));
+    }
+
+    #[test]
+    fn a_thousand_same_tags_on_a_class_list_one_line_per_test() {
+        let mut text = String::new();
+        for _ in 0..1000 {
+            text.push_str("@pytest.mark.requirement(\"RQ-one-door\")\n");
+        }
+        text.push_str("class TestA:\n");
+        for n in 0..1000 {
+            text.push_str(&format!("    def test_{n}(): pass\n"));
+        }
+        let listed = tests(&text).expect("the file is right");
+        assert_eq!(listed.len(), 1000);
+        assert_eq!(listed[0], (1002, "RQ-one-door".to_string()));
+    }
+}

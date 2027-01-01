@@ -1,7 +1,8 @@
 //! The list of `chips tests <folder>`: each requirement of `chips find`, with each scenario below the
 //! folder `features` of `<folder>` whose tag names it. chips reads the tags only, and it runs no
 //! test. The command `chips verdicts` uses the same list through [`list`]. The command
-//! `chips rust-tests` uses the same walk, messages and list through [`list_with`] and [`command`].
+//! `chips rust-tests` and `chips python-tests` use the same walk, messages and list through
+//! [`list_with`] and [`command`].
 //! The command `chips dotnet-tests` uses [`list_read_together`], because a tag of one file can need
 //! a constant of another file.
 
@@ -26,7 +27,8 @@ type Places = BTreeSet<(String, String, usize)>;
 type Files = BTreeMap<String, Vec<u8>>;
 
 /// The lines of the tests of a file, each with the ids that its tags name. A test is a scenario
-/// of Gherkin, a function in Rust or a method in C#, and its line is the line that a person looks for.
+/// of Gherkin, a function in Rust, a method in C# or a function in Python, and its line is the line
+/// that a person looks for.
 pub type TaggedTests = BTreeSet<(usize, String)>;
 
 /// Reads one file of a list. It gives the line of each test with each id that its tags name, or
@@ -38,8 +40,8 @@ pub type Scan = fn(&str, &HashSet<&str>) -> Result<TaggedTests, Refusal>;
 /// result for one text can depend on the others, because a tag can need a constant of another text.
 pub type ScanAll<'f> = dyn Fn(&[&str], &HashSet<&str>) -> Vec<Result<TaggedTests, Refusal>> + 'f;
 
-/// One test of a requirement, whose tag names it: a scenario of Gherkin, a function in Rust or a
-/// method in C#.
+/// One test of a requirement, whose tag names it: a scenario of Gherkin, a function in Rust, a
+/// method in C# or a function in Python.
 pub struct Test {
     /// The path of its file in the list, such as `features/house.feature`.
     pub path: String,
