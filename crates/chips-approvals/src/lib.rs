@@ -373,6 +373,29 @@ mod tests {
         ])
     }
 
+    /// A finder that finds two tests of one requirement in `features/a.feature`, and one test in
+    /// `src/b.rs`, which comes after it in the order of the paths.
+    fn two_tests_in_one_file(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        let test = |path: &str, line| Test {
+            path: path.into(),
+            line,
+        };
+        Ok(Listing {
+            requirements: vec![chips_tests::Requirement {
+                id: "RQ-one-door".into(),
+                tests: vec![
+                    test("features/a.feature", 1),
+                    test("src/b.rs", 2),
+                    test("features/a.feature", 5),
+                ],
+            }],
+            files: BTreeMap::from([
+                ("features/a.feature".to_string(), b"A".to_vec()),
+                ("src/b.rs".to_string(), b"B".to_vec()),
+            ]),
+        })
+    }
+
     /// A finder that finds one test in a file whose path has a backslash.
     fn test_with_a_backslash(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
         let path = "features/a\\b.feature";
@@ -430,15 +453,11 @@ mod tests {
 
     #[test]
     fn the_list_of_the_tests_has_each_file_once_in_the_order_of_the_paths() {
-        let files = BTreeMap::from([
-            ("src/b.rs".to_string(), b"B".to_vec()),
-            ("features/a.feature".to_string(), b"A".to_vec()),
-        ]);
-        let paths: BTreeSet<String> = ["src/b.rs", "features/a.feature"].map(String::from).into();
-        let tests = Tests {
-            files,
-            by_id: BTreeMap::from([("RQ-one-door".to_string(), paths)]),
-        };
+        // The file `features/a.feature` holds two tests of the requirement. It must be in the list
+        // one time, and the list is in the order of the paths, so `src/b.rs` comes after it.
+        let finders: [Finder; 1] = [two_tests_in_one_file];
+        let ids = HashSet::from(["RQ-one-door"]);
+        let tests = read_tests(Path::new("."), &ids, &finders).ok().unwrap();
         // The list is the text that `chips hash-list` writes, one line for each file.
         let list = format!("{}  features/a.feature\n{}  src/b.rs\n", fp(b"A"), fp(b"B"));
         assert_eq!(

@@ -64,11 +64,7 @@ pub struct Answer {
     ///
     /// The full gate does not sort these lines. It puts the lines of each question after those of
     /// the question before, in the order of the list of the build, and it keeps the order that each
-    /// question gives. So a question gives its lines in the order that its output needs. The
-    /// debts and the folder of the approvals sort their lines by the bytes of the path, because
-    /// `read_folder` does. The tests of the approvals come in the order of the commands that find
-    /// them, each command in the order of its own lines, and the lines that chips adds for a `\`
-    /// in a path come last, in the order of the bytes of the paths.
+    /// question gives. So a question gives its lines in the order that its output needs.
     pub unclear: Vec<String>,
     /// Each point that makes the answer no, by the id of its requirement.
     pub findings: Vec<Line>,
@@ -95,12 +91,14 @@ pub struct Input<'a> {
     /// Each requirement of the list, in the order of the bytes of the ids.
     pub requirements: &'a [Requirement],
     /// The bytes of `<signers>`, as the full gate read them one time. They are empty when chips
-    /// cannot read the file.
+    /// cannot read the file, and also when the file is empty.
     ///
-    /// A question reads them with `chips_core::parse_signers`. When the list has another form, or
-    /// when the bytes are empty, that gives no list, and the question must then treat it as a list
-    /// with no one in it. It must not give a line for the list, because the full gate has one
-    /// already and then gives no answer at all.
+    /// A question reads them with `chips_core::parse_signers`. For empty bytes that gives a list
+    /// with nobody in it, so the answer is a normal one, with its findings, as for any list with no
+    /// signer. For bytes of another form it gives no list. Then the question treats the list as
+    /// one with nobody in it, and it still gives its findings: the full gate has a line for the
+    /// list, and then it gives no answer, so those findings are not shown. In either case a
+    /// question never gives a line for the list itself.
     pub signers: &'a [u8],
     /// The date of the command, as `YYYY-MM-DD`.
     pub today: &'a [u8],
