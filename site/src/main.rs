@@ -1438,6 +1438,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <p class="brand">{CONE}<span><span>Fresh checks daily</span> <span>Open from day 0</span></span></p>
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
 <p class="promise">A company makes promises: "The door of the fire exit opens from inside." chips ties each promise to the result of its test and to the program, and tells you when the promise or the program changes.</p>
+<p><a class="hook" href="docs/introduction.html"><strong>"You promised that. How do you know that it is still true?"</strong> <span>Read how chips answers this, on one page</span></a></p>
 <p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
 <p class="dare">A small AI model solved the missions too. <a href="how-to-play.html#haiku">Can you beat Haiku?</a></p>
 </div>
