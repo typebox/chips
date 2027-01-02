@@ -4,6 +4,8 @@
 //!
 //! It writes to `target/site`. It stops when a link in a document goes nowhere.
 
+mod colors;
+
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -805,8 +807,14 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
         let ["code", path, range] = words[..] else {
             return Err(format!("{file}: what is '{line}'?"));
         };
-        let code = git(root, &["show", &format!("{commit}:{path}")])?;
-        let code: Vec<&str> = code.lines().collect();
+        if !path.ends_with(".rs") {
+            return Err(format!(
+                "{file}: {path} is not Rust, so it gets wrong colors"
+            ));
+        }
+        let whole = git(root, &["show", &format!("{commit}:{path}")])?;
+        let kinds = colors::kinds(&whole);
+        let code: Vec<&str> = whole.lines().collect();
         let (first, last) = range
             .split_once('-')
             .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
@@ -814,6 +822,11 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
             .ok_or(format!("{file}: {path} has no lines {range}"))?;
         // The spaces that each line starts with go away, so a phone shows the start of the code. The code
         // keeps its own form, because each line loses the same number.
+        let start: usize = whole
+            .split_inclusive('\n')
+            .take(first - 1)
+            .map(str::len)
+            .sum();
         let code = &code[first - 1..last];
         let extra = code
             .iter()
@@ -821,14 +834,39 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
             .map(|l| l.len() - l.trim_start_matches(' ').len())
             .min()
             .unwrap_or(0);
-        let code: Vec<&str> = code.iter().map(|l| l.get(extra..).unwrap_or("")).collect();
+        let mut from = start;
+        let code: Vec<String> = whole[start..]
+            .split_inclusive('\n')
+            .take(code.len())
+            .map(|l| {
+                let text = l.trim_end_matches(['\r', '\n']).get(extra..).unwrap_or("");
+                let html = color(text, kinds.get(from + extra..).unwrap_or(&[]));
+                from += l.len();
+                html
+            })
+            .collect();
         // An empty line would end the block for the reader of Markdown, so each line end is a sign.
-        let code = escape(&code.join("\n")).replace('\n', "&#10;");
+        let code = code.join("&#10;");
         out += &format!(
             "<p class=\"from\"><a class=\"line\" href=\"https://github.com/typebox/chips/blob/{commit}/{path}#L{first}-L{last}\">{path}, lines {first} to {last}</a></p>\n<pre class=\"piece\" tabindex=\"0\" role=\"group\" aria-label=\"Code of {path}, lines {first} to {last}\"><code>{code}</code></pre>\n"
         );
     }
     Ok(out)
+}
+
+/// One line of code as HTML. `kinds` has the class of each byte.
+fn color(line: &str, kinds: &[&str]) -> String {
+    let mut out = String::new();
+    let mut from = 0;
+    for part in kinds[..line.len()].chunk_by(|a, b| a == b) {
+        let text = escape(&line[from..from + part.len()]);
+        from += part.len();
+        out += &match part[0] {
+            "" => text,
+            kind => format!("<span class=\"{kind}\">{text}</span>"),
+        };
+    }
+    out
 }
 
 /// The page of a day. `kitchen` is the closed part at its end.

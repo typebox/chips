@@ -148,6 +148,8 @@ tr:target{background:var(--yellow)}
 .kitchen :is(h2,h3){display:inline;margin:0}.kitchen>summary span{display:block;font-weight:500}
 .kitchen details{margin-top:12px;border-top:3px dashed var(--navy)}.kitchen summary{padding-block:10px}
 .from{margin:1.4em 0 0;font:400 15px/1.5 var(--mono);overflow-wrap:anywhere}.piece{--focus:var(--navy);margin-top:6px;font-size:15px}
+/* The colors of the code: comment, string, keyword, type, number and function. */
+.piece .c{color:#b4bcc8}.piece .s{color:#a8e08c}.piece .k{color:#ff9ecb}.piece .t{color:#7fd4ff}.piece .n{color:#ffb870}.piece .f{color:var(--yellow)}
 .peeked{display:inline-block;padding:0 8px;border:2px solid;border-radius:99px;font:700 13px/1.5 var(--mono);text-transform:none}.t .peeked{margin-inline-start:1ch}
 .clear{min-height:44px;padding:4px 14px;font-size:15px;color:var(--navy);background:var(--white)}
 .peeks button{min-height:44px;margin-block:8px;font-size:16px}
