@@ -63,6 +63,18 @@
   // Each page knows the days: known.js has the folder of each one, in order.
   const folders = Object.keys(KNOWN.days), days = folders.map(f => parseInt(f, 10));
   const link = d => `${up}days/${folders[days.indexOf(d)]}/index.html${guest ? location.search : ''}`;
+  // The kitchen: which parts are open, by day. A day in this list has the mark "peeked". It is in this
+  // browser only, and nothing that decides if a day is solved or open reads it.
+  const KITCHEN = 'chips-kitchen';
+  let peeks = {};
+  const getPeeks = () => { if (guest) return peeks; try { const p = JSON.parse(localStorage.getItem(KITCHEN)); return p && typeof p === 'object' ? p : {}; } catch { return peeks; } };
+  const keepPeeks = p => { peeks = p; if (guest) return; try { localStorage.setItem(KITCHEN, JSON.stringify(p)); } catch { /* private mode: all is closed the next time */ } };
+  // A link with ?fork= shows the days of somebody else. So it shows no mark of yours, and it keeps none.
+  const peeked = d => !guest && Object.hasOwn(peeks, d);
+  const watchPeeks = paint => {
+    const again = () => { peeks = getPeeks(); paint(); };
+    again(); addEventListener('storage', again); addEventListener('pageshow', e => { if (e.persisted) again(); });
+  };
   const rows = [...document.querySelectorAll('.full [data-day]')], board = document.querySelector('.now'), shown = board?.children.length;
   // The pipeline says that a day is done. A player only marks it.
   const label = s => s === 'solved' ? 'done' : s;
@@ -71,9 +83,11 @@
     where();
     rows.forEach(r => {
       const s = stateOf(+r.dataset.day, days), e = r.querySelector('.state');
-      const a = r.querySelector('a'), here = r.querySelector('.serving');
+      const a = r.querySelector('a'), mine = peeked(+r.dataset.day), here = r.querySelector('.serving');
       // A person who hears the page gets the new state too, and "Now serving" is only in the row of the open day.
-      a.setAttribute('aria-label', a.getAttribute('aria-label').replace(/[^,]*$/, ' ' + label(s)));
+      a.setAttribute('aria-label', a.getAttribute('aria-label').replace(/[^,]*$/, ` ${label(s)}${mine ? ' (peeked)' : ''}`));
+      r.querySelector('.peeked')?.remove();
+      if (mine) { const m = document.createElement('span'); m.className = 'peeked'; m.textContent = 'peeked'; r.querySelector('.t').append(m); }
       if (s !== 'open') here?.remove(); else if (!here) r.append(serving.cloneNode(true));
       e.textContent = label(s); e.className = 'state ' + s; r.className = s === 'open' ? 'open-row' : s === 'locked' ? 'locked-row' : 'done-row';
     });
@@ -82,7 +96,13 @@
     if (board) {
       const from = next === undefined ? days.length : days.indexOf(next), to = Math.min(from + shown, rows.length);
       document.querySelector('.next').hidden = next === undefined;
-      board.replaceChildren(...rows.slice(to - shown, to).map(r => r.cloneNode(true)));
+      board.replaceChildren(...rows.slice(to - shown, to).map(r => {
+        // The marks are in the full menu only.
+        const c = r.cloneNode(true), a = c.querySelector('a');
+        c.querySelector('.peeked')?.remove(); a.setAttribute('aria-label', a.getAttribute('aria-label').replace(' (peeked)', ''));
+        return c;
+      }));
+      document.querySelector('.peeks').hidden = !days.some(peeked);
     }
     document.getElementById('score').textContent = n ? (state ? `${state.fork} solved ${n} of ${days.length}.` : `You marked ${n} of ${days.length}.`) : '';
     if (!start) return;
@@ -122,12 +142,27 @@
     button.onclick = () => { const had = solved.has(day); solved = load(); had ? solved.delete(day) : solved.add(day); broken = true; save(solved); paint(); };
     find('.choose button').onclick = () => { goAlone(); paint(); button.focus(); };
     find('.ask button').onclick = () => { find('.by-fork').textContent = `I ask GitHub about ${state.fork}.`; refresh(true, paint); };
-    // A link to a part of a locked page opens the lock, or the link would go nowhere.
-    if (location.hash) broken = true;
+    // A link to a part of a locked page opens the lock, or the link would go nowhere. The kitchen is
+    // outside the lock, and a link to it opens nothing.
+    const toKitchen = location.hash === '#kitchen';
+    if (location.hash && !toKitchen) broken = true;
     paint(); refresh(false, paint); watch(paint);
+    const parts = [...document.querySelectorAll('[data-step]')], mark = briefing.querySelector('.peeked'), clear = briefing.querySelector('.clear');
+    if (parts.length) {
+      const had = getPeeks()[day];
+      parts.forEach(p => { p.open = Array.isArray(had) && had.includes(p.dataset.step); });
+      // To open a part adds the day, and to close one never does. So "Clear" holds, in another tab too.
+      parts.forEach(p => p.addEventListener('toggle', () => {
+        const all = getPeeks(), open = parts.filter(x => x.open).map(x => x.dataset.step);
+        if (p.open || Object.hasOwn(all, day)) { keepPeeks({ ...all, [day]: open }); paintMark(); }
+      }));
+      const paintMark = () => { mark.hidden = clear.hidden = !peeked(day); };
+      clear.onclick = () => { const all = { ...getPeeks() }; delete all[day]; keepPeeks(all); parts.forEach(p => { p.open = false; }); paintMark(); document.querySelector('a[href="#kitchen"]').focus(); };
+      watchPeeks(paintMark);
+    }
     // The cases are in a closed list, so a link to one case opens it.
     const wanted = location.hash && document.getElementById(location.hash.slice(1));
-    if (wanted) { const list = wanted.closest('details'); if (list) list.open = true; wanted.scrollIntoView(); }
+    if (wanted) { const list = wanted.closest('details'); if (list && !toKitchen) list.open = true; wanted.scrollIntoView(); }
   }
 
   const form = document.querySelector('#terminal form');
@@ -138,7 +173,7 @@
     const say = (text, tag) => { const e = document.createElement(tag || 'span'); e.textContent = text + '\n'; log.append(e); };
     const commands = {
       help: () => say('ls              show the missions\nopen <day>      open a mission\nfork <name>     follow your fork on GitHub\nalone           play without a fork\nsolve <day>     mark a day, without a fork\nstatus          show how far you are\nreset           forget your marks\nclear           clean the screen\nchips           ask chips'),
-      ls: () => rows.forEach(r => { const d = +r.dataset.day; say(`${String(d).padStart(2, '0')}  ${stateOf(d, days).padEnd(6)}  ${r.querySelector('.t').textContent}`); }),
+      ls: () => rows.forEach(r => { const d = +r.dataset.day; say(`${String(d).padStart(2, '0')}  ${stateOf(d, days).padEnd(6)}  ${r.querySelector('.t').firstChild.textContent}`); }),
       open: d => { if (!days.includes(d)) return say('open: give the number of a mission, such as: open 1', 'em'); location.href = link(d); },
       solve: d => {
         if (state) return say(`Your fork is the source of truth. Push to ${state.fork}, and its pipeline decides.`, 'em');
@@ -233,6 +268,7 @@
     box.querySelector('.stop').onclick = () => { if (guest) { location.search = ''; return; } state = null; keep(null); solved = load(); paintFork(); };
   }
   if (rows.length || box) {
-    paintFork(); refresh(false, paintFork); watch(paintFork);
+    if (rows.length) document.querySelector('.peeks button').onclick = () => { keepPeeks({}); paintList(); document.querySelector('.full summary').focus(); };
+    watchPeeks(paintFork); refresh(false, paintFork); watch(paintFork);
   }
 }

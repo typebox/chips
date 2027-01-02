@@ -1,5 +1,6 @@
-//! Makes the website of chips from the folders `days/` and `docs/`, and from `site/follow/`, which
-//! explains each day to people who do not code.
+//! Makes the website of chips from the folders `days/` and `docs/`, and from two folders of its own:
+//! `site/follow/` explains each day to people who do not code, and `site/kitchen/` shows how the
+//! example solves it.
 //!
 //! It writes to `target/site`. It stops when a link in a document goes nowhere.
 
@@ -39,7 +40,7 @@ fn main() {
 
 fn make(root: &Path, out: &Path) -> Result<(), String> {
     let mut docs = Docs::new();
-    for top in ["days", "docs", "site/follow"] {
+    for top in ["days", "docs", "site/follow", "site/kitchen"] {
         collect(root, &root.join(top), &mut docs)?;
     }
     docs.insert(
@@ -66,7 +67,7 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
         write(out, &page_of(&path), &page)?;
     }
     for (path, text) in &docs {
-        if path.starts_with("site/follow/") {
+        if path.starts_with("site/follow/") || path.starts_with("site/kitchen/") {
             continue;
         }
         // A lens has no page of its own. It is on the page of its document.
@@ -77,7 +78,10 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
             .iter()
             .position(|d| *path == format!("{}/README.md", d.folder))
         {
-            Some(i) => mission(&days, i, text, &docs, &mut lost),
+            Some(i) => {
+                let kitchen = kitchen(root, &days[i], &docs, &mut lost)?;
+                mission(&days, i, text, &kitchen, &docs, &mut lost)
+            }
             None => document(path, text, &days, &docs, &mut lost),
         };
         write(out, &page_of(path), &page)?;
@@ -96,21 +100,24 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     write(out, "index.html", &front(&days, &later(plan, &days)))
 }
 
+/// What Git answers, as it is.
+fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let out = process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .output();
+    let out = out.map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// The fingerprints that Git gives to each day, to the judge and to the pipeline, for each version in
 /// the history. A fork can be a few versions behind, and that is fine.
 fn known(root: &Path, days: &[Day]) -> Result<String, String> {
-    let git = |args: &[&str]| -> Result<String, String> {
-        let out = process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .output();
-        let out = out.map_err(|e| format!("git: {e}"))?;
-        if !out.status.success() {
-            return Err(format!("git: {}", String::from_utf8_lossy(&out.stderr)));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
+    let git = |args: &[&str]| git(root, args).map(|text| text.trim().to_string());
     // A version of a day counts only when it has cases.
     let all = |path: &str, needs: &str| -> Result<String, String> {
         let mut found = BTreeSet::new();
@@ -724,8 +731,105 @@ fn contents(path: &str, docs: &Docs) -> String {
     out
 }
 
-/// The page of a day.
-fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<String>) -> String {
+/// The three steps of a kitchen: the name of each one in the page, and its title in the file.
+const STEPS: [(&str, &str); 3] = [
+    ("nudge", "A nudge"),
+    ("approach", "The approach"),
+    ("code", "The code"),
+];
+
+/// Where the kitchen of a day is, as a path in the repository.
+fn kitchen_of(number: usize) -> String {
+    format!("site/kitchen/{number:02}.md")
+}
+
+/// How the example solves a day, in three closed steps. Each step is inside the one before it, so they
+/// open in order with no script too. It is empty for a day that has no such file yet.
+fn kitchen(root: &Path, day: &Day, docs: &Docs, lost: &mut Vec<String>) -> Result<String, String> {
+    let file = kitchen_of(day.number);
+    let Some(text) = docs.get(&file) else {
+        eprintln!("site: TODO: day {} has no kitchen, {file}", day.number);
+        return Ok(String::new());
+    };
+    let (header, body) = split(text);
+    let commit = header.iter().find(|(n, _)| *n == "commit").map(|c| c.1);
+    let commit = commit.ok_or(format!("{file}: the header has no commit"))?;
+    if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{file}: write all 40 characters of the commit"));
+    }
+    // A commit of another history has no page on GitHub that stays.
+    git(root, &["merge-base", "--is-ancestor", commit, "HEAD"])
+        .map_err(|e| format!("{file}: {commit} is not in this history. {e}"))?;
+    let parts: Vec<(&str, &str)> = body
+        .split("\n## ")
+        .skip(1)
+        .map(|part| part.split_once('\n').unwrap_or((part, "")))
+        .collect();
+    if !parts.iter().map(|p| p.0).eq(STEPS.iter().map(|s| s.1)) {
+        let names = STEPS.map(|s| s.1).join("', '");
+        return Err(format!("{file}: the parts must be '{names}'"));
+    }
+    // The folders `site/kitchen` and `days/<day>` are equally deep, so a link is right for both.
+    let page = format!("{}/README.md", day.folder);
+    let mut broken = Vec::new();
+    let mut inside = String::new();
+    for ((name, title), (_, words)) in STEPS.iter().zip(&parts).rev() {
+        let words = pieces(root, &file, commit, words)?;
+        let mut words = markdown(&page, &words, docs, &mut broken);
+        if *name == "code" && docs.contains_key(&format!("{}/BUILD.md", day.folder)) {
+            words +=
+                "<p><a class=\"line\" href=\"BUILD.html\">See where Haiku went wrong</a></p>\n";
+        }
+        inside = format!(
+            "<details data-step=\"{name}\"><summary><h3>{title}</h3></summary>\n{words}{inside}</details>\n"
+        );
+    }
+    lost.extend(broken.iter().map(|l| l.replacen(&page, &file, 1)));
+    let inside = link_terms(&inside, &up(&page), docs);
+    Ok(format!(
+        "<details class=\"kitchen\" id=\"kitchen\" data-step=\"kitchen\"><summary><h2>Peek in the kitchen</h2> <span>This shows how the example solves the day. It gives the answer away.</span></summary>\n{inside}</details>\n"
+    ))
+}
+
+/// Puts the real lines in the place of `<!-- code path 12-34 -->`, from the commit of the kitchen. So
+/// nobody types them again, and the link shows the same lines.
+fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, String> {
+    let mut out = String::new();
+    for line in text.lines() {
+        let Some(mark) = line.trim().strip_prefix("<!-- ") else {
+            out += line;
+            out.push('\n');
+            continue;
+        };
+        let words: Vec<&str> = mark.trim_end_matches(" -->").split(' ').collect();
+        let ["code", path, range] = words[..] else {
+            return Err(format!("{file}: what is '{line}'?"));
+        };
+        let code = git(root, &["show", &format!("{commit}:{path}")])?;
+        let code: Vec<&str> = code.lines().collect();
+        let (first, last) = range
+            .split_once('-')
+            .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+            .filter(|(a, b)| 1 <= *a && a <= b && *b <= code.len())
+            .ok_or(format!("{file}: {path} has no lines {range}"))?;
+        // An empty line would end the block for the reader of Markdown, so each line end is a sign.
+        let code = escape(&code[first - 1..last].join("\n")).replace('\n', "&#10;");
+        out += &format!(
+            "<p class=\"from\"><a class=\"line\" href=\"https://github.com/typebox/chips/blob/{commit}/{path}#L{first}-L{last}\">{path}, lines {first} to {last}</a></p>\n<pre class=\"piece\" tabindex=\"0\" role=\"group\" aria-label=\"Code of {path}, lines {first} to {last}\"><code>{code}</code></pre>\n"
+        );
+    }
+    Ok(out)
+}
+
+/// The page of a day. `kitchen` is the closed part at its end.
+fn mission(
+    days: &[Day],
+    i: usize,
+    text: &str,
+    kitchen: &str,
+    docs: &Docs,
+    lost: &mut Vec<String>,
+) -> String {
     let day = &days[i];
     let path = format!("{}/README.md", day.folder);
     let n = day.number;
@@ -785,9 +889,20 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
     };
     let before = i.checked_sub(1).map(|b| link(&days[b], "before", "Before"));
     let after = days.get(i + 1).map(|d| link(d, "after", "Next"));
+    let mark = if kitchen.is_empty() {
+        ""
+    } else {
+        " <span class=\"peeked\" hidden>peeked</span> <button type=\"button\" class=\"clear\" hidden>Clear this mark</button>"
+    };
+    // A locked page shows this link too, so it is not in a part that the lock closes.
+    let peek = if kitchen.is_empty() {
+        ""
+    } else {
+        "</div>\n<p class=\"note\"><a class=\"line\" href=\"#kitchen\">Stuck, or just reading? Peek in the kitchen</a></p>\n<div class=\"open\">\n"
+    };
     let main = format!(
         r#"<div class="briefing" data-day="{n}">
-<p class="id">Mission {n} <span class="state"></span></p>
+<p class="id">Mission {n} <span class="state"></span>{mark}</p>
 <h1>{title}</h1>
 <p class="note peek" hidden>You look at a locked mission. It is locked again when you come back. Solve the days before it to open it.</p>
 <div class="lock" hidden>
@@ -796,7 +911,7 @@ fn mission(days: &[Day], i: usize, text: &str, docs: &Docs, lost: &mut Vec<Strin
 </div>
 <div class="open">
 {guide}<p class="links">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a> · New here? <a href="{up}docs/introduction.html">Read the introduction</a> · <a class="where" href="{up}how-to-play.html">How to play</a></p>
-{puzzle}
+{peek}{puzzle}
 </div>
 </div>
 <section class="after-puzzle open">
@@ -824,7 +939,7 @@ git push</code></pre>
 <p class="note">Without a fork, nobody runs the cases for you. This page believes you. Do you have a fork now? <a href="{up}how-to-play.html#in-your-fork">Follow it</a>, and its pipeline decides.</p>
 </div>
 </section>
-<nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
+{kitchen}<nav class="steps" aria-label="Missions">{before}{after}</nav>"#,
         title = escape(&day.title),
         puzzle = markdown(&path, puzzle, docs, lost),
         count = day.cases.len(),
@@ -981,7 +1096,7 @@ fn link_terms(page: &str, up: &str, docs: &Docs) -> String {
                 .chars()
                 .take_while(|c| c.is_alphanumeric())
                 .collect();
-            if ["a", "h1", "h2", "h3", "pre", "code", "svg"].contains(&name.as_str()) {
+            if ["a", "h1", "h2", "h3", "pre", "code", "svg", "summary"].contains(&name.as_str()) {
                 closed += if tag.starts_with("</") { -1 } else { 1 };
             }
             out += tag;
@@ -1064,6 +1179,14 @@ fn follow_day(
         || "<a class=\"after\" href=\"index.html\"><small>That was the last open day</small>See all days</a>".into(),
         |d| link(d, "after", "Next"),
     );
+    let kitchen = if docs.contains_key(&kitchen_of(n)) {
+        format!(
+            "\n<p class=\"note\"><a class=\"line\" href=\"{up}{}/index.html#kitchen\">Want to see the code? Peek in the kitchen for this day.</a></p>",
+            day.folder
+        )
+    } else {
+        String::new()
+    };
     let main = format!(
         r#"<div class="follow" data-day="{n}">
 <p class="id">Without code · Day {n}: {title}</p>
@@ -1072,7 +1195,7 @@ fn follow_day(
 {text}<p class="mark" hidden><button type="button" class="read">Mark day {n} as read</button> <span class="result" role="status"></span></p>
 </div>
 <nav class="steps" aria-label="Days">{before}{after}</nav>
-<p class="note">Do you write code? <a href="{up}{folder}/index.html">Build day {n} yourself</a>.</p>"#,
+<p class="note">Do you write code? <a href="{up}{folder}/index.html">Build day {n} yourself</a>.</p>{kitchen}"#,
         title = escape(&day.title),
         asks = escape(&asks),
         text = link_terms(&format!("{text}{record}{LEGEND}"), &up, docs),
@@ -1182,6 +1305,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <p class="columns" aria-hidden="true"><span>Day</span><span>Mission</span><span>Cases</span><span>State</span></p>
 <ol class="missions">
 {rows}</ol>
+<p class="later peeks" hidden>Only this browser knows where you peeked. <button type="button" class="quiet">Clear the "peeked" marks</button></p>
 <p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
 </details>
 <p class="small next">Solve one to open the next.</p>
@@ -1228,6 +1352,16 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
         .map(|d| {
             format!(
                 "<li><a href=\"{}/BUILD.html\">Day {}</a></li>\n",
+                d.folder, d.number
+            )
+        })
+        .collect();
+    let kitchens: String = days
+        .iter()
+        .filter(|d| docs.contains_key(&kitchen_of(d.number)))
+        .map(|d| {
+            format!(
+                "<li><a href=\"{}/index.html#kitchen\">Day {}</a></li>\n",
                 d.folder, d.number
             )
         })
@@ -1291,6 +1425,14 @@ And in each other shell:
 <li><strong>An outside tool says what is right.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
 <li><strong>"I do not know" is not "yes".</strong> A program that cannot do its work must say so.</li>
 </ul>
+</section>
+<section>
+<h2 id="kitchen">Peek in the kitchen</h2>
+<p>Are you stuck, or do you only want to read? The kitchen of a day shows how the example solves it. <strong>It gives the answer away</strong>, so it is closed until you open it.</p>
+<p>It has three steps: a nudge, the approach and the code. Stop as soon as you know enough. A locked day has its kitchen too. To look does not solve a day, and it does not lock one. Your browser remembers where you peeked, and nobody else sees it.</p>
+<p>These days have a kitchen:</p>
+<ul class="records">
+{kitchens}</ul>
 </section>
 <section>
 <h2 id="haiku">Can you beat Haiku?</h2>

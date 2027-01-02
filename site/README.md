@@ -33,6 +33,28 @@ the site still works, but the page of that day says TODO.
   that the dictionary gives it. The words "day" and "rule" get no link.
 - The browser keeps what a person read, in a list of its own. Reading a day solves no mission.
 
+## The kitchen
+
+`kitchen/` has one file for each day, such as `kitchen/01.md`. It shows how the example solves the day,
+and it gives the answer away. So it is a closed part at the end of the page of the day. **A new day
+needs a new file here.** Without it, the page of that day has no kitchen, and the site says TODO while
+it is made.
+
+- **These files are here and not in `days` or `docs`, because players get those two folders.**
+  `play/make.sh` leaves `site` out of chips-play, and `play/send.sh` stops when it finds `site` there.
+- The header has `commit`, with all 40 characters. It is the commit in which the example solved the
+  day. For day 0 it is a later one, with the code that players have.
+- There are three parts, in this order: `## A nudge`, `## The approach` and `## The code`. The nudge has
+  no code, and no name of a function or a crate.
+- `<!-- code path 12-34 -->` on a line of its own shows these lines of that commit, with a link to them
+  on GitHub. The site stops when there are no such lines. Do not type code yourself.
+- Say only what you can point to in the code or in a document. Are you not sure? Write
+  `**TODO for the author:**` and the question, and the page shows it.
+- The browser keeps which parts are open, and shows the mark "peeked" at the day. Nothing else reads
+  that list, so to peek solves no day and locks no day.
+
+## Make the site
+
 ```sh
 cargo run --manifest-path site/Cargo.toml
 ```
@@ -62,7 +84,7 @@ server of ours.
 | `static/fonts/` | Space Grotesk and Space Mono, each with its licence. The site asks no other server for them. |
 | `static/fork.js` | Asks GitHub how far a fork is. `node site/tests/fork.js` tests it. |
 | `static/card.png` | The picture that a chat shows next to a link |
-| `static/site.js` | The terminal, the form for the fork and the list of solved missions. Each page works without it. |
+| `static/site.js` | The terminal, the form for the fork, the list of solved missions and the memory of the kitchen. Each page works without it. |
 
 - A page of a requirement or a decision has its three lenses below it.
 - A document can show another one. Write `<!-- show path.md -->` on a line of its own, with a link

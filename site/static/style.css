@@ -143,6 +143,15 @@ tr:target{background:var(--yellow)}
 .steps{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:48px}
 .steps a{padding:12px 18px;border:3px solid var(--navy);border-radius:4px;font-weight:700;text-decoration:none}.steps a:hover{text-decoration:underline}.steps small{display:block;font-weight:500}.steps .after{grid-column:2;text-align:end}.steps .ready{background:var(--yellow)}
 
+/* The kitchen of a day. Each step is inside the one before it, and it looks as if they are in a row. */
+.kitchen{margin-top:48px;padding:6px 20px;border:3px solid var(--navy);border-radius:4px}
+.kitchen :is(h2,h3){display:inline;margin:0}.kitchen>summary span{display:block;font-weight:500}
+.kitchen details{margin-top:12px;border-top:3px dashed var(--navy)}.kitchen summary{padding-block:10px}
+.from{margin:1.4em 0 0;font:400 15px/1.5 var(--mono);overflow-wrap:anywhere}.piece{--focus:var(--navy);margin-top:6px;font-size:15px}
+.peeked{display:inline-block;padding:0 8px;border:2px solid;border-radius:99px;font:700 13px/1.5 var(--mono);text-transform:none}.t .peeked{margin-inline-start:1ch}
+.clear{min-height:44px;padding:4px 14px;font-size:15px;color:var(--navy);background:var(--white)}
+.peeks button{min-height:44px;margin-block:8px;font-size:16px}
+
 @media(max-width:900px){.board{transform:none;margin:0 12px 0 0}}
 @media(max-width:640px){.pair,.shelf,.tabs{grid-template-columns:minmax(0,1fr)}.setup{scroll-margin-top:16px}}
 @media(max-width:560px){header{padding-top:4px}header nav{flex:1 1 100%;justify-content:space-between;gap:0 6px;font-size:16px}.home{font-size:24px;min-height:44px}header nav a{min-height:44px}
