@@ -16,7 +16,7 @@ yes](crates/READING.md) says where to start.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 24 of 26. chips can write a receipt, check its signature, and give one yes or no for
+**State:** day 25 of 26. chips can write a receipt, check its signature, and give one yes or no for
 a whole repository. It also finds the tests of each requirement. [What is there
 today](docs/introduction.md#what-is-there-today) has the full list.
 

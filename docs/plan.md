@@ -13,8 +13,7 @@ can run them.
   their lenses (day 9), and to use the dictionary (day 14).
 - **Days 1 to 8** make the core. After day 8 the core is complete.
 - **Day 9** is the first day whose evidence chips records itself, with the build of day 8.
-- **Days 9 to 26** are plugins. You can leave each one out of a build. Days 25 and 26 are not built
-  yet.
+- **Days 9 to 26** are plugins. You can leave each one out of a build. Day 26 is not built yet.
 
 ---
 
