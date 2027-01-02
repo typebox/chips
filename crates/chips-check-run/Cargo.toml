@@ -1,0 +1,17 @@
+[package]
+name = "chips-check-run"
+description = "The command chips check-run: compares each receipt of the lock with the report of a test run"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-find = { path = "../chips-find" }
+chips-lock = { path = "../chips-lock" }
+chips-plugin = { path = "../chips-plugin" }
+chips-tests = { path = "../chips-tests" }
+chips-verdicts = { path = "../chips-verdicts" }

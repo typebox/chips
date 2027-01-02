@@ -71,6 +71,7 @@ dependencies = [
  "chips-ask",
  "chips-audits",
  "chips-chain",
+ "chips-check-run",
  "chips-core",
  "chips-debts",
  "chips-dotnet-tests",
@@ -136,6 +137,17 @@ dependencies = [
  "chips-gate",
  "chips-lock",
  "chips-plugin",
+]
+
+[[package]]
+name = "chips-check-run"
+version = "0.0.0"
+dependencies = [
+ "chips-find",
+ "chips-lock",
+ "chips-plugin",
+ "chips-tests",
+ "chips-verdicts",
 ]
 
 [[package]]

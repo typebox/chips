@@ -16,6 +16,7 @@ chips-find = { path = "../chips-find" }
 chips-lock = { path = "../chips-lock" }
 chips-gate = { path = "../chips-gate" }
 chips-chain = { path = "../chips-chain" }
+chips-check-run = { path = "../chips-check-run" }
 chips-waivers = { path = "../chips-waivers" }
 chips-debts = { path = "../chips-debts" }
 chips-approvals = { path = "../chips-approvals" }
