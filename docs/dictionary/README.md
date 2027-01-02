@@ -15,6 +15,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [audit](audit.md) | 25 | A record in which an AI model compared one requirement with its tests and its code. It raises flags, and it decides nothing. |
 | [build](build.md) | 0 | A program that you can run, as its exact bytes. A build of chips has a list of plugins. |
 | [builder](builder.md) | 0 | The person or the AI model that writes the code of a day. |
+| [by hand](by-hand.md) | 29 | How a person shows a requirement without a test. A file by hand, in the folder `chips.byhand`, says what the person does. It does not say that somebody did it. |
 | [case](case.md) | 0 | One test of a build from outside: files and arguments go in, output and an exit code come out. |
 | [chain](chain.md) | 26 | All that a yes for one requirement stands on: the requirement, the build, the receipt, its signature, the signer and the list of signers. Nothing in the chain protects the list. |
 | [core](core.md) | 0 | The part of chips that you must trust. It is the crate `chips-core`. |
@@ -53,6 +54,7 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [requirement](requirement.md) | 0 | A document with one statement that is true or false. |
 | [rule](rule.md) | 0 | What a person or a builder does when they work on this repository. |
 | [scenario](scenario.md) | 11 | One test in the language Gherkin: a name, and steps that start with words such as `Given` and `Then`. |
+| [shown](shown.md) | 29 | What a requirement is when a test has its tag, or when a file by hand says how a person shows it. It does not say that the test passed, or that the person did the work. |
 | [signature](signature.md) | 3 | Some bytes that only the private key of a person can make, for exact bytes and one purpose. |
 | [signer](signer.md) | 3 | A person whose public key is in the list of signers. |
 | [tag](tag.md) | 11 | A mark on a test that names the requirement that the test is for. It does not say that the test runs or passes. In a file of Gherkin it is a word with `@` before it, such as `@RQ-one-door`. In Rust it is the attribute `#[requirement("RQ-one-door")]`, and in C# the attribute `[Requirement("RQ-one-door")]`. In Python it is the marker `@pytest.mark.requirement("RQ-one-door")`. |
