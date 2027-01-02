@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-check-run-names-each-finding
+requirement-sha256: 2694002850fc4518c90c9f0c988d68fc431517b57d7c59acc64de97c9e4e3c17
+build-sha256: 70c9e037e3e98d5169de3e9f044666f73b9da584d7e6a09a0741f70e09e10a7f
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

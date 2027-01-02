@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-check-run-needs-a-clear-lock
+requirement-sha256: 559bcd4f60b6b7369fa1787d106e55bc4180d46f0870cfbcb39f4700cf6ea2df
+build-sha256: 70c9e037e3e98d5169de3e9f044666f73b9da584d7e6a09a0741f70e09e10a7f
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
