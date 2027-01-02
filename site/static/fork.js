@@ -24,9 +24,12 @@ const Fork = {
     const notes = [], none = note => ({ fork, solved: [], url: `https://github.com/${fork}`, notes: [note] });
     const found = await this.ask(`${fork}/actions/workflows/days.yml/runs?branch=main&event=push&per_page=20`, get);
     if (!found) return none('GitHub has no public fork with this name, or its pipelines are off. Look at the tab Actions of your fork.');
-    const [last] = found.workflow_runs, run = found.workflow_runs.find(r => r.status === 'completed');
+    // Somebody can cancel a pipeline before it runs a day, so one that ran to its end comes first.
+    const runs = found.workflow_runs, [last] = runs, ended = runs.filter(r => r.status === 'completed');
+    const run = ended.find(r => r.conclusion !== 'cancelled') ?? ended[0];
     if (!run) return none(last ? 'The first pipeline is not finished yet.' : 'There is no pipeline on the branch main yet. Turn on Actions in your fork, and push one change.');
-    if (last !== run) notes.push('A newer pipeline is not finished yet. This is the one before it.');
+    if (last.status !== 'completed') notes.push('A newer pipeline is not finished yet. This is the one before it.');
+    else if (last.conclusion === 'cancelled') notes.push(run === last ? 'This pipeline was cancelled, so a day can be missing. Run it again.' : 'The newest pipeline was cancelled. This is the one before it.');
     const [jobs, tree] = await Promise.all([
       this.ask(`${fork}/actions/runs/${run.id}/jobs?per_page=100`, get), this.ask(`${fork}/git/trees/${run.head_sha}`, get)]);
     const of = (t, name) => t?.tree.find(e => e.path === name)?.sha;

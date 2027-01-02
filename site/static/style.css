@@ -163,3 +163,7 @@ pre .c{color:#b4bcc8}pre .s{color:#a8e08c}pre .k{color:#ff9ecb}pre .t{color:#7fd
 .full .missions a,.full .columns{grid-template-columns:3ch minmax(0,1fr) 5ch 6ch}.steps{grid-template-columns:1fr}.steps .after{grid-column:1}}
 @media(max-width:350px){header nav{font-size:14px}.screen{max-height:560px}.screen .short{white-space:pre-wrap}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+/* In a theme with forced colors, the page can be black, and a picture keeps its own colors. */
+@media(forced-colors:active){.ties svg>path{stroke:CanvasText}}
+/* On paper, code cannot scroll, and a browser prints no black box behind it. */
+@media print{.screen{background:none;border:1px solid}.screen :is(b,span,label,input,button,div,p){color:var(--black)!important;background:none!important}pre,.screen pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--black);background:none;border:1px solid}pre code{overflow-wrap:anywhere}pre *{color:inherit!important}}

@@ -26,6 +26,11 @@ const tell = (o, fork = 'ana/chips-play') => Fork.progress(fork, known, github(o
   for (const o of [{ judge: 'X' }, { pipeline: 'X' }]) { p = await tell(o); assert.deepEqual(p.solved, []); assert.match(p.notes[0], /no day counts/); }
   const done = { id: 7, status: 'completed', head_sha: 'c'.repeat(40), html_url: 'u' }, busy = { id: 8, status: 'in_progress' };
   p = await tell({ runs: [busy, done] }); assert.deepEqual(p.solved, [0, 1]); assert.match(p.notes[0], /newer pipeline/);
+  const gone = { ...done, id: 9, conclusion: 'cancelled' }, good = { ...done, conclusion: 'success' };
+  p = await tell({ runs: [gone, good] }); assert.deepEqual(p.solved, [0, 1], 'a cancelled pipeline takes nothing away'); assert.match(p.notes[0], /newest pipeline was cancelled/); assert.equal(p.notes.length, 1);
+  p = await tell({ runs: [busy, gone, good] }); assert.deepEqual(p.solved, [0, 1]); assert.match(p.notes[0], /newer pipeline/); assert.equal(p.notes.length, 1);
+  p = await tell({ runs: [{ ...gone, id: 7 }] }); assert.deepEqual(p.solved, [0, 1], 'the days of a cancelled pipeline count when there is no other one'); assert.match(p.notes[0], /was cancelled/);
+  p = await tell({ runs: [{ ...done, conclusion: 'failure' }, { ...good, id: 6 }] }); assert.deepEqual([p.solved, p.notes], [[0, 1], []], 'a failed pipeline still counts as the newest');
   assert.match((await tell({ runs: [busy] })).notes[0], /not finished/); assert.match((await tell({ runs: [] })).notes[0], /no pipeline/);
   assert.match((await tell({}, 'ben/chips-play')).notes[0], /no public fork/);
   assert.deepEqual((await tell({ jobs: { 'Day 1': 'cancelled', 'Day 12x': 'success', 'My Day 0': 'success', 'Day 9': 'success' } })).solved, [], 'only our jobs and our days count');

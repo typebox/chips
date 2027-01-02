@@ -54,8 +54,9 @@
     addEventListener('storage', again);
     addEventListener('pageshow', e => { if (e.persisted) { again(); refresh(false, paint); } });
   };
-  // A guest stays with the fork of the link.
-  if (guest) document.querySelectorAll('.missions a, .steps a, .lock a, .tabs a, .choose a, .alone a, .where, .calls a, .dare a, header a').forEach(a => { const to = new URL(a.href); to.search = location.search; a.href = to; });
+  // A guest stays with the fork of the link, on each page of this site. A link to a part of this page stays as it is.
+  const site = new URL(up || '.', location.href).href;
+  if (guest) document.querySelectorAll('a[href]:not([href^="#"])').forEach(a => { const to = new URL(a.href); if (to.href.startsWith(site)) { to.search = location.search; a.href = to; } });
   // A day is open when each day before it is solved.
   const first = days => days.find(d => !solved.has(d));
   const stateOf = (d, days) => solved.has(d) ? word() : d === first(days) ? 'open' : 'locked';
@@ -138,14 +139,14 @@
       button.classList.toggle('quiet', done);
       if (next) next.classList.toggle('ready', ready);
     };
-    briefing.querySelector('.break').onclick = () => { broken = true; paint(); document.getElementById('main').scrollIntoView(); };
+    briefing.querySelector('.break').onclick = () => { broken = true; paint(); briefing.querySelector('.peek').focus({ preventScroll: true }); document.getElementById('main').scrollIntoView(); };
     button.onclick = () => { const had = solved.has(day); solved = load(); had ? solved.delete(day) : solved.add(day); broken = true; save(solved); paint(); };
     find('.choose button').onclick = () => { goAlone(); paint(); button.focus(); };
     find('.ask button').onclick = () => { find('.by-fork').textContent = `I ask GitHub about ${state.fork}.`; refresh(true, paint); };
-    // A link to a part of a locked page opens the lock, or the link would go nowhere. The kitchen is
-    // outside the lock, and a link to it opens nothing.
-    const toKitchen = location.hash === '#kitchen';
-    if (location.hash && !toKitchen) broken = true;
+    // A link to a part that the lock hides opens the lock, or the link would go nowhere. The kitchen and
+    // the top of the text are outside the lock, and a link to them opens nothing.
+    const wanted = location.hash && document.getElementById(location.hash.slice(1));
+    if (wanted && wanted.closest('.open:not(.state)')) broken = true;
     paint(); refresh(false, paint); watch(paint);
     const parts = [...document.querySelectorAll('[data-step]')], mark = briefing.querySelector('.peeked'), clear = briefing.querySelector('.clear');
     if (parts.length) {
@@ -161,8 +162,7 @@
       watchPeeks(paintMark);
     }
     // The cases are in a closed list, so a link to one case opens it.
-    const wanted = location.hash && document.getElementById(location.hash.slice(1));
-    if (wanted) { const list = wanted.closest('details'); if (list && !toKitchen) list.open = true; wanted.scrollIntoView(); }
+    if (wanted) { const list = wanted.closest('details'); if (list && wanted.id !== 'kitchen') list.open = true; wanted.scrollIntoView(); }
   }
 
   const form = document.querySelector('#terminal form');
@@ -265,7 +265,7 @@
       if (f) follow(f); else document.getElementById('fork-state').textContent = 'Give the name of your fork, such as ana/chips-play.';
     };
     box.querySelector('.again').onclick = () => refresh(true, paintFork);
-    box.querySelector('.stop').onclick = () => { if (guest) { location.search = ''; return; } state = null; keep(null); solved = load(); paintFork(); };
+    box.querySelector('.stop').onclick = () => { if (guest) { location.search = ''; return; } state = null; keep(null); solved = load(); paintFork(); box.querySelector('input').focus(); };
   }
   if (rows.length || box) {
     if (rows.length) document.querySelector('.peeks button').onclick = () => { keepPeeks({}); paintList(); document.querySelector('.full summary').focus(); };

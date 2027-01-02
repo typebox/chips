@@ -101,7 +101,64 @@ fn make(root: &Path, out: &Path) -> Result<(), String> {
     }
     write(out, "how-to-play.html", &how_to_play(&days, &docs))?;
     write(out, "docs/index.html", &docs_index())?;
-    write(out, "index.html", &front(&days, &later(plan, &days)))
+    write(out, "index.html", &front(&days, &later(plan, &days)))?;
+    let mut pages = BTreeMap::new();
+    load(out, out, &mut pages)?;
+    let lost = lost_parts(&pages);
+    if !lost.is_empty() {
+        return Err(format!(
+            "links to a part that the page does not have:\n{}",
+            lost.join("\n")
+        ));
+    }
+    Ok(())
+}
+
+/// Reads each finished page in `folder`, by its path in the site.
+fn load(out: &Path, folder: &Path, pages: &mut BTreeMap<String, String>) -> Result<(), String> {
+    for path in entries(folder)? {
+        if path.is_dir() {
+            load(out, &path, pages)?;
+        } else if path.extension().is_some_and(|e| e == "html") {
+            let name = path.strip_prefix(out).unwrap_or(&path);
+            pages.insert(name.to_string_lossy().replace('\\', "/"), read(&path)?);
+        }
+    }
+    Ok(())
+}
+
+/// The links such as `page.html#part` to a page of the site that has no such part.
+fn lost_parts(pages: &BTreeMap<String, String>) -> Vec<String> {
+    let parts: BTreeSet<(&str, &str)> = pages
+        .iter()
+        .flat_map(|(page, html)| values(html, "id").map(move |id| (page.as_str(), id)))
+        .collect();
+    let mut lost = Vec::new();
+    for (page, html) in pages {
+        for link in values(html, "href").filter(|l| !l.contains("://")) {
+            let Some((file, part)) = link.split_once('#') else {
+                continue;
+            };
+            let to = if file.is_empty() {
+                Some(page.clone())
+            } else {
+                path_of(page, file)
+            };
+            if !to.is_some_and(|to| parts.contains(&(to.as_str(), part))) {
+                lost.push(format!("{page}: {link}"));
+            }
+        }
+    }
+    lost
+}
+
+/// Each value of the attribute `name` in some HTML. Text between the tags does not count.
+fn values<'a>(html: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
+    let start = format!(" {name}=\"");
+    html.split('<').skip(1).filter_map(move |tag| {
+        let tag = tag.split('>').next()?;
+        tag.split_once(&start)?.1.split('"').next()
+    })
 }
 
 /// What Git answers, as it is.
@@ -803,6 +860,11 @@ fn kitchen(root: &Path, day: &Day, docs: &Docs, lost: &mut Vec<String>) -> Resul
         );
     }
     lost.extend(broken.iter().map(|l| l.replacen(&page, &file, 1)));
+    // A person without code can come here from the page of this day without code, and goes back there.
+    let inside = format!(
+        "{inside}<p><a class=\"line\" href=\"{}\">Not a coder? Read this day without code</a></p>\n",
+        format_args!("{}{}", up(&page), page_of(&plain(day.number)))
+    );
     let inside = link_terms(&inside, &up(&page), docs, day.number);
     Ok(format!(
         "<details class=\"kitchen\" id=\"kitchen\" data-step=\"kitchen\"><summary><h2>Peek in the kitchen</h2> <span>This shows how the example solves the day. It gives the answer away.</span></summary>\n{inside}</details>\n"
@@ -944,7 +1006,7 @@ fn mission(
         files = format!("<ul>\n{files}</ul>\n");
     }
     let guide = if has("GUIDE.md") {
-        "<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n"
+        "<div class=\"open\">\n<p><a class=\"button\" href=\"GUIDE.html\">Start coding, step by step</a></p>\n</div>\n"
     } else {
         ""
     };
@@ -978,24 +1040,24 @@ fn mission(
     } else {
         " <span class=\"peeked\" hidden>peeked</span> <button type=\"button\" class=\"clear\" hidden>Clear this mark</button>"
     };
-    // A locked page shows this link too, so it is not in a part that the lock closes.
+    // A locked page shows the links and this line too, so they are not in a part that the lock closes.
     let peek = if kitchen.is_empty() {
         ""
     } else {
-        "</div>\n<p class=\"note\"><a class=\"line\" href=\"#kitchen\">Stuck, or just reading? Peek in the kitchen</a></p>\n<div class=\"open\">\n"
+        "<p class=\"note\"><a class=\"line\" href=\"#kitchen\">Stuck, or just reading? Peek in the kitchen</a></p>\n"
     };
     let main = format!(
         r#"<div class="briefing" data-day="{n}">
 <p class="id">Mission {n} <span class="state"></span>{mark}</p>
 <h1>{title}</h1>
-<p class="note peek" hidden>You look at a locked mission. It is locked again when you come back. Solve the days before it to open it.</p>
+<p class="note peek" tabindex="-1" hidden>You look at a locked mission. It is locked again when you come back. Solve the days before it to open it.</p>
 <div class="lock" hidden>
 <p><strong>This mission is locked.</strong> Each day needs the days before it, so solve those first.</p>
 <p class="calls"><a class="button" href="{up}index.html#missions">Go to the missions</a> <button type="button" class="break">Break the lock</button></p>
 </div>
-<div class="open">
 {guide}<p class="links">Not a coder? <a href="{up}follow/{n:02}.html">Read this day without code</a> · New here? <a href="{up}docs/introduction.html">Read the introduction</a> · <a class="where" href="{up}how-to-play.html">How to play</a></p>
-{peek}{puzzle}
+{peek}<div class="open">
+{puzzle}
 </div>
 </div>
 <section class="after-puzzle open">
@@ -1501,11 +1563,11 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
 <ol>
 <li>Get the files:
 {clone}</li>
-<li>Open day 0 on this website. Read the puzzle, and write the code in the folder <code>crates</code>.</li>
+<li>Open day 0 on this website and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Run the cases of the day in the folder <code>chips-play</code>. This is for day 0, in PowerShell:
 {in_power}And in each other shell:
 {in_sh}</li>
-<li>Do all cases pass? At the end of the page of the day, press "I play without a fork", and mark the day. Then the next one opens.</li>
+<li>Do all cases pass? On the page of the day, below its cases, press "I play without a fork", and mark the day. Then the next one opens.</li>
 </ol>
 <p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop in <a href="#in-your-fork">Play in your fork</a>.</p>
 </section>
@@ -1574,4 +1636,36 @@ fn docs_index() -> String {
 <li><a href="../SECURITY.html">How to report a security hole</a></li>
 </ul>"#;
     shell("../", "Docs", "text", main)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_to_a_part_needs_that_part() {
+        let page = |html: &str| html.to_string();
+        let pages = BTreeMap::from([
+            (
+                "a/one.html".into(),
+                page(
+                    "<h2 id=\"here\">x</h2><a class=\"b\" href=\"#here\">1</a><a href=\"../two.html#there\">2</a><a href=\"https://x.org/#no\">3</a><a href=\"../two.html\">4</a> href=\"#text\"",
+                ),
+            ),
+            (
+                "two.html".into(),
+                page(
+                    "<p id=\"there\" data-id=\"not\"><a href=\"a/one.html#there\">1</a><a href=\"#not\">2</a><a href=\"gone.html#x\">3</a>",
+                ),
+            ),
+        ]);
+        assert_eq!(
+            lost_parts(&pages),
+            [
+                "two.html: a/one.html#there",
+                "two.html: #not",
+                "two.html: gone.html#x"
+            ]
+        );
+    }
 }
