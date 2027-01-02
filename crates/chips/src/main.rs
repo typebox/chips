@@ -13,7 +13,8 @@ use chips_plugin::{GateQuestion, Plugin};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    // The second part of each command that finds tests. The approvals read the tests through these,
+    // The second part of each command that finds tests. The approvals and the files by hand read the
+    // tests through these,
     // so a new language needs its entry here as well, or its tests are missing from each approval.
     let finders: [chips_tests::Finder; 4] = [
         chips_tests::tests_for,
@@ -21,7 +22,10 @@ fn main() -> ExitCode {
         chips_dotnet_tests::tests_for,
         chips_python_tests::tests_for,
     ];
-    let approvals = chips_approvals::Approvals { finders: &finders };
+    // The tests are read one time, and the two gate questions that need them share the result.
+    let tests = chips_approvals::SharedTests::new(&finders);
+    let approvals = chips_approvals::Approvals { tests: &tests };
+    let how_shown = chips_shown::HowShown { tests: &tests };
     let approval = chips_approvals::Approval { finders: &finders };
     let trace = chips_trace::Trace { finders: &finders };
     let check_trace = chips_trace::CheckTrace { finders: &finders };
@@ -31,7 +35,7 @@ fn main() -> ExitCode {
     let audit = chips_audits::Audit { finders: &finders };
     let shown = chips_shown::Shown { finders: &finders };
     // The gate questions of this build. The full gate asks each one before it answers.
-    let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
+    let questions: [&dyn GateQuestion; 3] = [&chips_debts::Debts, &approvals, &how_shown];
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };

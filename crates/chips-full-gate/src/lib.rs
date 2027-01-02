@@ -129,8 +129,13 @@ fn gate(
     // then the build, then the list of signers.
     let mut wrong = files.problems();
     let mut asked = Vec::new();
+    // Two questions can name the same wrong test, because they share the tests. Its line comes
+    // from the first question that gives it, and a later one leaves it out.
+    let mut given: HashSet<String> = HashSet::new();
     for question in questions {
         let mut answer = question.ask(&input);
+        answer.unclear.retain(|line| !given.contains(line));
+        given.extend(answer.unclear.iter().cloned());
         wrong.append(&mut answer.unclear);
         asked.push((question.folder(), answer));
     }
@@ -503,6 +508,31 @@ mod tests {
             ]
         );
         assert!(findings.is_empty());
+    }
+
+    #[test]
+    fn a_wrong_test_that_two_questions_name_has_one_line() {
+        // The approvals and the files by hand both read the tests, so both name the same wrong
+        // test. The line comes once, and the other line of the second question stays.
+        let test = "features/z.feature:7: the tag is wrong".to_string();
+        let first = Fake(
+            "chips.first",
+            Answer {
+                unclear: vec![test.clone()],
+                ..Answer::default()
+            },
+        );
+        let second = Fake(
+            "chips.second",
+            Answer {
+                unclear: vec![test.clone(), "chips.second/x: not a file".into()],
+                ..Answer::default()
+            },
+        );
+        let (exit, out, err) = run_with("unclear-twice", &[&first, &second]);
+        assert_eq!(exit, Exit::Error);
+        assert_eq!(out, "");
+        assert_eq!(err, format!("{test}\nchips.second/x: not a file\n"));
     }
 
     #[test]

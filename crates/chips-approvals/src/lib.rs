@@ -13,6 +13,7 @@ use chips_gate::check_signed;
 use chips_lock::{Kind, read_folder, read_signatures};
 use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
 use chips_tests::{Finder, Listing, Wrong};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -260,12 +261,48 @@ impl Plugin for Approval<'_> {
     }
 }
 
+/// The tests of the list, read at most one time for the gate questions of one run. The first
+/// question that asks gets the result, and each later one gets the same result, so a file with a
+/// test is opened one time, and a refused test has its line one time.
+///
+/// Every question of one run gets the same folder and the same ids, so the result of the first
+/// question is right for all of them.
+pub struct SharedTests<'a> {
+    /// The second parts of the commands that find tests, in the order of the build.
+    finders: &'a [Finder],
+    /// The result of the first read, or nothing when no question has asked yet.
+    read: OnceCell<Result<Tests, Vec<String>>>,
+}
+
+impl<'a> SharedTests<'a> {
+    /// A store for the tests that these finders find. Nothing is read yet.
+    pub fn new(finders: &'a [Finder]) -> Self {
+        Self {
+            finders,
+            read: OnceCell::new(),
+        }
+    }
+
+    /// The tests of the list, as [`read_tests`] gives them. The first call reads them, and a later
+    /// call gives the same answer without opening a file again.
+    ///
+    /// # Errors
+    ///
+    /// The lines for standard error, when there is no answer about the tests.
+    pub fn get(&self, folder: &Path, ids: &HashSet<&str>) -> Result<&Tests, &[String]> {
+        self.read
+            .get_or_init(|| read_tests(folder, ids, self.finders))
+            .as_ref()
+            .map_err(Vec::as_slice)
+    }
+}
+
 /// The gate question of the folder `chips.approvals`. When there is such a folder, each requirement
 /// needs an approval whose two fingerprints are those of today, and whose signature a listed person
 /// made for the purpose `chips-approval`.
 pub struct Approvals<'a> {
-    /// The second parts of the commands that find tests, in the order of the build.
-    pub finders: &'a [Finder],
+    /// The tests of the list, which the build shares with the other gate questions that need them.
+    pub tests: &'a SharedTests<'a>,
 }
 
 impl GateQuestion for Approvals<'_> {
@@ -290,10 +327,10 @@ impl GateQuestion for Approvals<'_> {
         }
         let signatures = read_signatures(&mut folder);
         let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
-        let tests = match read_tests(input.folder, &ids, self.finders) {
+        let tests = match self.tests.get(input.folder, &ids) {
             Ok(tests) => tests,
             Err(lines) => {
-                unclear.extend(lines);
+                unclear.extend(lines.iter().cloned());
                 return Answer {
                     unclear,
                     ..Answer::default()
@@ -375,6 +412,30 @@ mod tests {
     use chips_tests::{Listing, Test};
     use std::fs;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The number of times that [`counting`] has run. Only one test uses it.
+    static READS: AtomicUsize = AtomicUsize::new(0);
+
+    /// A finder that counts its reads, and finds no tests.
+    fn counting(folder: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
+        READS.fetch_add(1, Ordering::SeqCst);
+        no_tests(folder, ids)
+    }
+
+    #[test]
+    fn the_shared_tests_are_read_one_time_for_all_the_questions() {
+        // Two questions ask for the tests of one run: the finder runs once, and both get its answer.
+        let folder = test_folder("shared-once");
+        let finders: [Finder; 1] = [counting];
+        let shared = SharedTests::new(&finders);
+        let ids: HashSet<&str> = ["RQ-one-door"].into_iter().collect();
+        let before = READS.load(Ordering::SeqCst);
+        let first = shared.get(&folder, &ids).ok().unwrap();
+        let second = shared.get(&folder, &ids).ok().unwrap();
+        assert!(!first.has_test("RQ-one-door") && !second.has_test("RQ-one-door"));
+        assert_eq!(READS.load(Ordering::SeqCst) - before, 1);
+    }
 
     #[test]
     fn a_folder_that_cannot_be_listed_is_an_unclear_line_and_never_no_approval() {
@@ -383,7 +444,10 @@ mod tests {
         let folder = test_folder("not-listed").join("no-such-folder");
         let finders: [Finder; 1] = [no_tests];
         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
-        let answer = Approvals { finders: &finders }.ask(&input(&folder, &requirements));
+        let answer = Approvals {
+            tests: &SharedTests::new(&finders),
+        }
+        .ask(&input(&folder, &requirements));
         assert!(
             answer.findings.is_empty() && answer.yes.is_empty(),
             "{answer:?}"
@@ -553,7 +617,9 @@ mod tests {
         let folder = test_folder("no-folder");
         let finders: [Finder; 1] = [must_not_run];
         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
-        let question = Approvals { finders: &finders };
+        let question = Approvals {
+            tests: &SharedTests::new(&finders),
+        };
         assert_eq!(
             question.ask(&input(&folder, &requirements)),
             Answer::default()
@@ -566,7 +632,9 @@ mod tests {
         fs::create_dir(folder.join("chips.approvals")).unwrap();
         let finders: [Finder; 1] = [no_tests];
         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
-        let question = Approvals { finders: &finders };
+        let question = Approvals {
+            tests: &SharedTests::new(&finders),
+        };
         let answer = question.ask(&input(&folder, &requirements));
         assert_eq!(
             answer.findings,
@@ -591,7 +659,9 @@ mod tests {
         fs::write(approvals.join("RQ-one-door.txt"), text).unwrap();
         let finders: [Finder; 1] = [no_tests];
         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
-        let question = Approvals { finders: &finders };
+        let question = Approvals {
+            tests: &SharedTests::new(&finders),
+        };
         let answer = question.ask(&input(&folder, &requirements));
         assert_eq!(
             answer.findings,

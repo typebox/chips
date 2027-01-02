@@ -8,10 +8,10 @@
 //! command that finds tests. So the lines are those of `chips tests`, `chips rust-tests`,
 //! `chips dotnet-tests` and `chips python-tests`.
 
-use chips_approvals::read_listings;
+use chips_approvals::{SharedTests, read_listings};
 use chips_core::{BY_HAND_MAX, Refusal, read_by_hand};
 use chips_lock::{Kind, read_folder};
-use chips_plugin::{Exit, Plugin, report};
+use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
 use chips_tests::Finder;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
@@ -20,6 +20,17 @@ use std::path::Path;
 
 /// The words of the command line, as the help and the usage show them.
 const USAGE: &str = "chips shown <folder>";
+
+/// The words after the id of a requirement with neither a test nor a file by hand. The command and
+/// the gate question both print it, so the two never differ.
+const NOT_SHOWN: &str =
+    "shown: no test has its tag, and no file in chips.byhand says how to show it";
+
+/// Whether a test or a file by hand shows a requirement. The command and the gate question both
+/// ask this, so they agree about each requirement.
+pub fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
+    has_test || has_file_by_hand
+}
 
 /// The kind of the folder `chips.byhand`: one file by hand for each requirement, with no signature.
 const BY_HAND: Kind<ByHandValues> = Kind {
@@ -113,10 +124,8 @@ impl Plugin for Shown<'_> {
         for row in &rows {
             let id = row.id.as_str();
             let hand = by_hand.docs.get(id);
-            if !test_lines.contains_key(id) && hand.is_none() {
-                neither.push(format!(
-                    "{id}: shown: no test has its tag, and no file in chips.byhand says how to show it"
-                ));
+            if !is_shown(test_lines.contains_key(id), hand.is_some()) {
+                neither.push(format!("{id}: {NOT_SHOWN}"));
                 continue;
             }
             shown.extend(test_lines.get(id).into_iter().flatten().cloned());
@@ -134,6 +143,75 @@ impl Plugin for Shown<'_> {
             writeln!(out, "{line}")?;
         }
         Ok(Exit::Pass)
+    }
+}
+
+/// The gate question of the folder `chips.byhand`. Each requirement needs a test with its tag or a
+/// file by hand, and each file by hand is a line of a yes. It reads the tests through the store of
+/// the build, so the tests are read one time for all the gate questions.
+pub struct HowShown<'a> {
+    /// The tests of the list, which the approvals read too.
+    pub tests: &'a SharedTests<'a>,
+}
+
+impl GateQuestion for HowShown<'_> {
+    fn folder(&self) -> &'static str {
+        BY_HAND.name
+    }
+
+    /// Reads the folder, then the tests. A wrong test and a wrong file by hand are both in
+    /// `unclear`, because the full gate names all of them. Otherwise each requirement with neither
+    /// is a finding, and each file by hand is a line of a yes.
+    fn ask(&self, input: &Input<'_>) -> Answer {
+        let ids: HashSet<&str> = input
+            .requirements
+            .iter()
+            .map(|req| req.id.as_str())
+            .collect();
+        let by_hand = read_folder(input.folder, &BY_HAND, &ids);
+        if !by_hand.present {
+            return Answer::default();
+        }
+        let mut unclear = Vec::new();
+        let tests = match self.tests.get(input.folder, &ids) {
+            Ok(tests) => Some(tests),
+            Err(lines) => {
+                unclear.extend(lines.iter().cloned());
+                None
+            }
+        };
+        unclear.extend(by_hand.problems.into_iter().map(|(_, line)| line));
+        let tests = match tests {
+            Some(tests) if unclear.is_empty() => tests,
+            _ => {
+                return Answer {
+                    unclear,
+                    ..Answer::default()
+                };
+            }
+        };
+        let (mut findings, mut yes) = (Vec::new(), Vec::new());
+        for req in input.requirements {
+            let id = req.id.as_str();
+            let hand = by_hand.docs.get(id);
+            if !is_shown(tests.has_test(id), hand.is_some()) {
+                findings.push(Line {
+                    id: id.to_string(),
+                    text: NOT_SHOWN.to_string(),
+                });
+            }
+            if let Some(stored) = hand {
+                yes.push(Line {
+                    id: id.to_string(),
+                    text: format!("by hand: {}", stored.values.how),
+                });
+            }
+        }
+        Answer {
+            unclear,
+            findings,
+            yes,
+        }
     }
 }
 
