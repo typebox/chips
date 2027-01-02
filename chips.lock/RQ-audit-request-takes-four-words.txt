@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-request-takes-four-words
+requirement-sha256: e6b01d384a2503c1a5079b8668935d97ae8eb3a353791e4483afccac5f0b6577
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

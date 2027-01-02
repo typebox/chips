@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-never-opens-a-gate
+requirement-sha256: 335b93d8dcb1aea682fb605050dc01368da5e21d92eba7a3caac153631d21a55
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-shows-each-flag
+requirement-sha256: 7ec4682959e7bca45b550b409e6fe32b2b4533f56615ac0b787e32245acaaac4
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

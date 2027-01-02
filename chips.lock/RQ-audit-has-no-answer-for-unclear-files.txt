@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-has-no-answer-for-unclear-files
+requirement-sha256: e337f5d94561ba31267bb2981bde7a623ed96721c2b2082c2e7f857ef71cc737
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

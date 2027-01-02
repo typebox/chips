@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-request-has-the-files-of-today
+requirement-sha256: 2583f9f9501a1598b31c75f013626492d30d48dbc3388d9ae18e9f4cdd7f222a
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

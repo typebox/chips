@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-request-needs-a-current-trace
+requirement-sha256: 83c345d22f3a4c769ffd98ffb94aa0522b94297a1fb3f3a6d6e7df140ded2678
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

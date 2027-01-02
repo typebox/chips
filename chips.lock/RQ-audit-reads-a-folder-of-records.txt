@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-reads-a-folder-of-records
+requirement-sha256: 0834c5e5f54993e6c0598b3e00cb14616ea74a3db45facead1fe0d14287a38e0
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

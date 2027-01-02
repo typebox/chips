@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-audit-agrees-with-common-tools
+requirement-sha256: f7b7ccf66d0833edeb01c4c23d7eab10ee2a0647146e501df378768d48608d69
+build-sha256: 772eefce02ef47e7104adf6b0bccacb8e7f745fad7150c6f4f86558c8381f47c
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
