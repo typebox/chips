@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-shown-file-by-hand-has-one-form
+requirement-sha256: b31386b8af9d574d1aafc9f6d6feb54f656f7130ecabbc0e1bdd09ed1b723c20
+build-sha256: 745296d15329da6c66c587d07f2995cd3527417b740d3717f503212dc7dfc936
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

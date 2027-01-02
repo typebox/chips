@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-shown-takes-one-folder
+requirement-sha256: 0c6e49b4144da01b4ea1c8211482fab201f9ff3cd5b9036874a29131c1f07225
+build-sha256: 745296d15329da6c66c587d07f2995cd3527417b740d3717f503212dc7dfc936
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

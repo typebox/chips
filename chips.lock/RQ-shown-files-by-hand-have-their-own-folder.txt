@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-shown-files-by-hand-have-their-own-folder
+requirement-sha256: 83cf06e7c000597a2fba93e625d16f81db77124e0ea9a3fbfa070a890839b332
+build-sha256: 745296d15329da6c66c587d07f2995cd3527417b740d3717f503212dc7dfc936
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

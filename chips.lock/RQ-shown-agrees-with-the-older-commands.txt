@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-shown-agrees-with-the-older-commands
+requirement-sha256: 2bb2029f6467f0b50b99c27ac74837efae1d17b5653436903d40e527b89374a4
+build-sha256: 745296d15329da6c66c587d07f2995cd3527417b740d3717f503212dc7dfc936
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

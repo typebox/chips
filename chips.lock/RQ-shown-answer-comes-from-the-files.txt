@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-shown-answer-comes-from-the-files
+requirement-sha256: f017190d0b364742ad8500e628e9a4e9561c4935d6f91e3740a1ccef9c3ecc67
+build-sha256: 745296d15329da6c66c587d07f2995cd3527417b740d3717f503212dc7dfc936
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
