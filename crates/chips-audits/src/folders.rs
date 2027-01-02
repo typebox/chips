@@ -94,8 +94,8 @@ impl Folders {
     }
 
     /// The bytes of the request of `id` for `model`, as they are today. The trace of `id` must be
-    /// there and be current, and each file of the request must be UTF-8 and at most 1 MiB. Each
-    /// wrong thing is one line, which is the answer when there are no bytes.
+    /// there and be current, and each file of the request must be UTF-8 and at most 1 MiB. All the
+    /// reasons of an old trace are one line, and each wrong file is one line.
     ///
     /// # Errors
     ///
@@ -219,8 +219,8 @@ mod tests {
     const CODE: &[u8] = b"pub fn is_good(key: &str) -> bool {\n    key == \"blue\"\n}\n";
 
     /// A folder below the target folder of this build, with the requirement, its test and its code,
-    /// and a trace that has their fingerprints. It is made empty first, because the tests of
-    /// this crate run at the same time.
+    /// and a trace that has their fingerprints. Each test has a folder of its own, because the tests
+    /// run at the same time. It is made empty first, because an earlier run can leave files there.
     fn fixture(name: &str) -> PathBuf {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/audit-tests")
@@ -246,7 +246,7 @@ mod tests {
         root
     }
 
-    /// The folders of `root`, for the one requirement, with `finders` of the gherkin tests.
+    /// The folders of `root`, for the one requirement, with the finder of the Gherkin tests.
     fn folders_of(root: &Path) -> Folders {
         let rows = chips_find::find(root).ok().unwrap();
         Folders::new(root, &root.join("traces"), &[chips_tests::tests_for], &rows)
@@ -290,7 +290,7 @@ mod tests {
         let mut folders = folders_of(&root);
         // The first request reads the trace's files, and they are current then.
         assert!(folders.request(ID, "m").is_ok());
-        // The trace still says that the file is the same, so only the second read can see the change.
+        // Today keeps its first look at the file, so only the second read can see the change.
         fs::write(
             root.join("src/door.rs"),
             b"pub fn is_good() -> bool { true }\n",
@@ -310,7 +310,7 @@ mod tests {
     fn a_requirement_that_changes_after_the_first_read_is_refused_by_its_fingerprint() {
         let root = fixture("requirement-after-read");
         let mut folders = folders_of(&root);
-        // Nothing but the fingerprint of the list reads the requirement again, so this is the test of it.
+        // request() reads the requirement again, and only the fingerprint of the list shows the change.
         assert!(folders.request(ID, "m").is_ok());
         fs::write(
             root.join("docs/requirements/RQ-one-door.md"),
