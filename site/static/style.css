@@ -165,5 +165,9 @@ pre .c{color:#b4bcc8}pre .s{color:#a8e08c}pre .k{color:#ff9ecb}pre .t{color:#7fd
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 /* In a theme with forced colors, the page can be black, and a picture keeps its own colors. */
 @media(forced-colors:active){.ties svg>path{stroke:CanvasText}}
-/* On paper, code cannot scroll, and a browser prints no black box behind it. */
-@media print{.screen{background:none;border:1px solid}.screen :is(b,span,label,input,button,div,p){color:var(--black)!important;background:none!important}pre,.screen pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--black);background:none;border:1px solid}pre code{overflow-wrap:anywhere}pre *{color:inherit!important}}
+/* A browser prints no dark box behind light text, so on paper these parts are dark on white. Nothing can
+   scroll there, so a long line goes on below. */
+@media print{header,.board,.screen,pre{color:var(--black);background:none}.button,button{color:var(--navy);background:none}
+:is(header,.board,.screen,pre) *,.screen input::placeholder{color:inherit!important;background:none!important}
+.briefing .state:is(.solved,.marked){color:var(--navy);background:none;border:2px solid}
+.screen{max-height:none}.screen .lines,pre{overflow:visible}pre{white-space:pre-wrap;border:1px solid}.screen pre{border:0}pre,pre code{overflow-wrap:anywhere}}
