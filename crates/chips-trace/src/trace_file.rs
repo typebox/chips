@@ -183,13 +183,19 @@ pub fn ranges(lines: &BTreeSet<u64>) -> String {
             _ => parts.push((number, number)),
         }
     }
-    parts
-        .iter()
-        .map(|&(first, end)| {
-            if first == end {
+    runs_text(&parts)
+}
+
+/// The runs of lines as the trace writes them on its `lines:` line: each run is `n` or `first-last`,
+/// and the runs are joined by one space, in the order given. The audit writes its request the same
+/// way, from the runs of a trace as they were read.
+pub fn runs_text(runs: &[(u64, u64)]) -> String {
+    runs.iter()
+        .map(|&(first, last)| {
+            if first == last {
                 first.to_string()
             } else {
-                format!("{first}-{end}")
+                format!("{first}-{last}")
             }
         })
         .collect::<Vec<String>>()

@@ -1,6 +1,6 @@
 [package]
 name = "chips-audits"
-description = "The commands chips audit-request and chips audit: one fixed question to a model about one requirement, and the flags of its answers"
+description = "The commands chips audit-request and chips audit: one fixed question to a model about one requirement, and the flags in its replies"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

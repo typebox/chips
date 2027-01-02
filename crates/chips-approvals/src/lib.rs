@@ -79,7 +79,8 @@ impl Tests {
     }
 
     /// The bytes of the file with a test at `path`, as they were read for the list. `None` for a path
-    /// that is no file with a test. The audit compares these bytes with the list, so it uses no others.
+    /// that is no file with a test. The audit puts these bytes in its request. The fingerprint of the
+    /// tests is made from the same bytes, so the request and the trace compare the same text.
     pub fn file(&self, path: &str) -> Option<&[u8]> {
         self.files.get(path).map(Vec::as_slice)
     }

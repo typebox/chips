@@ -9,7 +9,7 @@ use chips_core::is_id;
 use chips_find::find;
 use chips_plugin::{Exit, report};
 use chips_tests::Finder;
-use chips_trace::list_names;
+use chips_trace::read_names;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
@@ -114,55 +114,23 @@ pub fn text_lines(text: &str) -> Option<Vec<&str>> {
 ///
 /// The lines for standard error: the folder cannot be read, or a name or a record is wrong.
 pub fn read_records(audits: &Path) -> Result<HashMap<String, Kept>, Vec<String>> {
-    let shown = audits.to_string_lossy().into_owned();
-    let names = match list_names(audits) {
-        Ok(names) => names,
-        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
-    };
-    let mut lines = Vec::new();
-    let mut records = HashMap::new();
-    let mut unclear = false;
-    for name in &names {
-        let Some(text) = name
-            .to_str()
-            .filter(|text| !text.chars().any(char::is_control))
-        else {
-            unclear = true;
-            continue;
-        };
-        let name_shown = format!("{shown}/{text}");
+    let found = read_names(audits, |path, name_shown, text| {
         if !is_id(text.as_bytes()) {
-            lines.push(format!("{name_shown}: the name is not an id"));
-            continue;
+            return Err(vec![format!("{name_shown}: the name is not an id")]);
         }
-        let path = audits.join(text);
-        match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                lines.push(format!(
-                    "{name_shown}: it is a link, and chips does not follow a link"
-                ));
-            }
-            Ok(meta) if meta.is_dir() => match read_kept(&path, &name_shown) {
-                Ok(kept) => {
-                    records.insert(text.to_string(), kept);
-                }
-                Err(record_lines) => lines.extend(record_lines),
-            },
-            Ok(_) => lines.push(format!("{name_shown}: it is not a folder")),
-            Err(e) => lines.push(format!("{name_shown}: cannot read it: {e}")),
+        let meta = fs::symlink_metadata(path)
+            .map_err(|e| vec![format!("{name_shown}: cannot read it: {e}")])?;
+        if meta.file_type().is_symlink() {
+            return Err(vec![format!(
+                "{name_shown}: it is a link, and chips does not follow a link"
+            )]);
         }
-    }
-    if unclear {
-        lines.insert(
-            0,
-            format!("{shown}: a name in this folder is not UTF-8 or has a control character"),
-        );
-    }
-    if lines.is_empty() {
-        Ok(records)
-    } else {
-        Err(lines)
-    }
+        if !meta.is_dir() {
+            return Err(vec![format!("{name_shown}: it is not a folder")]);
+        }
+        read_kept(path, name_shown)
+    })?;
+    Ok(found.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -216,6 +184,7 @@ mod tests {
             "no flag\nflag: x",
             "flag: ",
             "flag:  x",
+            "flag: \tx",
             "flag:\tx",
             "flag:x",
             "flag: x\n \n",

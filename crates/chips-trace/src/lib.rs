@@ -12,9 +12,9 @@ mod paths;
 mod today;
 mod trace_file;
 
-pub use folder::{list_names, read_folder};
+pub use folder::{read_folder, read_names};
 pub use today::{Difference, Look, Today, compare, unclear_lines};
-pub use trace_file::{ReadTrace, TraceFile, number};
+pub use trace_file::{ReadTrace, TraceFile, number, runs_text};
 
 use chips_approvals::{Tests, read_tests};
 use chips_core::{file_bytes, is_id};

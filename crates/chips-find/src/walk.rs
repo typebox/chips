@@ -8,7 +8,8 @@ use chips_core::{
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// A requirement of the list: its id, its path, and the SHA-256 of the bytes that `find` read.
+/// A requirement of the list: its id, its path, the SHA-256 of the bytes that `find` read, and the
+/// path on the disk of the same file, so that a caller reads the file without searching for it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Row {
     /// The id, such as `RQ-one-door`.
@@ -17,6 +18,8 @@ pub struct Row {
     pub path: String,
     /// The SHA-256 of the requirement, as 64 lowercase hex digits.
     pub sha256: String,
+    /// The path on the disk of the same file.
+    pub disk: PathBuf,
 }
 
 /// What a document is. The nearest folder above it with one of these names decides.
@@ -180,6 +183,7 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<Row>, String> {
                 id,
                 path: rel.clone(),
                 sha256,
+                disk: doc.file.disk.clone(),
             }))
         }
     }

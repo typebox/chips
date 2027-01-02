@@ -1,13 +1,14 @@
-//! What both commands read from the folder: the requirements, their tests and their traces. Each
-//! file is read once for the list of the tests, and the bytes of each file of a request are read
-//! again here, so that they are compared with the fingerprints of the trace before they are used.
+//! What both commands read from the folder: the requirements, their tests and their traces. The
+//! tests are read once, for the list of the tests, and their bytes are kept with it. The
+//! requirement and the files of the traces are read again for each request, and their bytes are
+//! compared with the fingerprints of the list and of the trace before they are used.
 
 use crate::request::request_bytes;
 use chips_approvals::{Tests, read_tests};
 use chips_core::{file_bytes, sha256_hex};
-use chips_find::{Row, documents};
+use chips_find::Row;
 use chips_tests::Finder;
-use chips_trace::{Disk, ReadTrace, Today, compare, read_folder, unclear_lines};
+use chips_trace::{Disk, ReadTrace, Today, compare, read_folder, runs_text, unclear_lines};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -35,9 +36,11 @@ pub struct Folders {
     tests: Tests,
     /// Each trace of the folder of traces, by the id of its requirement.
     traces: HashMap<String, ReadTrace>,
-    /// What each file of the folder is today. `chips trace` and `chips graph` ask the same questions.
+    /// What each file of the folder is today. `chips check-trace`, `chips graph` and `chips touched`
+    /// ask the same questions, and so do the audits. `chips trace` makes a trace and does not ask.
     today: Today,
-    /// The names on the disk for each path, which never follows a link.
+    /// Where each file of the folder is on the disk. It finds a path part by part, and never
+    /// follows a link.
     disk: Disk,
 }
 
@@ -54,25 +57,22 @@ impl Folders {
         finders: &[Finder],
         rows: &[Row],
     ) -> Result<Folders, Vec<String>> {
-        let docs = documents(folder)?;
         let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
         let tests = read_tests(folder, &ids, finders)?;
         let traces_map = read_folder(traces)?;
-        let mut requirements = HashMap::new();
-        for row in rows {
-            let Some(doc) = docs.iter().find(|doc| doc.path == row.path) else {
-                return Err(vec![format!(
-                    "{}: the document is not in the list",
-                    row.path
-                )]);
-            };
-            let requirement = Requirement {
-                path: row.path.clone(),
-                disk: doc.disk.clone(),
-                sha256: row.sha256.clone(),
-            };
-            requirements.insert(row.id.clone(), requirement);
-        }
+        // The rows come from one check of `chips find`, so each one has its disk path and its
+        // fingerprint from the same read.
+        let requirements = rows
+            .iter()
+            .map(|row| {
+                let requirement = Requirement {
+                    path: row.path.clone(),
+                    disk: row.disk.clone(),
+                    sha256: row.sha256.clone(),
+                };
+                (row.id.clone(), requirement)
+            })
+            .collect();
         Ok(Folders {
             traces_shown: traces.to_string_lossy().into_owned(),
             requirements,
@@ -118,12 +118,10 @@ impl Folders {
         if !diff.unclear.is_empty() {
             return Err(diff.unclear);
         }
+        // The reasons are one line, in the order that they were found, so that a trace that is
+        // old for two reasons still has one line.
         if !diff.lines.is_empty() {
-            return Err(diff
-                .lines
-                .iter()
-                .map(|line| format!("{shown}: {line}"))
-                .collect());
+            return Err(vec![format!("{shown}: {}", diff.lines.join("; "))]);
         }
 
         // Each part is a text of the request, with its path for the order of the lines of an error.
@@ -148,6 +146,7 @@ impl Folders {
             &bytes,
         );
 
+        // The bytes of a test file are the ones that the fingerprint of the tests was made from.
         let test_paths: BTreeSet<&str> = self
             .tests
             .places(id)
@@ -180,7 +179,7 @@ impl Folders {
             let head = format!(
                 "code: {}\nlines that the tests ran: {}",
                 file.path,
-                lines_text(&file.lines)
+                runs_text(&file.lines)
             );
             take(&file.path, head, &bytes);
         }
@@ -208,30 +207,124 @@ fn part_text(head: &str, bytes: &[u8]) -> Result<String, &'static str> {
     Ok(format!("{head}\n\n{file}"))
 }
 
-/// The lines that ran, as the trace writes them: `4-6 9`.
-fn lines_text(lines: &[(u64, u64)]) -> String {
-    lines
-        .iter()
-        .map(|&(first, last)| {
-            if first == last {
-                first.to_string()
-            } else {
-                format!("{first}-{last}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    const ID: &str = "RQ-one-door";
+    const REQUIREMENT: &str =
+        "---\nid: RQ-one-door\ntitle: A Door\n---\nThe door opens with the key.\n";
+    const FEATURE: &str = "Feature: The house\n\n  @RQ-one-door\n  Scenario: 0\n    Given a door\n";
+    const CODE: &[u8] = b"pub fn is_good(key: &str) -> bool {\n    key == \"blue\"\n}\n";
+
+    /// A folder below the target folder of this build, with the requirement, its test and its code,
+    /// and a trace that has their fingerprints. It is made empty first, because the tests of
+    /// this crate run at the same time.
+    fn fixture(name: &str) -> PathBuf {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/audit-tests")
+            .join(name);
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["docs/requirements", "features", "src", "traces"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("docs/requirements/RQ-one-door.md"), REQUIREMENT).unwrap();
+        fs::write(root.join("features/door.feature"), FEATURE).unwrap();
+        fs::write(root.join("src/door.rs"), CODE).unwrap();
+        // The trace has the fingerprints of the texts as they are now.
+        let ids: HashSet<&str> = [ID].into_iter().collect();
+        let tests = read_tests(&root, &ids, &[chips_tests::tests_for])
+            .ok()
+            .unwrap();
+        let tests_sha = tests.fingerprint(ID).unwrap();
+        let code_sha = sha256_hex(CODE).unwrap();
+        let trace = format!(
+            "trace: 1\nrequirement: {ID}\ntests-sha256: {tests_sha}\nfile: src/door.rs\nfile-sha256: {code_sha}\nlines: 1\n"
+        );
+        fs::write(root.join("traces/RQ-one-door.txt"), trace).unwrap();
+        root
+    }
+
+    /// The folders of `root`, for the one requirement, with `finders` of the gherkin tests.
+    fn folders_of(root: &Path) -> Folders {
+        let rows = chips_find::find(root).ok().unwrap();
+        Folders::new(root, &root.join("traces"), &[chips_tests::tests_for], &rows)
+            .ok()
+            .unwrap()
+    }
 
     #[test]
-    fn the_lines_that_ran_are_written_as_the_trace_has_them() {
-        assert_eq!(lines_text(&[(4, 6), (9, 9)]), "4-6 9");
-        assert_eq!(lines_text(&[(1, 1), (2, 3)]), "1 2-3");
-        assert_eq!(lines_text(&[]), "");
+    fn a_test_and_a_code_file_that_changed_give_one_line_with_both_reasons() {
+        let root = fixture("both-changed");
+        // The files change after the trace was made, and before the folders are read.
+        fs::write(
+            root.join("features/door.feature"),
+            FEATURE.replace("a door", "a house"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("src/door.rs"),
+            b"pub fn is_good() -> bool { true }\n",
+        )
+        .unwrap();
+        let mut folders = folders_of(&root);
+        let trace = root
+            .join("traces/RQ-one-door.txt")
+            .to_string_lossy()
+            .into_owned();
+        let lines = folders.request(ID, "m").err().unwrap();
+        assert_eq!(
+            lines,
+            vec![format!(
+                "{}/{ID}.txt: tests: they changed after the trace; file: src/door.rs: it changed after the trace",
+                root.join("traces").to_string_lossy()
+            )],
+            "{trace}"
+        );
+    }
+
+    #[test]
+    fn a_code_file_that_changes_after_the_first_read_is_refused_by_its_fingerprint() {
+        let root = fixture("code-after-read");
+        let mut folders = folders_of(&root);
+        // The first request reads the trace's files, and they are current then.
+        assert!(folders.request(ID, "m").is_ok());
+        // The trace still says that the file is the same, so only the second read can see the change.
+        fs::write(
+            root.join("src/door.rs"),
+            b"pub fn is_good() -> bool { true }\n",
+        )
+        .unwrap();
+        let lines = folders.request(ID, "m").err().unwrap();
+        assert_eq!(
+            lines,
+            vec![format!(
+                "{}/{ID}.txt: the file src/door.rs changed while chips read it",
+                root.join("traces").to_string_lossy()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_requirement_that_changes_after_the_first_read_is_refused_by_its_fingerprint() {
+        let root = fixture("requirement-after-read");
+        let mut folders = folders_of(&root);
+        // Nothing but the fingerprint of the list reads the requirement again, so this is the test of it.
+        assert!(folders.request(ID, "m").is_ok());
+        fs::write(
+            root.join("docs/requirements/RQ-one-door.md"),
+            REQUIREMENT.replace("key", "lock"),
+        )
+        .unwrap();
+        let lines = folders.request(ID, "m").err().unwrap();
+        assert_eq!(
+            lines,
+            vec![
+                "docs/requirements/RQ-one-door.md: the file changed while chips read it"
+                    .to_string()
+            ]
+        );
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The files of a folder as they are today, and how a trace differs from them. `chips check-trace`,
-//! `chips graph` and `chips touched` all ask these questions, so each one is answered here, and each
-//! file is read one time however many traces name it.
+//! `chips graph`, `chips touched`, `chips audit-request` and `chips audit` all ask these questions,
+//! so each one is answered here, and each file is read one time however many traces name it.
+//! `chips trace` does not ask them: it makes a trace from the files of today.
 
 use crate::paths::{Disk, Missing, read_counted};
 use crate::trace_file::ReadTrace;

@@ -1,10 +1,11 @@
 //! The commands of day 25. `chips audit-request <folder> <traces> <id> <model>` prints the request
-//! that asks a model about one requirement, its tests and its code. Between the two commands, `chips
-//! ask` of day 24 sends the request and keeps the record. `chips audit <folder> <traces> <audits>`
-//! then says what the records say. Each answer is a flag for a person, and no gate reads it.
+//! that asks a model for a reason to doubt one requirement, its tests and its code. Between the two
+//! commands, `chips ask` of day 24 sends the request and keeps the record. `chips audit <folder>
+//! <traces> <audits>` then says what the records say: missing, old, unclear, `no flag`, or one line
+//! for each flag. A flag is a question for a person, and no gate reads an audit.
 //!
 //! The request is the file that `chips ask` sends, so a record can be checked with common tools.
-//! chips does not judge the text of a reply: it only says whether the text has one of two forms.
+//! chips does not judge the reply: it only says whether the text of the reply has one of two forms.
 
 mod audit;
 mod folders;
@@ -37,7 +38,7 @@ impl Plugin for AuditRequest<'_> {
     }
 
     fn summary(&self) -> &'static str {
-        "Print the request that asks a model whether one requirement and its code keep each other"
+        "Print the request that asks a model for a reason to doubt that the code and the tests keep one requirement"
     }
 
     fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
