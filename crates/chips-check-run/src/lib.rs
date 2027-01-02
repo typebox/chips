@@ -4,12 +4,13 @@
 //! gets the same answer as a signed one.
 //!
 //! Each file is opened one time: the requirements by `chips find`, the files of Gherkin by
-//! `chips tests`, the report by `chips verdicts`, and the lock by `chips save`'s reader.
+//! `chips tests`, the report by `chips verdicts`, and the lock by `chips-lock`.
 
+use chips_find::Row;
 use chips_lock::{ReceiptValues, Stored, read_lock};
 use chips_plugin::{Exit, Plugin, report};
 use chips_verdicts::Verdict;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -54,20 +55,21 @@ struct Lines {
 }
 
 /// Runs the steps of `chips check-run` in their order, and stops at the first one that goes wrong.
-/// The verdicts come before the lock, as the puzzle orders them, so each step reads only what the
-/// earlier ones have read.
+/// The verdicts come before the lock, as RQ-check-run-needs-the-verdicts says: a folder or a
+/// report with no verdicts says nothing about the lock, so the lock is not read then.
 fn check_run(
     folder: &Path,
     file: &Path,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> io::Result<Exit> {
-    // The list of day 9 comes first, and its fingerprints are kept, so no requirement is read again.
+    // The list of day 9 comes first. Its rows are kept, so no requirement is read again.
     let rows = match chips_find::find(folder) {
         Ok(rows) => rows,
         Err(lines) => return report(err, &lines),
     };
     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    // The tests are read from the features only, so no requirement is read a second time.
     let listing = match chips_tests::tests_for(folder, &ids) {
         Ok(listing) => listing,
         Err(wrong) => {
@@ -88,11 +90,7 @@ fn check_run(
         let line = "chips.lock: there is no receipt to compare with the report".to_string();
         return report(err, &[line]);
     }
-    let fingerprints: HashMap<&str, &str> = rows
-        .iter()
-        .map(|row| (row.id.as_str(), row.sha256.as_str()))
-        .collect();
-    let lines = compare(&lock.docs, &fingerprints, &verdicts)?;
+    let lines = compare(&lock.docs, &rows, &verdicts);
     if lines.findings.is_empty() {
         for line in &lines.agreed {
             writeln!(out, "{line}")?;
@@ -105,30 +103,25 @@ fn check_run(
     Ok(Exit::Fail)
 }
 
-/// Compares each receipt with the requirement of today and with its verdict. The receipts and the
-/// verdicts are both in the order of the bytes of the ids, so the lines come in that order too.
-/// A requirement with no receipt has no line, because nobody said `pass` for it.
-///
-/// # Errors
-///
-/// A receipt with no requirement in the list. The lock reader refuses such a file, so this is not
-/// reached in practice.
+/// Compares each receipt with the requirement of today and with its verdict. The lines come in the
+/// order of the bytes of the ids. A requirement with no receipt has no line, because nobody said
+/// `pass` for it.
 fn compare(
     receipts: &BTreeMap<String, Stored<ReceiptValues>>,
-    fingerprints: &HashMap<&str, &str>,
+    rows: &[Row],
     verdicts: &[(String, Verdict)],
-) -> io::Result<Lines> {
+) -> Lines {
+    // The rows and the verdicts are paired by position, and each pair has the same id. `chips-find`
+    // sorts its rows by id, and it refuses two files with one id. `chips-tests` gives one
+    // requirement for each id of that list, and sorts them by the bytes of the ids, as `find` does.
     let mut lines = Lines::default();
-    for (id, verdict) in verdicts {
+    for (row, (id, verdict)) in rows.iter().zip(verdicts) {
         let Some(receipt) = receipts.get(id) else {
             continue;
         };
         let before = lines.findings.len();
         // The fingerprint of the requirement is the one that `find` read from the same bytes.
-        let today = *fingerprints
-            .get(id.as_str())
-            .ok_or_else(|| io::Error::other("a receipt has no requirement in the list"))?;
-        if receipt.values.requirement_sha256 != today {
+        if receipt.values.requirement_sha256 != row.sha256 {
             lines.findings.push(format!(
                 "{id}: requirement: this is not the requirement of the receipt"
             ));
@@ -151,13 +144,14 @@ fn compare(
             lines.agreed.push(format!("{id}  pass"));
         }
     }
-    Ok(lines)
+    lines
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chips_verdicts::Failure;
+    use std::path::PathBuf;
 
     /// A receipt with the fingerprint `sha` of its requirement. Its other values do not matter here.
     fn receipt(sha: &str) -> Stored<ReceiptValues> {
@@ -173,12 +167,22 @@ mod tests {
         }
     }
 
+    /// A row of the list with the id `id` and the fingerprint `sha`. Its path does not matter here.
+    fn row(id: &str, sha: &str) -> Row {
+        Row {
+            id: id.to_string(),
+            path: format!("docs/{id}.md"),
+            sha256: sha.to_string(),
+            disk: PathBuf::new(),
+        }
+    }
+
     #[test]
     fn a_changed_requirement_comes_before_its_failed_run() {
         // The requirement changed, and a test of it failed: two findings, in the order of the
         // puzzle, and no line that says `pass`.
         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("old"))]);
-        let fingerprints = HashMap::from([("RQ-a", "new")]);
+        let rows = vec![row("RQ-a", "new")];
         let verdicts = vec![(
             "RQ-a".to_string(),
             Verdict::Fail(vec![Failure {
@@ -187,7 +191,7 @@ mod tests {
                 word: "skipped",
             }]),
         )];
-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
+        let lines = compare(&receipts, &rows, &verdicts);
         assert_eq!(
             lines.findings,
             vec![
@@ -201,12 +205,12 @@ mod tests {
     #[test]
     fn a_receipt_that_agrees_gets_a_pass_and_a_requirement_with_no_receipt_gets_nothing() {
         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
-        let fingerprints = HashMap::from([("RQ-a", "same"), ("RQ-b", "other")]);
+        let rows = vec![row("RQ-a", "same"), row("RQ-b", "other")];
         let verdicts = vec![
             ("RQ-a".to_string(), Verdict::Pass),
             ("RQ-b".to_string(), Verdict::Untested),
         ];
-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
+        let lines = compare(&receipts, &rows, &verdicts);
         assert!(lines.findings.is_empty());
         assert_eq!(lines.agreed, vec!["RQ-a  pass"]);
     }
@@ -214,9 +218,9 @@ mod tests {
     #[test]
     fn a_requirement_without_a_test_is_a_test_finding() {
         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
-        let fingerprints = HashMap::from([("RQ-a", "same")]);
+        let rows = vec![row("RQ-a", "same")];
         let verdicts = vec![("RQ-a".to_string(), Verdict::Untested)];
-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
+        let lines = compare(&receipts, &rows, &verdicts);
         assert_eq!(
             lines.findings,
             vec![
