@@ -1,8 +1,8 @@
-//! The command `chips shown <folder>`: for each requirement, its tests and its file by hand. A test
-//! is a scenario, function or method whose tag or marker names the requirement. A file by hand is
-//! `chips.byhand/<id>.txt`, which a person wrote. A requirement with neither is named, and chips
-//! ends with 1. chips reads the requirements, the tags and the files by hand. It runs no test and
-//! reads no receipt.
+//! The command `chips shown <folder>` and the gate question of the folder `chips.byhand`: for each
+//! requirement, its tests and its file by hand. A test is a scenario, function or method whose tag
+//! or marker names the requirement. A file by hand is `chips.byhand/<id>.txt`, which a person
+//! wrote. A requirement with neither is named, and chips ends with 1. chips reads the requirements,
+//! the tags and the files by hand. It runs no test and reads no receipt.
 //!
 //! The tests come from [`chips_approvals::read_listings`], which runs the second part of each
 //! command that finds tests. So the lines are those of `chips tests`, `chips rust-tests`,
@@ -28,7 +28,7 @@ const NOT_SHOWN: &str =
 
 /// Whether a test or a file by hand shows a requirement. The command and the gate question both
 /// ask this, so they agree about each requirement.
-pub fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
+fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
     has_test || has_file_by_hand
 }
 
@@ -208,7 +208,7 @@ impl GateQuestion for HowShown<'_> {
             }
         }
         Answer {
-            unclear,
+            unclear: Vec::new(),
             findings,
             yes,
         }
@@ -305,5 +305,178 @@ mod tests {
                 .starts_with("Usage: chips shown <folder>\n")
         );
         assert!(err.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+    use chips_plugin::Requirement;
+    use chips_tests::{Listing, Test, Wrong};
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// A folder for one test of the gate question, below the target folder of this build. It is
+    /// made empty first, and the folder `chips.byhand` is not made.
+    fn test_folder(name: &str) -> PathBuf {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shown-gate-tests");
+        let folder = folder.join(name);
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    /// A requirement of the list. Its fingerprint is not read by this question.
+    fn requirement(id: &str) -> Requirement {
+        Requirement {
+            id: id.into(),
+            sha256: "0".repeat(64),
+        }
+    }
+
+    fn input<'a>(folder: &'a Path, requirements: &'a [Requirement]) -> Input<'a> {
+        Input {
+            folder,
+            requirements,
+            signers: &[],
+            today: b"2027-03-01",
+        }
+    }
+
+    fn line(id: &str, text: &str) -> Line {
+        Line {
+            id: id.into(),
+            text: text.into(),
+        }
+    }
+
+    /// A finder that finds no test for any requirement.
+    fn no_tests(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
+        Ok(Listing {
+            requirements: ids
+                .iter()
+                .map(|id| chips_tests::Requirement {
+                    id: id.to_string(),
+                    tests: Vec::new(),
+                })
+                .collect(),
+            files: BTreeMap::new(),
+        })
+    }
+
+    /// A finder that finds one test of `RQ-exit-sign`, and none of the other requirements.
+    fn one_test(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
+        let mut listing = no_tests(Path::new("."), ids)?;
+        for req in &mut listing.requirements {
+            if req.id == "RQ-exit-sign" {
+                req.tests.push(Test {
+                    path: "features/sign.feature".into(),
+                    line: 7,
+                });
+            }
+        }
+        Ok(listing)
+    }
+
+    /// A finder that refuses one test file with one line for standard error.
+    fn wrong_test(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        Err(vec![(
+            "features/z.feature:7".into(),
+            "features/z.feature:7: the tag is wrong".into(),
+        )])
+    }
+
+    /// A finder that must not run. A question that reads the tests with no folder breaks here.
+    fn must_not_run(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
+        panic!("the tests are read")
+    }
+
+    #[test]
+    fn with_no_folder_the_question_gives_nothing_and_reads_no_test() {
+        let folder = test_folder("no-folder");
+        let finders: [Finder; 1] = [must_not_run];
+        let shared = SharedTests::new(&finders);
+        let requirements = [requirement("RQ-exit-sign")];
+        let question = HowShown { tests: &shared };
+        assert_eq!(
+            question.ask(&input(&folder, &requirements)),
+            Answer::default()
+        );
+    }
+
+    #[test]
+    fn an_empty_folder_gives_the_finding_of_a_requirement_with_neither() {
+        let folder = test_folder("empty-folder");
+        fs::create_dir(folder.join("chips.byhand")).unwrap();
+        let finders: [Finder; 1] = [no_tests];
+        let shared = SharedTests::new(&finders);
+        let requirements = [requirement("RQ-exit-sign")];
+        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
+        assert_eq!(
+            answer.findings,
+            [line("RQ-exit-sign", NOT_SHOWN)],
+            "{answer:?}"
+        );
+        assert!(
+            answer.yes.is_empty() && answer.unclear.is_empty(),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn a_wrong_test_and_a_wrong_file_by_hand_are_both_unclear_and_the_test_comes_first() {
+        let folder = test_folder("wrong-both");
+        let byhand = folder.join("chips.byhand");
+        fs::create_dir(&byhand).unwrap();
+        fs::write(byhand.join("RQ-back-door.txt"), b"not a file by hand\n").unwrap();
+        let finders: [Finder; 1] = [wrong_test];
+        let shared = SharedTests::new(&finders);
+        let requirements = [requirement("RQ-back-door")];
+        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
+        assert_eq!(answer.unclear.len(), 2, "{answer:?}");
+        assert_eq!(answer.unclear[0], "features/z.feature:7: the tag is wrong");
+        assert!(
+            answer.unclear[1].starts_with("chips.byhand/RQ-back-door.txt:1: "),
+            "{answer:?}"
+        );
+        assert!(
+            answer.findings.is_empty() && answer.yes.is_empty(),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn a_test_and_a_file_by_hand_give_only_the_line_by_hand() {
+        // RQ-exit-sign has a test and a file by hand, and RQ-back-door has only the file, which
+        // must still give its line.
+        let folder = test_folder("test-and-hand");
+        let byhand = folder.join("chips.byhand");
+        fs::create_dir(&byhand).unwrap();
+        fs::write(
+            byhand.join("RQ-exit-sign.txt"),
+            "by-hand: 1\nrequirement: RQ-exit-sign\nhow: Mia reads the sign\n",
+        )
+        .unwrap();
+        fs::write(
+            byhand.join("RQ-back-door.txt"),
+            "by-hand: 1\nrequirement: RQ-back-door\nhow: Ana checks the door\n",
+        )
+        .unwrap();
+        let finders: [Finder; 1] = [one_test];
+        let shared = SharedTests::new(&finders);
+        let requirements = [requirement("RQ-back-door"), requirement("RQ-exit-sign")];
+        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
+        assert_eq!(
+            answer.yes,
+            [
+                line("RQ-back-door", "by hand: Ana checks the door"),
+                line("RQ-exit-sign", "by hand: Mia reads the sign"),
+            ],
+            "{answer:?}"
+        );
+        assert!(
+            answer.findings.is_empty() && answer.unclear.is_empty(),
+            "{answer:?}"
+        );
     }
 }

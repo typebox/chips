@@ -263,7 +263,8 @@ impl Plugin for Approval<'_> {
 
 /// The tests of the list, read at most one time for the gate questions of one run. The first
 /// question that asks gets the result, and each later one gets the same result, so a file with a
-/// test is opened one time, and a refused test has its line one time.
+/// test is opened one time. Each question gets the same lines for a refused test, and the full gate
+/// prints each of them one time.
 ///
 /// Every question of one run gets the same folder and the same ids, so the result of the first
 /// question is right for all of them.

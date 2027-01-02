@@ -13,9 +13,9 @@ use chips_plugin::{GateQuestion, Plugin};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    // The second part of each command that finds tests. The approvals and the files by hand read the
-    // tests through these,
-    // so a new language needs its entry here as well, or its tests are missing from each approval.
+    // The second part of each command that finds tests. A new language needs its entry here, or
+    // its tests are missing from each approval, from `chips shown`, and from the question of the
+    // folder chips.byhand, which then says that no test has the tag.
     let finders: [chips_tests::Finder; 4] = [
         chips_tests::tests_for,
         chips_rust_tests::tests_for,

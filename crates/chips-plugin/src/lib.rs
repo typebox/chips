@@ -65,6 +65,8 @@ pub struct Answer {
     /// The full gate does not sort these lines. It puts the lines of each question after those of
     /// the question before, in the order of the list of the build, and it keeps the order that each
     /// question gives. So a question gives its lines in the order that its output needs.
+    /// The full gate also leaves out a line that an earlier gate question gave, so that one wrong
+    /// file has one line, even when two questions read it.
     pub unclear: Vec<String>,
     /// Each point that makes the answer no, by the id of its requirement.
     pub findings: Vec<Line>,
