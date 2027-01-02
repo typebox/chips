@@ -44,3 +44,4 @@ Solve the day first, and then read the page: some of them say what was difficult
 | [Reconciliation](reconciliation.md) | 27 | Compare two records of one event, and look at each place where they differ. |
 | [Set difference](set-difference.md) | 28 | The things that are in one list and not in the other one. |
 | [Set union](set-union.md) | 29 | The things that are in at least one of some lists. |
+| [Monotonic](monotonic.md) | 30 | One more question can turn a yes into a no, and never a no into a yes. |

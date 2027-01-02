@@ -1,0 +1,4 @@
+approval: 1
+requirement: RQ-exit-sign
+requirement-sha256: c6e268c0b2c99c0d2f5a3984b5a1efd0f2ba58e932b4db204d0bf733169e52e0
+tests-sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

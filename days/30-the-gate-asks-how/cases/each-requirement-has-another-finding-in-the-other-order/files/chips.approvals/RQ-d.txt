@@ -1,0 +1,4 @@
+approval: 1
+requirement: RQ-d
+requirement-sha256: f8910366ed373727636a1fefd37f054fa89e3dcfe0eb69954b65ea114f1fd18a
+tests-sha256: 49f8acbdc1427d66de7e8d8d7801e0071e6029e62f9c4d5e866de9c71e7c7018

@@ -1,0 +1,13 @@
+requirement: RQ-exit-sign
+requirement-file: docs/epics/house/requirements/RQ-exit-sign.md
+requirement-sha256: c6e268c0b2c99c0d2f5a3984b5a1efd0f2ba58e932b4db204d0bf733169e52e0
+build-sha256: 221dd9a75970db077b86f8a4b7a3ea9645dad8c532e27f8cae0fbd940674fa0f
+verdict: pass
+tool: door-test
+tool-version: 2.1.0
+receipt-file: chips.lock/RQ-exit-sign.txt
+receipt-sha256: 18d0fdb580db9e417d84a6537bf0c35bc1c4e023ef331c4dad27ba019ba19da3
+signature-file: chips.lock/RQ-exit-sign.txt.sig
+signature-sha256: e4d2a2c2ed63fbf22249aec238ad38341d4cbe86b9fdda9138087ca62aacf561
+signer: mia
+signers-sha256: f4d5d3f7b6a588c28692b8b9a017f85578edaa716360f03c01f5002e16cdfbf1

@@ -1,0 +1,3 @@
+by-hand: 1
+requirement: RQ-one-door
+how: debt until 2030-01-01

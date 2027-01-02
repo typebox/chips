@@ -1,0 +1,4 @@
+debt: 1
+requirement: RQ-exit-sign
+owed: the sign also glows when the power is off
+due-date: 2027-06-30

@@ -13,7 +13,7 @@ can run them.
   their lenses (day 9), and to use the dictionary (day 14).
 - **Days 1 to 8** make the core. After day 8 the core is complete.
 - **Day 9** is the first day whose evidence chips records itself, with the build of day 8.
-- **Days 9 to 29** are plugins. You can leave each one out of a build.
+- **Days 9 to 30** are plugins. You can leave each one out of a build.
 
 ---
 
@@ -366,14 +366,23 @@ You learn to put some lists together, and to ask about each thing that is in non
 - **New words:** shown, by hand.
 - **Needs:** days 11, 15 to 17, 19 and 20.
 
+### Day 30. The gate asks how
+You learn to add a question to an old program, and to change no answer for people who did not ask
+for it.
+- **Requirement:** with a folder `chips.byhand`, the full gate says yes only when each requirement
+  has a test with its tag or a file by hand. A yes shows each file by hand.
+- **Cases:** a yes with waivers, debts, approvals and files by hand; a requirement with neither; an
+  empty folder; an unclear test that two gate questions need; the older answers with no folder.
+- **Judge:** `chips shown`, `ssh-keygen`, and a second program on random repositories.
+- **What it does not say:** if somebody did what the file says before this release.
+- **Needs:** days 18 to 20 and 29.
+
 ---
 
-## After day 29
+## After day 30
 
 More plugins, in no order yet. Each one answers a question:
 
-- **The gate asks how:** can the full gate say no when a requirement has neither a test nor a file
-  by hand?
 - **Code with no promise:** which code does no requirement explain?
 - **The rules of the gate:** did a change also change who can sign, or the checks?
 - **Reports of other test tools:** did the tests in Rust, C# or Python pass?

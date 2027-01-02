@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-exit-sign
+requirement-sha256: c6e268c0b2c99c0d2f5a3984b5a1efd0f2ba58e932b4db204d0bf733169e52e0
+build-sha256: 221dd9a75970db077b86f8a4b7a3ea9645dad8c532e27f8cae0fbd940674fa0f
+verdict: pass
+tool: door-test
+tool-version: 2.1.0
