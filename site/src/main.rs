@@ -1437,13 +1437,13 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <div class="pitch">
 <p class="brand">{CONE}<span><span>Fresh checks daily</span> <span>Open from day 0</span></span></p>
 <{level}><span>One byte changed.</span> <span>Would you know?</span></{level}>
-<p class="promise">A company makes promises: "The door of the fire exit opens from inside." chips ties each promise to the result of its test and to the program, and tells you when the promise or the program changes.</p>
+<p class="promise">A chip shop promises: "We fry only in plant oil." Then a new can of oil comes. Did somebody read the label? Programs make promises too. chips keeps a signed note for each one, and tells you when the promise or the program changes.</p>
 <p><a class="hook" href="docs/introduction.html"><strong>"You promised that. How do you know that it is still true?"</strong> <span>Read how chips answers this, on one page</span></a></p>
 <p class="calls">{OLD_NAMES}<a class="button" href="how-to-play.html">I write code</a> <a class="button quiet" href="follow/index.html">I don't write code</a></p>
 <p class="dare">A small AI model solved the missions too. <a href="how-to-play.html#haiku">Can you beat Haiku?</a></p>
 </div>
 <section class="board" id="missions">
-<h2>Today's missions</h2>
+<h2>Today's menu</h2>
 <p class="columns" aria-hidden="true"><span>Day</span><span>Cases</span></p>
 <ol class="missions now">
 {shown}</ol>
@@ -1457,11 +1457,11 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
 </details>
 <p class="small next">Solve one to open the next.</p>
-<p class="small">Take as long as you want.</p>
+<p class="small">Take as long as you want. This shop does not close.</p>
 </section>
 </section>
 <section class="try-it">
-<h2>Try it</h2>
+<h2>Taste before you order</h2>
 <div class="screen" id="terminal">
 <p class="bar">chips</p>
 <div class="lines">
