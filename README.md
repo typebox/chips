@@ -16,12 +16,12 @@ yes](crates/READING.md) says where to start.
 **New here?** Read [the introduction](docs/introduction.md): the idea of chips on one page, and how
 its documents work together.
 
-**State:** day 25 of 26. chips can write a receipt, check its signature, and give one yes or no for
-a whole repository. It also finds the tests of each requirement. [What is there
-today](docs/introduction.md#what-is-there-today) has the full list.
+**State:** day 26 of 26. chips can write a receipt, check its signature, and give one yes or no for
+a whole repository. It also finds the tests of each requirement, and shows what stands behind a yes.
+[What is there today](docs/introduction.md#what-is-there-today) has the full list.
 
 On chips itself, the gate says no. Many requirements have no receipt yet, and nobody signed the
-others. The [plan](docs/plan.md) has the yes for day 26.
+others. [Day 26](days/26-the-chain/README.md) says what a yes needs, and nobody did that work yet.
 
 ## One day at a time
 

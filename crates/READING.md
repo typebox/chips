@@ -81,17 +81,17 @@ The second line lets the cases of all days run again. In another shell, it is `u
 
 | Part | What it does | Lines | How a mistake becomes a false yes |
 |---|---|---|---|
-| [1](#part-1-where-the-yes-comes-out) | Gives the yes of `chips gate` | 350 | At once |
+| [1](#part-1-where-the-yes-comes-out) | Gives the yes of `chips gate` | 400 | At once |
 | [2](#part-2-who-signed-it) | Checks a signature | 390 | At once |
-| [3](#part-3-what-the-receipt-says) | Reads a receipt | 290 | It reads another value than the person saw |
-| [4](#part-4-the-folder-of-receipts) | Reads the lock | 320 | It hides a wrong file, or mixes two requirements |
+| [3](#part-3-what-the-receipt-says) | Reads a receipt | 300 | It reads another value than the person saw |
+| [4](#part-4-the-folder-of-receipts) | Reads the lock | 340 | It hides a wrong file, or mixes two requirements |
 | [5](#part-5-which-requirements-are-there) | Finds the requirements | 560 | It misses one, and nobody asks for it |
 | [6](#part-6-the-doors) | Opens files and starts commands | 200 | It hides an error |
 | [7](#part-7-how-a-receipt-is-made) | Makes and checks one receipt | 540 | A person signs a text that is not true |
 | [8](#part-8-the-full-gate) | Adds waivers, debts and approvals | 1290 | At once |
 
 Do you have time for only one part? Take part 1. For two? Take part 2 as well. Parts 1 to 6, about
-2100 lines, are the code of `chips gate`. Part 8 stands on all of them, so read it last.
+2200 lines, are the code of `chips gate`. Part 8 stands on all of them, so read it last.
 
 ## Part 1: where the yes comes out
 
@@ -100,12 +100,13 @@ a receipt. The receipt is for these exact bytes, and a listed person signed it.
 
 **Read** [chips-gate/src/lib.rs](chips-gate/src/lib.rs) in this order:
 
-1. The forms `Finding`, `Compared` and `Inputs`
+1. The forms `Finding`, `Compared`, `Inputs` and `Files`
 2. `gate`, at the end of the file
-3. `read_inputs_from`, and the small functions that it calls
-4. `compare_receipt`, with `check_signed` and
+3. `read_files`
+4. `read_inputs_from`, and the small functions that it calls
+5. `compare_receipt`, with `check_signed` and
    [chips-core/src/agreement.rs](chips-core/src/agreement.rs)
-5. `write_answer`
+6. `write_answer`
 
 `check_signed` returns two results, one in the other. The outer one says if chips could do the
 check. The inner one is the answer: a name, or the reason for a no. The `?` takes off only the outer
@@ -118,8 +119,8 @@ one.
    `compare_receipt` in which a row gives neither?
 3. What does the gate say for a folder with no requirements? Which function makes sure of that?
    (Look at the end of `check_folder`, in part 5.)
-4. `gate` calls `read_inputs` with the list `wrong`. What happens when the lock has a problem, and
-   the build and the signers are good?
+4. `read_files` calls `read_inputs` with the list `wrong`. What happens when the lock has a problem,
+   and the build and the signers are good?
 5. The id is in both `Points` of `compare_receipt`, and it comes from `row` both times. So this
    comparison of the ids can never say no. Which code makes sure that the receipt is for this id?
    (Part 4 has it.)
@@ -255,7 +256,7 @@ The receipt is the text that a person signs.
 
 1. `chips check` and `chips gate` answer the same question for one receipt. Can they give two
    different answers? Compare `check.rs` with `compare_receipt` of part 1, and with
-   `read_receipt_values` and `read_signatures` of part 4. Can one say yes when the other does not?
+   `read_receipt_values` and `read_signed` of part 4. Can one say yes when the other does not?
 2. Can something be on standard output when `chips receipt` ends with 1?
 3. Each file is read one time. Look for a second read of the same file in `check.rs`.
 4. Which words of the receipt come from a person, and which ones did chips compute?
