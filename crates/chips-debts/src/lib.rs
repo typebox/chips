@@ -61,11 +61,12 @@ impl GateQuestion for Debts {
 }
 
 /// The ids of the debts of `folder`, in the order of the bytes, when the question refuses none of
-/// its files. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines that
-/// the full gate writes for the refused files, and each line starts with the path of its file.
+/// its things. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines
+/// that the full gate writes for what it refuses. A refused thing is a file in the folder, or the
+/// folder `chips.debts` itself, for example when it is a file. Each line starts with its path.
 ///
-/// A debt that is past its due date is no refusal here, as it is no line of the question for
-/// `unclear`. So the answer does not depend on the day on which it is asked.
+/// A debt whose due date is past is not a refusal: the full gate says no for it, but it does not
+/// refuse it. So the answer is the same on every date.
 ///
 /// # Errors
 ///
@@ -199,10 +200,10 @@ mod tests {
     fn debt_ids_gives_the_ids_in_the_order_of_the_bytes() {
         let folder = test_folder("ids");
         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
-        let other: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2027-06-30\n";
-        fs::write(folder.join("chips.debts/RQ-a-door.txt"), other).unwrap();
+        // Its due date is 2000-01-01, which is past on every date, and `debt_ids` is still no refusal.
+        let late: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2000-01-01\n";
+        fs::write(folder.join("chips.debts/RQ-a-door.txt"), late).unwrap();
         let ids: HashSet<&str> = ["RQ-one-door", "RQ-a-door"].into();
-        // The due date is 2027-06-30, and `debt_ids` asks no date, so no day changes the answer.
         assert_eq!(
             debt_ids(&folder, &ids),
             Ok(vec!["RQ-a-door".into(), "RQ-one-door".into()])

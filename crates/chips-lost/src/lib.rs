@@ -1,10 +1,13 @@
 //! The command `chips lost <before> <after>`: names each requirement and each debt of the older
-//! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It asks no
-//! question about why, and it reads no file that the gates read for their answer.
+//! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It does not
+//! say why a thing is gone: a person must decide that, and no gate reads this answer. It opens no
+//! receipt, no waiver, no approval and no signature. The requirements and the debts are the only
+//! files that it reads, and the gates read them too.
 //!
 //! Each folder is checked in two steps, first `<before>` and then `<after>`. The steps stop at the
-//! first that goes wrong: there is then no answer, and the lines say which file is wrong, with the
-//! folder as it was typed in front of its path.
+//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`
+//! gets the folder as it was typed in front of its path. A line about the folder that was named
+//! stays as it is.
 
 use chips_debts::debt_ids;
 use chips_find::{Problem, Row, list};
@@ -52,8 +55,9 @@ struct Checked {
     debts: Vec<String>,
 }
 
-/// One line that is gone, with the id that it is about. The order of the lines is the order of the
-/// id, and then `requirement` before `debt`, so the tuple keeps it when it is sorted.
+/// One requirement or debt that is gone: its id, its kind (`0` for a requirement, `1` for a debt)
+/// and the line that names it. Sorted, the tuples are in the order of the id, and then
+/// `requirement` comes before `debt`.
 type Gone = (String, u8, String);
 
 /// Runs the checks of one folder: its list of requirements, then its folder of debts. Each line of
@@ -74,12 +78,12 @@ fn check(folder: &Path) -> Result<Checked, Vec<Vec<u8>>> {
     })
 }
 
-/// The line of a problem of `find` as chips shows it: a line about the folder itself stays as it
-/// is, and a line about a file gets the folder in front of its path.
+/// The line of a problem of `find` as chips shows it: a line about the folder that was named stays
+/// as it is, and a line about a file or folder below `docs` gets the folder in front of its path.
 fn shown(folder: &Path, problem: &Problem) -> Vec<u8> {
     match problem {
-        Problem::Folder(line) => line.as_bytes().to_vec(),
-        Problem::File(line) => prefixed(folder, line),
+        Problem::Named(line) => line.as_bytes().to_vec(),
+        Problem::Below(line) => prefixed(folder, line),
     }
 }
 
@@ -136,7 +140,9 @@ fn lost(before: &Path, after: &Path, out: &mut dyn Write, err: &mut dyn Write) -
     Ok(Exit::Fail)
 }
 
-/// Writes each line to standard error, as bytes, and gives the exit of a step with no answer.
+/// Writes each line to standard error, and gives the exit of a step with no answer. The lines are
+/// bytes and not the strings of `chips_plugin::report`, because the name of a folder in a line can
+/// be no UTF-8.
 fn report(err: &mut dyn Write, lines: &[Vec<u8>]) -> io::Result<Exit> {
     for line in lines {
         err.write_all(line)?;
@@ -184,12 +190,12 @@ mod tests {
     #[test]
     fn a_line_about_the_folder_stays_and_a_line_about_a_file_gets_the_folder() {
         let folder = Path::new("before");
-        let about_folder = Problem::Folder("before: there is no folder docs".into());
+        let about_folder = Problem::Named("before: there is no folder docs".into());
         assert_eq!(
             shown(folder, &about_folder),
             b"before: there is no folder docs"
         );
-        let about_file = Problem::File("docs/x.md: a reason".into());
+        let about_file = Problem::Below("docs/x.md: a reason".into());
         assert_eq!(shown(folder, &about_file), b"before/docs/x.md: a reason");
     }
 
@@ -213,6 +219,29 @@ mod tests {
             String::from_utf8(err).unwrap(),
             "RQ-fire-exit: requirement: docs/epics/house/requirements/RQ-fire-exit.md\n\
              RQ-fire-exit: debt: chips.debts/RQ-fire-exit.txt\n"
+        );
+    }
+
+    #[test]
+    fn a_gone_debt_comes_before_a_gone_requirement_with_a_later_id() {
+        // The requirement RQ-b is gone and the debt of RQ-a is gone. The requirement is found
+        // first, so without the sort its line would come first, and the order of the ids fails.
+        let before = test_folder("order-before");
+        let after = test_folder("order-after");
+        write_requirement(&before, "RQ-a");
+        write_requirement(&before, "RQ-b");
+        write_requirement(&after, "RQ-a");
+        fs::create_dir_all(before.join("chips.debts")).unwrap();
+        let debt = "debt: 1\nrequirement: RQ-a\nowed: a lock\ndue-date: 2027-06-30\n";
+        fs::write(before.join("chips.debts/RQ-a.txt"), debt).unwrap();
+
+        let (exit, out, err) = run_lost(&before, &after);
+        assert_eq!(exit, Exit::Fail);
+        assert!(out.is_empty());
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "RQ-a: debt: chips.debts/RQ-a.txt\n\
+             RQ-b: requirement: docs/epics/house/requirements/RQ-b.md\n"
         );
     }
 

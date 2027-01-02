@@ -8,26 +8,29 @@ use chips_core::{
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// One line that `find` refuses, with what it is about. A caller that prints the lines of two
-/// folders needs this, because only a file line starts with a path below the folder.
+/// One reason that `find` gives for no list. Its line says what is wrong, and the variant says
+/// what the line is about. A caller that prints the lines of two folders needs to know this, since
+/// only some lines start with a path of the folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// About the folder itself, such as `there is no folder docs`. The line starts with the folder
-    /// as the caller named it, and `: `.
-    Folder(String),
-    /// About a file below `docs`. The line starts with the path of the file in the list, such as
-    /// `docs/epics/house/requirements/RQ-one-door.md:2: `.
-    File(String),
+    /// About the folder that the caller named, as a whole: it has no `docs`, or `docs` cannot be
+    /// read, or it has no requirement. The line starts with the folder as the caller wrote it, such
+    /// as `before: there is no folder docs`.
+    Named(String),
+    /// About a file or a folder below `docs`, which `find` refuses. The line starts with the path
+    /// in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `. A folder below
+    /// `docs` is named this way too.
+    Below(String),
 }
 
-impl Problem {
-    /// The line for standard error, as `find` has always written it.
-    #[must_use]
-    pub fn line(&self) -> &str {
-        match self {
-            Problem::Folder(line) | Problem::File(line) => line,
-        }
-    }
+/// The lines of the problems, in their order, for standard error.
+fn texts(problems: Vec<Problem>) -> Vec<String> {
+    problems
+        .into_iter()
+        .map(|problem| match problem {
+            Problem::Named(line) | Problem::Below(line) => line,
+        })
+        .collect()
 }
 
 /// A requirement of the list: its id, its path, the SHA-256 of the bytes that `find` read, and the
@@ -77,10 +80,10 @@ struct Doc {
 ///
 /// The lines for standard error, when chips cannot give a list.
 pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
-    list(folder).map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
+    list(folder).map_err(texts)
 }
 
-/// The same as [`find`], but each line says whether it is about the folder or about a file.
+/// The same as [`find`], but each reason says what it is about. See [`Problem`].
 ///
 /// # Errors
 ///
@@ -97,9 +100,7 @@ pub fn list(folder: &Path) -> Result<Vec<Row>, Vec<Problem>> {
 ///
 /// The same lines for standard error as [`find`].
 pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
-    check_folder(folder)
-        .map(|(docs, _)| docs)
-        .map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
+    check_folder(folder).map(|(docs, _)| docs).map_err(texts)
 }
 
 /// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
@@ -108,24 +109,24 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
     let docs = match entry_named(folder, "docs") {
         Ok(Some(path)) if path.is_dir() => path,
         Ok(_) => {
-            return Err(vec![Problem::Folder(format!(
+            return Err(vec![Problem::Named(format!(
                 "{shown}: there is no folder docs"
             ))]);
         }
         Err(e) => {
-            return Err(vec![Problem::Folder(format!(
+            return Err(vec![Problem::Named(format!(
                 "{shown}: cannot read the folder: {e}"
             ))]);
         }
     };
     let Tree { files, mut wrong } = walk_tree(&docs, "docs");
-    let mut list = Vec::new();
+    let mut candidates = Vec::new();
     for file in files {
         if !file.name.ends_with(".md") {
             continue;
         }
         match kind_of(&file.rel) {
-            Some(kind) => list.push(Doc { file, kind }),
+            Some(kind) => candidates.push(Doc { file, kind }),
             None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
                 let line = format!(
                     "{}: no folder requirements, decisions or lenses above it",
@@ -138,17 +139,17 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
     }
 
     // A lens needs a requirement or a decision with the same file name, wrong or not.
-    let names: HashSet<&str> = list
+    let names: HashSet<&str> = candidates
         .iter()
         .filter(|d| d.kind != Kind::Lens)
         .map(|d| d.file.name.as_str())
         .collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
-    for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
+    for doc in candidates.iter().filter(|d| d.kind != Kind::Lens) {
         *ids.entry(stem(&doc.file.name)).or_default() += 1;
     }
     let mut rows = Vec::new();
-    for doc in &list {
+    for doc in &candidates {
         let shared =
             doc.kind != Kind::Lens && ids.get(stem(&doc.file.name)).is_some_and(|n| *n > 1);
         let rel = &doc.file.rel;
@@ -165,15 +166,15 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
         wrong.sort();
         return Err(wrong
             .into_iter()
-            .map(|(_, line)| Problem::File(line))
+            .map(|(_, line)| Problem::Below(line))
             .collect());
     }
     if rows.is_empty() {
-        return Err(vec![Problem::Folder(format!(
+        return Err(vec![Problem::Named(format!(
             "{shown}: there is no requirement below docs"
         ))]);
     }
-    let mut docs: Vec<Document> = list
+    let mut docs: Vec<Document> = candidates
         .iter()
         .map(|doc| Document {
             path: doc.file.rel.clone(),
@@ -259,7 +260,7 @@ mod tests {
         let folder = test_folder("no-docs");
         assert_eq!(
             list(&folder),
-            Err(vec![Problem::Folder(format!(
+            Err(vec![Problem::Named(format!(
                 "{}: there is no folder docs",
                 folder.display()
             ))])
@@ -275,7 +276,7 @@ mod tests {
         let problems = list(&folder).unwrap_err();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
-            matches!(&problems[0], Problem::File(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
+            matches!(&problems[0], Problem::Below(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
             "{problems:?}"
         );
     }
