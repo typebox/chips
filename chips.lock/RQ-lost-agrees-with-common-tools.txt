@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-agrees-with-common-tools
+requirement-sha256: 72c05ecd9481b2edce829211f170ed7db880b985a4df9dd6358ede0b297b062e
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

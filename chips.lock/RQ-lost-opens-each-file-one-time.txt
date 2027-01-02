@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-opens-each-file-one-time
+requirement-sha256: 6c724893f949e391eb16925a56ae92c34d785f32c8a808499ed33c5f29873848
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-says-yes-when-nothing-is-gone
+requirement-sha256: 0ce20ce5e6d8ac50909e5820ba09a63104218d1bb4f3f1cc85195f4ce3c7a270
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

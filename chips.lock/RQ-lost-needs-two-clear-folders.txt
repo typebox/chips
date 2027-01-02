@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-needs-two-clear-folders
+requirement-sha256: 42461059c2ffdd6e764fafc6ff067498a91e5336f47c9718d27a278fcf0f3535
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

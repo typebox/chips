@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-names-each-requirement-that-is-gone
+requirement-sha256: d9a3f130dea09794754d200a211ad89295ccc7ad5335f25d1f9f4d451ec87781
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

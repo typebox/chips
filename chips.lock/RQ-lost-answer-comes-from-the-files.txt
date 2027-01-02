@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-answer-comes-from-the-files
+requirement-sha256: 7b7325df7d8d4834b70d8b394920832afb4dee5f084aa9ec60844817b0b4e888
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

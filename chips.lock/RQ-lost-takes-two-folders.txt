@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-lost-takes-two-folders
+requirement-sha256: dab00e1e25d9979b281f4e11b6a40209b6a0cfedafaf2e363c6a3bb18e860f2b
+build-sha256: 2dec06bbfc9532d27a3adda421a71a21a84e86f61182036f852a1abc8cec7d9d
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
