@@ -88,7 +88,7 @@ The second line lets the cases of all days run again. In another shell, it is `u
 | [5](#part-5-which-requirements-are-there) | Finds the requirements | 610 | It misses one, and nobody asks for it |
 | [6](#part-6-the-doors) | Opens files and starts commands | 200 | It hides an error |
 | [7](#part-7-how-a-receipt-is-made) | Makes and checks one receipt | 540 | A person signs a text that is not true |
-| [8](#part-8-the-full-gate) | Adds waivers, debts and approvals | 1340 | At once |
+| [8](#part-8-the-full-gate) | Adds waivers, debts, approvals and the question of `chips.byhand` | 1650 | At once |
 
 Do you have time for only one part? Take part 1. For two? Take part 2 as well. Parts 1 to 6, about
 2200 lines, are the code of `chips gate`. Part 8 stands on all of them, so read it last.
@@ -280,6 +280,8 @@ date is not past.
 - [chips-debts/src/lib.rs](chips-debts/src/lib.rs), with [debt.rs](chips-core/src/debt.rs)
 - [chips-approvals/src/lib.rs](chips-approvals/src/lib.rs), with
   [approval.rs](chips-core/src/approval.rs)
+- [chips-shown/src/lib.rs](chips-shown/src/lib.rs), from `HowShown` on, with
+  [by_hand.rs](chips-core/src/by_hand.rs)
 
 **The questions:**
 
@@ -299,6 +301,8 @@ date is not past.
    then? Compare your answer with [the ways around in day 19](../days/19-the-debt/README.md).
 9. Receipts, waivers and approvals use one list of signers. Find each call of `check_signed`. Which
    purpose does it give, and which bytes? What can happen with a wrong purpose there?
+10. Two gate questions get the tests from one `SharedTests`. One wrong test has one line. Can that
+    line get lost? Look at `given` in `gate`, and at the order of the questions.
 
 **The break:** in the function `gate` of `chips-full-gate`, delete the line with `unknown_names`.
 Day 19.
@@ -316,7 +320,8 @@ These parts are not in this guide. A false yes can come from them too.
 
 - **Rust itself**, and your system, when they read a file.
 - **The finders of the tests**: `chips-tests`, `chips-rust-tests`, `chips-dotnet-tests` and
-  `chips-python-tests`. Of the gates, only the full gate uses them, for the approvals.
+  `chips-python-tests`. Of the gates, only the full gate uses them. It needs the tests for the
+  approvals and for the question of `chips.byhand`.
 - **The other commands**, such as `chips save`, `chips verdicts` and `chips words`. No gate asks
   them. But `chips verify` gives a yes of its own, so read [verify.rs](chips/src/verify.rs) after
   part 2.

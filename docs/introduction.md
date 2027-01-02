@@ -206,7 +206,7 @@ This is what each day adds.
   repository, and names each requirement and each debt that is in the older state only.
 - **How each promise is shown.** Day 29 puts the tests of all four languages together. A person can
   also write how to show a requirement without a test. chips names each requirement that has
-  neither.
+  neither. Since day 30, the full gate can ask the same question before a release.
 
 The cases of all days run with one command, `cargo test`. chips can find the tests that are written
 in Gherkin, but its own cases are not in that language. So people still check two things: that each
