@@ -88,7 +88,7 @@ The second line lets the cases of all days run again. In another shell, it is `u
 | [5](#part-5-which-requirements-are-there) | Finds the requirements | 610 | It misses one, and nobody asks for it |
 | [6](#part-6-the-doors) | Opens files and starts commands | 200 | It hides an error |
 | [7](#part-7-how-a-receipt-is-made) | Makes and checks one receipt | 540 | A person signs a text that is not true |
-| [8](#part-8-the-full-gate) | Adds waivers, debts and approvals | 1310 | At once |
+| [8](#part-8-the-full-gate) | Adds waivers, debts and approvals | 1340 | At once |
 
 Do you have time for only one part? Take part 1. For two? Take part 2 as well. Parts 1 to 6, about
 2200 lines, are the code of `chips gate`. Part 8 stands on all of them, so read it last.
