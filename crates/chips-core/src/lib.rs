@@ -19,12 +19,14 @@
 //! [`read_waiver`], with its purpose, [`WAIVER_PURPOSE`]. Day 19 adds the test that a date is past,
 //! [`is_past`], and the reading of a debt, [`read_debt`]. Day 20 adds the reading of an approval,
 //! [`read_approval`], with its purpose, [`APPROVAL_PURPOSE`], and the bytes of a list of files,
-//! [`list_of`], which the hash of a list and the approvals both use.
+//! [`list_of`], which the hash of a list and the approvals both use. Day 29 adds the reading of a
+//! file by hand, [`read_by_hand`], next to the reading of a debt.
 //! `docs/plan.md` has the order.
 
 mod agreement;
 mod approval;
 mod base64;
+mod by_hand;
 mod date;
 mod debt;
 mod evidence;
@@ -39,6 +41,7 @@ mod waiver;
 
 pub use agreement::{Agreement, Points, agreement};
 pub use approval::{APPROVAL_MAX, APPROVAL_PURPOSE, Approval, read_approval};
+pub use by_hand::{BY_HAND_MAX, ByHand, read_by_hand};
 pub use date::{is_date, is_past};
 pub use debt::{DEBT_MAX, Debt, read_debt};
 pub use evidence::{evidence_line, evidence_value};

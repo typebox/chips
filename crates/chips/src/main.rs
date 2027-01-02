@@ -29,12 +29,13 @@ fn main() -> ExitCode {
     let touched = chips_touched::Touched { finders: &finders };
     let audit_request = chips_audits::AuditRequest { finders: &finders };
     let audit = chips_audits::Audit { finders: &finders };
+    let shown = chips_shown::Shown { finders: &finders };
     // The gate questions of this build. The full gate asks each one before it answers.
     let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 31] = [
+    let plugins: [&dyn Plugin; 32] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
         &chips_ask::Reply,
         &audit_request,
         &audit,
+        &shown,
     ];
     chips_plugin::main(env!("CARGO_PKG_VERSION"), &plugins)
 }

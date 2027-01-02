@@ -12,7 +12,7 @@ use chips_core::{
 use chips_gate::check_signed;
 use chips_lock::{Kind, read_folder, read_signatures};
 use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
-use chips_tests::{Finder, Wrong};
+use chips_tests::{Finder, Listing, Wrong};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -62,6 +62,25 @@ pub struct Tests {
 }
 
 impl Tests {
+    /// Makes the tests of the lists that [`read_listings`] gave. A requirement that several lists
+    /// name gets the tests of all of them.
+    pub fn from_listings(listings: Vec<Listing>) -> Tests {
+        let mut tests = Tests {
+            files: BTreeMap::new(),
+            places: BTreeMap::new(),
+        };
+        for listing in listings {
+            for requirement in listing.requirements {
+                let places = tests.places.entry(requirement.id).or_default();
+                for test in requirement.tests {
+                    places.insert((test.path, test.line));
+                }
+            }
+            tests.files.extend(listing.files);
+        }
+        tests
+    }
+
     /// Whether some test has the tag of the requirement `id`.
     pub fn has_test(&self, id: &str) -> bool {
         self.places.get(id).is_some_and(|places| !places.is_empty())
@@ -114,22 +133,23 @@ impl Tests {
     }
 }
 
-/// Finds the tests of the requirements `ids` with each finder, which is the second part of one
-/// command that finds tests. Each finder runs, even after another one refuses a file, so that the
-/// lines of every command are there.
+/// The first half of the tests, for the commands that list them and for the approvals. Each finder
+/// is the second part of one command that finds tests. It gives one list for each finder, in the
+/// order of the finders, and it refuses each file that a list refuses.
 ///
-/// When some command refuses a file, the answer is the lines of the commands in their order. Two
-/// commands that refuse one path give one line, the first one. When no command refuses a file, a
+/// Each finder runs, even after another one refuses a file, so that the lines of every command are
+/// there. When some command refuses a file, the answer is the lines of the commands in their order.
+/// Two commands that refuse one path give one line, the first one. When no command refuses a file, a
 /// file with a test whose path has a `\` is refused, and these lines are in the order of the paths.
 ///
 /// # Errors
 ///
 /// The lines for standard error, when there is no answer about the tests.
-pub fn read_tests(
+pub fn read_listings(
     folder: &Path,
     ids: &HashSet<&str>,
     finders: &[Finder],
-) -> Result<Tests, Vec<String>> {
+) -> Result<Vec<Listing>, Vec<String>> {
     let mut wrong: Wrong = Vec::new();
     let mut listings = Vec::new();
     for finder in finders {
@@ -147,29 +167,34 @@ pub fn read_tests(
             .collect();
         return Err(lines);
     }
-    let mut tests = Tests {
-        files: BTreeMap::new(),
-        places: BTreeMap::new(),
-    };
-    for listing in listings {
-        for requirement in listing.requirements {
-            let places = tests.places.entry(requirement.id).or_default();
-            for test in requirement.tests {
-                places.insert((test.path, test.line));
-            }
-        }
-        tests.files.extend(listing.files);
-    }
-    let backslashes: Vec<String> = tests
-        .files
-        .keys()
+    // The paths of all lists are sorted together, so that the lines have one order.
+    let backslashes: BTreeSet<&str> = listings
+        .iter()
+        .flat_map(|listing| listing.files.keys())
+        .map(String::as_str)
         .filter(|path| path.contains('\\'))
-        .map(|path| format!("{path}: the name has a backslash, and a list cannot hold it"))
         .collect();
     if !backslashes.is_empty() {
-        return Err(backslashes);
+        return Err(backslashes
+            .into_iter()
+            .map(|path| format!("{path}: the name has a backslash, and a list cannot hold it"))
+            .collect());
     }
-    Ok(tests)
+    Ok(listings)
+}
+
+/// Finds the tests and makes [`Tests`] from them: the first half, [`read_listings`], and then
+/// [`Tests::from_listings`].
+///
+/// # Errors
+///
+/// The lines for standard error, when there is no answer about the tests.
+pub fn read_tests(
+    folder: &Path,
+    ids: &HashSet<&str>,
+    finders: &[Finder],
+) -> Result<Tests, Vec<String>> {
+    read_listings(folder, ids, finders).map(Tests::from_listings)
 }
 
 /// The plugin of `chips approval`. It holds the finders of the build, which are the second parts of
