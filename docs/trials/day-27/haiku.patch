@@ -1,0 +1,706 @@
+From c5fa25dc3a8f51bfd91267844baacbd018daadde Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 21:13:20 +1100
+Subject: [PATCH] Day 27, try 1: chips check-run compares each receipt with the
+ report
+
+- chips-verdicts: a public verdicts function returns each requirement's
+  verdict as values, and the chips verdicts command prints them as before.
+- New crate chips-check-run: the command chips check-run <folder> <report>.
+  It reads the list once (chips-find fingerprints, chips-tests listing),
+  the verdicts, and the lock with chips-lock, which does not open signatures.
+  Each receipt gets a requirement, test or run finding, or a pass line.
+- Unit tests for the comparison order, and for a receipt that agrees.
+
+Checks run:
+- CHIPS_DAY=27 cargo test --offline -q -p chips --test days: pass
+- cargo test --offline -q -p chips --test days (all days): pass
+- cargo test --offline -q --workspace: pass
+- cargo fmt --check: pass
+- cargo clippy --offline --all-targets -- -D warnings: pass
+
+Not run here: the Linux-only cases (linux.sh) and the strace open count.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                        |  12 ++
+ crates/chips-check-run/Cargo.toml |  17 +++
+ crates/chips-check-run/src/lib.rs | 227 ++++++++++++++++++++++++++++++
+ crates/chips-verdicts/src/lib.rs  | 116 ++++++++++-----
+ crates/chips/Cargo.toml           |   1 +
+ crates/chips/src/main.rs          |   3 +-
+ 6 files changed, 343 insertions(+), 33 deletions(-)
+ create mode 100644 crates/chips-check-run/Cargo.toml
+ create mode 100644 crates/chips-check-run/src/lib.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 9ec97050..831c2f6a 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -71,6 +71,7 @@ dependencies = [
+  "chips-ask",
+  "chips-audits",
+  "chips-chain",
++ "chips-check-run",
+  "chips-core",
+  "chips-debts",
+  "chips-dotnet-tests",
+@@ -138,6 +139,17 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-check-run"
++version = "0.0.0"
++dependencies = [
++ "chips-find",
++ "chips-lock",
++ "chips-plugin",
++ "chips-tests",
++ "chips-verdicts",
++]
++
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
+diff --git a/crates/chips-check-run/Cargo.toml b/crates/chips-check-run/Cargo.toml
+new file mode 100644
+index 00000000..8ba530db
+--- /dev/null
++++ b/crates/chips-check-run/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "chips-check-run"
++description = "The command chips check-run: compares each receipt of the lock with the report of a test run"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-find = { path = "../chips-find" }
++chips-lock = { path = "../chips-lock" }
++chips-plugin = { path = "../chips-plugin" }
++chips-tests = { path = "../chips-tests" }
++chips-verdicts = { path = "../chips-verdicts" }
+diff --git a/crates/chips-check-run/src/lib.rs b/crates/chips-check-run/src/lib.rs
+new file mode 100644
+index 00000000..1c4abe40
+--- /dev/null
++++ b/crates/chips-check-run/src/lib.rs
+@@ -0,0 +1,227 @@
++//! The command `chips check-run <folder> <report>`: compares each receipt of the lock with the
++//! verdicts of the report of a test run, and names each point that does not agree. A person runs
++//! it before they sign. chips never opens a signature here, so a receipt with a broken signature
++//! gets the same answer as a signed one.
++//!
++//! Each file is opened one time: the requirements by `chips find`, the files of Gherkin by
++//! `chips tests`, the report by `chips verdicts`, and the lock by `chips save`'s reader.
++
++use chips_lock::{ReceiptValues, Stored, read_lock};
++use chips_plugin::{Exit, Plugin, report};
++use chips_verdicts::Verdict;
++use std::collections::{BTreeMap, HashMap, HashSet};
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips check-run <folder> <report>";
++
++/// The plugin of `chips check-run`.
++pub struct CheckRun;
++
++impl Plugin for CheckRun {
++    fn name(&self) -> &'static str {
++        "check-run"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Compare each receipt with the report of a test run, and name each point that does not agree"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, file] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        check_run(Path::new(folder), Path::new(file), out, err)
++    }
++}
++
++/// The lines of one comparison. They are kept apart, so that a no leaves standard output empty.
++#[derive(Default)]
++struct Lines {
++    /// One line for each receipt that agrees.
++    agreed: Vec<String>,
++    /// One line for each finding.
++    findings: Vec<String>,
++}
++
++/// Runs the steps of `chips check-run` in their order, and stops at the first one that goes wrong.
++/// The verdicts come before the lock, as the puzzle orders them, so each step reads only what the
++/// earlier ones have read.
++fn check_run(
++    folder: &Path,
++    file: &Path,
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    // The list of day 9 comes first, and its fingerprints are kept, so no requirement is read again.
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let listing = match chips_tests::tests_for(folder, &ids) {
++        Ok(listing) => listing,
++        Err(wrong) => {
++            let lines: Vec<String> = wrong.into_iter().map(|(_, line)| line).collect();
++            return report(err, &lines);
++        }
++    };
++    let verdicts = match chips_verdicts::verdicts(&listing, file) {
++        Ok(verdicts) => verdicts,
++        Err(lines) => return report(err, &lines),
++    };
++    let lock = read_lock(folder, &ids);
++    let problems: Vec<String> = lock.problems.into_iter().map(|(_, line)| line).collect();
++    if !problems.is_empty() {
++        return report(err, &problems);
++    }
++    if lock.docs.is_empty() {
++        let line = "chips.lock: there is no receipt to compare with the report".to_string();
++        return report(err, &[line]);
++    }
++    let fingerprints: HashMap<&str, &str> = rows
++        .iter()
++        .map(|row| (row.id.as_str(), row.sha256.as_str()))
++        .collect();
++    let lines = compare(&lock.docs, &fingerprints, &verdicts)?;
++    if lines.findings.is_empty() {
++        for line in &lines.agreed {
++            writeln!(out, "{line}")?;
++        }
++        return Ok(Exit::Pass);
++    }
++    for line in &lines.findings {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Fail)
++}
++
++/// Compares each receipt with the requirement of today and with its verdict. The receipts and the
++/// verdicts are both in the order of the bytes of the ids, so the lines come in that order too.
++/// A requirement with no receipt has no line, because nobody said `pass` for it.
++///
++/// # Errors
++///
++/// A receipt with no requirement in the list. The lock reader refuses such a file, so this is not
++/// reached in practice.
++fn compare(
++    receipts: &BTreeMap<String, Stored<ReceiptValues>>,
++    fingerprints: &HashMap<&str, &str>,
++    verdicts: &[(String, Verdict)],
++) -> io::Result<Lines> {
++    let mut lines = Lines::default();
++    for (id, verdict) in verdicts {
++        let Some(receipt) = receipts.get(id) else {
++            continue;
++        };
++        let before = lines.findings.len();
++        // The fingerprint of the requirement is the one that `find` read from the same bytes.
++        let today = *fingerprints
++            .get(id.as_str())
++            .ok_or_else(|| io::Error::other("a receipt has no requirement in the list"))?;
++        if receipt.values.requirement_sha256 != today {
++            lines.findings.push(format!(
++                "{id}: requirement: this is not the requirement of the receipt"
++            ));
++        }
++        match verdict {
++            Verdict::Untested => lines.findings.push(format!(
++                "{id}: test: no scenario has the tag of this requirement, so the report cannot show it"
++            )),
++            Verdict::Pass => {}
++            Verdict::Fail(failures) => {
++                for failure in failures {
++                    lines.findings.push(format!(
++                        "{id}: run: {}:{}  {}",
++                        failure.path, failure.line, failure.word
++                    ));
++                }
++            }
++        }
++        if lines.findings.len() == before {
++            lines.agreed.push(format!("{id}  pass"));
++        }
++    }
++    Ok(lines)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use chips_verdicts::Failure;
++
++    /// A receipt with the fingerprint `sha` of its requirement. Its other values do not matter here.
++    fn receipt(sha: &str) -> Stored<ReceiptValues> {
++        Stored {
++            bytes: Vec::new(),
++            values: ReceiptValues {
++                requirement_sha256: sha.to_string(),
++                build_sha256: String::new(),
++                verdict: "pass".to_string(),
++                tool: String::new(),
++                tool_version: String::new(),
++            },
++        }
++    }
++
++    #[test]
++    fn a_changed_requirement_comes_before_its_failed_run() {
++        // The requirement changed, and a test of it failed: two findings, in the order of the
++        // puzzle, and no line that says `pass`.
++        let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("old"))]);
++        let fingerprints = HashMap::from([("RQ-a", "new")]);
++        let verdicts = vec![(
++            "RQ-a".to_string(),
++            Verdict::Fail(vec![Failure {
++                path: "features/a.feature".to_string(),
++                line: 4,
++                word: "skipped",
++            }]),
++        )];
++        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        assert_eq!(
++            lines.findings,
++            vec![
++                "RQ-a: requirement: this is not the requirement of the receipt",
++                "RQ-a: run: features/a.feature:4  skipped",
++            ]
++        );
++        assert!(lines.agreed.is_empty());
++    }
++
++    #[test]
++    fn a_receipt_that_agrees_gets_a_pass_and_a_requirement_with_no_receipt_gets_nothing() {
++        let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
++        let fingerprints = HashMap::from([("RQ-a", "same"), ("RQ-b", "other")]);
++        let verdicts = vec![
++            ("RQ-a".to_string(), Verdict::Pass),
++            ("RQ-b".to_string(), Verdict::Untested),
++        ];
++        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        assert!(lines.findings.is_empty());
++        assert_eq!(lines.agreed, vec!["RQ-a  pass"]);
++    }
++
++    #[test]
++    fn a_requirement_without_a_test_is_a_test_finding() {
++        let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
++        let fingerprints = HashMap::from([("RQ-a", "same")]);
++        let verdicts = vec![("RQ-a".to_string(), Verdict::Untested)];
++        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        assert_eq!(
++            lines.findings,
++            vec![
++                "RQ-a: test: no scenario has the tag of this requirement, so the report cannot show it"
++            ]
++        );
++    }
++}
+diff --git a/crates/chips-verdicts/src/lib.rs b/crates/chips-verdicts/src/lib.rs
+index 825c1513..c5e3b273 100644
+--- a/crates/chips-verdicts/src/lib.rs
++++ b/crates/chips-verdicts/src/lib.rs
+@@ -1,11 +1,14 @@
+ //! The command `chips verdicts <folder> <report>`: reads the report that a test tool wrote, and
+ //! prints the verdict of each requirement of the list of `chips tests`. chips runs no test, and it
+ //! is never the judge: the word on each line comes from the report.
++//!
++//! `chips check-run` uses [`verdicts`] too, so that both commands read the report in one way.
+ 
+ mod messages;
+ mod verdict;
+ 
+ use chips_plugin::{Exit, Plugin, report};
++use chips_tests::Listing;
+ use messages::MAX_REPORT;
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -43,42 +46,91 @@ impl Plugin for Verdicts {
+             Ok(listing) => listing,
+             Err(lines) => return report(err, &lines),
+         };
+-        let shown = file.to_string_lossy();
+-        let bytes = match chips_core::file_bytes(Path::new(file), MAX_REPORT) {
+-            Ok(bytes) => bytes,
+-            Err(e) => {
+-                let line = format!("{shown}: cannot read the file: {e}");
+-                return report(err, &[line]);
+-            }
+-        };
+-        let parsed = match messages::read(&bytes) {
+-            Ok(parsed) => parsed,
+-            Err(refusal) => return report(err, &[refusal.message(&shown)]),
++        let answer = match verdicts(&listing, Path::new(file)) {
++            Ok(answer) => answer,
++            Err(lines) => return report(err, &lines),
+         };
+-        let mut checked = Checked::new(&parsed, &listing.files);
+-        for req in &listing.requirements {
+-            if req.tests.is_empty() {
+-                writeln!(out, "{}", req.id)?;
+-                continue;
+-            }
+-            let mut failed = false;
+-            for test in &req.tests {
+-                if let Some(word) = checked.test(&test.path, test.line) {
+-                    failed = true;
+-                    writeln!(
+-                        out,
+-                        "{}  fail  {}:{}  {}",
+-                        req.id,
+-                        test.path,
+-                        test.line,
+-                        word.name()
+-                    )?;
++        for (id, verdict) in &answer {
++            match verdict {
++                Verdict::Untested => writeln!(out, "{id}")?,
++                Verdict::Pass => writeln!(out, "{id}  pass")?,
++                Verdict::Fail(failures) => {
++                    for failure in failures {
++                        writeln!(
++                            out,
++                            "{id}  fail  {}:{}  {}",
++                            failure.path, failure.line, failure.word
++                        )?;
++                    }
+                 }
+             }
+-            if !failed {
+-                writeln!(out, "{}  pass", req.id)?;
+-            }
+         }
+         Ok(Exit::Pass)
+     }
+ }
++
++/// The verdict of one requirement, from the report of a test run.
++#[derive(Debug, PartialEq, Eq)]
++pub enum Verdict {
++    /// No test names the requirement, so the report cannot show it.
++    Untested,
++    /// Each test of the requirement passed.
++    Pass,
++    /// Each test that did not pass, in the order of the list.
++    Fail(Vec<Failure>),
++}
++
++/// One test that did not pass: its place in the list, and the word of its verdict.
++#[derive(Debug, PartialEq, Eq)]
++pub struct Failure {
++    /// The path of the file of the test, such as `features/house.feature`.
++    pub path: String,
++    /// The number of the line of the test, from 1.
++    pub line: usize,
++    /// The word of the verdict, in small letters, such as `skipped`.
++    pub word: &'static str,
++}
++
++/// The verdict of each requirement of `listing`, in the order of the list, from the report in
++/// `file`. The report is read once, and each file of the list is compared with it.
++///
++/// # Errors
++///
++/// The lines for standard error, when the report cannot be read or is not a report of the tool.
++pub fn verdicts(listing: &Listing, file: &Path) -> Result<Vec<(String, Verdict)>, Vec<String>> {
++    let shown = file.to_string_lossy();
++    let bytes = match chips_core::file_bytes(file, MAX_REPORT) {
++        Ok(bytes) => bytes,
++        Err(e) => return Err(vec![format!("{shown}: cannot read the file: {e}")]),
++    };
++    let parsed = messages::read(&bytes).map_err(|refusal| vec![refusal.message(&shown)])?;
++    let mut checked = Checked::new(&parsed, &listing.files);
++    let answer = listing
++        .requirements
++        .iter()
++        .map(|req| {
++            let verdict = if req.tests.is_empty() {
++                Verdict::Untested
++            } else {
++                let failures: Vec<Failure> = req
++                    .tests
++                    .iter()
++                    .filter_map(|test| {
++                        checked.test(&test.path, test.line).map(|word| Failure {
++                            path: test.path.clone(),
++                            line: test.line,
++                            word: word.name(),
++                        })
++                    })
++                    .collect();
++                if failures.is_empty() {
++                    Verdict::Pass
++                } else {
++                    Verdict::Fail(failures)
++                }
++            };
++            (req.id.clone(), verdict)
++        })
++        .collect();
++    Ok(answer)
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index a4ebc475..bf61f74c 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -16,6 +16,7 @@ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
+ chips-gate = { path = "../chips-gate" }
+ chips-chain = { path = "../chips-chain" }
++chips-check-run = { path = "../chips-check-run" }
+ chips-waivers = { path = "../chips-waivers" }
+ chips-debts = { path = "../chips-debts" }
+ chips-approvals = { path = "../chips-approvals" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 3ba10fe5..bae7f567 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -34,7 +34,7 @@ fn main() -> ExitCode {
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 29] = [
++    let plugins: [&dyn Plugin; 30] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -47,6 +47,7 @@ fn main() -> ExitCode {
+         &chips_lock::Save,
+         &chips_gate::Gate,
+         &chips_chain::Chain,
++        &chips_check_run::CheckRun,
+         &chips_waivers::GateWithWaivers,
+         &full_gate,
+         &chips_tests::Tests,
+-- 
+2.45.1.windows.1
+
+From 1e5a021d126944e0df08a4f56642101a8f67048d Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 21:30:58 +1100
+Subject: [PATCH] Day 27, try 2: repairs to the comments and the comparison of
+ chips check-run
+
+- compare takes the rows and pairs them with the verdicts by position,
+  so it has no error branch. The comment says why the ids line up:
+  chips-find sorts its rows by id and refuses two files with one id,
+  and chips-tests gives one requirement for each id, in the same order.
+- The doc comment of check_run gives the true reason for the order of
+  the steps: a folder or a report with no verdicts says nothing about
+  the lock (RQ-check-run-needs-the-verdicts).
+- The crate comment names chips-lock for the lock, instead of a save.
+- Unit tests build their rows with a helper, and need no unwrap.
+
+Checks run:
+- cargo test --offline -q -p chips --test days (all days): pass
+- cargo test --offline -q --workspace: pass
+- cargo test --offline -q -p chips-check-run: 3 passed
+- cargo fmt --check: pass
+- cargo clippy --offline --all-targets -- -D warnings: pass
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-check-run/src/lib.rs | 68 ++++++++++++++++---------------
+ 1 file changed, 36 insertions(+), 32 deletions(-)
+
+diff --git a/crates/chips-check-run/src/lib.rs b/crates/chips-check-run/src/lib.rs
+index 1c4abe40..34fc8dd8 100644
+--- a/crates/chips-check-run/src/lib.rs
++++ b/crates/chips-check-run/src/lib.rs
+@@ -4,12 +4,13 @@
+ //! gets the same answer as a signed one.
+ //!
+ //! Each file is opened one time: the requirements by `chips find`, the files of Gherkin by
+-//! `chips tests`, the report by `chips verdicts`, and the lock by `chips save`'s reader.
++//! `chips tests`, the report by `chips verdicts`, and the lock by `chips-lock`.
+ 
++use chips_find::Row;
+ use chips_lock::{ReceiptValues, Stored, read_lock};
+ use chips_plugin::{Exit, Plugin, report};
+ use chips_verdicts::Verdict;
+-use std::collections::{BTreeMap, HashMap, HashSet};
++use std::collections::{BTreeMap, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -54,20 +55,21 @@ struct Lines {
+ }
+ 
+ /// Runs the steps of `chips check-run` in their order, and stops at the first one that goes wrong.
+-/// The verdicts come before the lock, as the puzzle orders them, so each step reads only what the
+-/// earlier ones have read.
++/// The verdicts come before the lock, as RQ-check-run-needs-the-verdicts says: a folder or a
++/// report with no verdicts says nothing about the lock, so the lock is not read then.
+ fn check_run(
+     folder: &Path,
+     file: &Path,
+     out: &mut dyn Write,
+     err: &mut dyn Write,
+ ) -> io::Result<Exit> {
+-    // The list of day 9 comes first, and its fingerprints are kept, so no requirement is read again.
++    // The list of day 9 comes first. Its rows are kept, so no requirement is read again.
+     let rows = match chips_find::find(folder) {
+         Ok(rows) => rows,
+         Err(lines) => return report(err, &lines),
+     };
+     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    // The tests are read from the features only, so no requirement is read a second time.
+     let listing = match chips_tests::tests_for(folder, &ids) {
+         Ok(listing) => listing,
+         Err(wrong) => {
+@@ -88,11 +90,7 @@ fn check_run(
+         let line = "chips.lock: there is no receipt to compare with the report".to_string();
+         return report(err, &[line]);
+     }
+-    let fingerprints: HashMap<&str, &str> = rows
+-        .iter()
+-        .map(|row| (row.id.as_str(), row.sha256.as_str()))
+-        .collect();
+-    let lines = compare(&lock.docs, &fingerprints, &verdicts)?;
++    let lines = compare(&lock.docs, &rows, &verdicts);
+     if lines.findings.is_empty() {
+         for line in &lines.agreed {
+             writeln!(out, "{line}")?;
+@@ -105,30 +103,25 @@ fn check_run(
+     Ok(Exit::Fail)
+ }
+ 
+-/// Compares each receipt with the requirement of today and with its verdict. The receipts and the
+-/// verdicts are both in the order of the bytes of the ids, so the lines come in that order too.
+-/// A requirement with no receipt has no line, because nobody said `pass` for it.
+-///
+-/// # Errors
+-///
+-/// A receipt with no requirement in the list. The lock reader refuses such a file, so this is not
+-/// reached in practice.
++/// Compares each receipt with the requirement of today and with its verdict. The lines come in the
++/// order of the bytes of the ids. A requirement with no receipt has no line, because nobody said
++/// `pass` for it.
+ fn compare(
+     receipts: &BTreeMap<String, Stored<ReceiptValues>>,
+-    fingerprints: &HashMap<&str, &str>,
++    rows: &[Row],
+     verdicts: &[(String, Verdict)],
+-) -> io::Result<Lines> {
++) -> Lines {
++    // The rows and the verdicts are paired by position, and each pair has the same id. `chips-find`
++    // sorts its rows by id, and it refuses two files with one id. `chips-tests` gives one
++    // requirement for each id of that list, and sorts them by the bytes of the ids, as `find` does.
+     let mut lines = Lines::default();
+-    for (id, verdict) in verdicts {
++    for (row, (id, verdict)) in rows.iter().zip(verdicts) {
+         let Some(receipt) = receipts.get(id) else {
+             continue;
+         };
+         let before = lines.findings.len();
+         // The fingerprint of the requirement is the one that `find` read from the same bytes.
+-        let today = *fingerprints
+-            .get(id.as_str())
+-            .ok_or_else(|| io::Error::other("a receipt has no requirement in the list"))?;
+-        if receipt.values.requirement_sha256 != today {
++        if receipt.values.requirement_sha256 != row.sha256 {
+             lines.findings.push(format!(
+                 "{id}: requirement: this is not the requirement of the receipt"
+             ));
+@@ -151,13 +144,14 @@ fn compare(
+             lines.agreed.push(format!("{id}  pass"));
+         }
+     }
+-    Ok(lines)
++    lines
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+     use chips_verdicts::Failure;
++    use std::path::PathBuf;
+ 
+     /// A receipt with the fingerprint `sha` of its requirement. Its other values do not matter here.
+     fn receipt(sha: &str) -> Stored<ReceiptValues> {
+@@ -173,12 +167,22 @@ mod tests {
+         }
+     }
+ 
++    /// A row of the list with the id `id` and the fingerprint `sha`. Its path does not matter here.
++    fn row(id: &str, sha: &str) -> Row {
++        Row {
++            id: id.to_string(),
++            path: format!("docs/{id}.md"),
++            sha256: sha.to_string(),
++            disk: PathBuf::new(),
++        }
++    }
++
+     #[test]
+     fn a_changed_requirement_comes_before_its_failed_run() {
+         // The requirement changed, and a test of it failed: two findings, in the order of the
+         // puzzle, and no line that says `pass`.
+         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("old"))]);
+-        let fingerprints = HashMap::from([("RQ-a", "new")]);
++        let rows = vec![row("RQ-a", "new")];
+         let verdicts = vec![(
+             "RQ-a".to_string(),
+             Verdict::Fail(vec![Failure {
+@@ -187,7 +191,7 @@ mod tests {
+                 word: "skipped",
+             }]),
+         )];
+-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        let lines = compare(&receipts, &rows, &verdicts);
+         assert_eq!(
+             lines.findings,
+             vec![
+@@ -201,12 +205,12 @@ mod tests {
+     #[test]
+     fn a_receipt_that_agrees_gets_a_pass_and_a_requirement_with_no_receipt_gets_nothing() {
+         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
+-        let fingerprints = HashMap::from([("RQ-a", "same"), ("RQ-b", "other")]);
++        let rows = vec![row("RQ-a", "same"), row("RQ-b", "other")];
+         let verdicts = vec![
+             ("RQ-a".to_string(), Verdict::Pass),
+             ("RQ-b".to_string(), Verdict::Untested),
+         ];
+-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        let lines = compare(&receipts, &rows, &verdicts);
+         assert!(lines.findings.is_empty());
+         assert_eq!(lines.agreed, vec!["RQ-a  pass"]);
+     }
+@@ -214,9 +218,9 @@ mod tests {
+     #[test]
+     fn a_requirement_without_a_test_is_a_test_finding() {
+         let receipts = BTreeMap::from([("RQ-a".to_string(), receipt("same"))]);
+-        let fingerprints = HashMap::from([("RQ-a", "same")]);
++        let rows = vec![row("RQ-a", "same")];
+         let verdicts = vec![("RQ-a".to_string(), Verdict::Untested)];
+-        let lines = compare(&receipts, &fingerprints, &verdicts).unwrap();
++        let lines = compare(&receipts, &rows, &verdicts);
+         assert_eq!(
+             lines.findings,
+             vec![
+-- 
+2.45.1.windows.1
+
