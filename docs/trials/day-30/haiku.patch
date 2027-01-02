@@ -1,0 +1,686 @@
+From bce947714199765e2fdb8059c53acee148f16cfe Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sun, 3 Jan 2027 05:36:34 +1100
+Subject: [PATCH] Day 30, try 1: the full gate asks how each requirement is
+ shown
+
+The gate question of the folder chips.byhand, in chips-shown, asks each requirement for a test or a
+file by hand. Its finding and its yes lines are the ones of chips shown, and the two use one rule
+and one finding text. chips-approvals gives the tests to both questions through a store that reads
+them one time, and the full gate leaves out a test line that an earlier question already gave.
+
+Checks run, all green: cargo test --offline -q -p chips --test days (all days, CHIPS_DAY=30 first),
+cargo test --offline -q --workspace, cargo fmt --check, cargo clippy --offline --all-targets -- -D warnings.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-approvals/src/lib.rs | 86 ++++++++++++++++++++++++++---
+ crates/chips-full-gate/src/lib.rs | 30 +++++++++++
+ crates/chips-shown/src/lib.rs     | 90 ++++++++++++++++++++++++++++---
+ crates/chips/src/main.rs          | 10 ++--
+ 4 files changed, 199 insertions(+), 17 deletions(-)
+
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index 138bcd72..1339b4ae 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -13,6 +13,7 @@ use chips_gate::check_signed;
+ use chips_lock::{Kind, read_folder, read_signatures};
+ use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
+ use chips_tests::{Finder, Listing, Wrong};
++use std::cell::OnceCell;
+ use std::collections::{BTreeMap, BTreeSet, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+@@ -260,12 +261,48 @@ impl Plugin for Approval<'_> {
+     }
+ }
+ 
++/// The tests of the list, read at most one time for the gate questions of one run. The first
++/// question that asks gets the result, and each later one gets the same result, so a file with a
++/// test is opened one time, and a refused test has its line one time.
++///
++/// Every question of one run gets the same folder and the same ids, so the result of the first
++/// question is right for all of them.
++pub struct SharedTests<'a> {
++    /// The second parts of the commands that find tests, in the order of the build.
++    finders: &'a [Finder],
++    /// The result of the first read, or nothing when no question has asked yet.
++    read: OnceCell<Result<Tests, Vec<String>>>,
++}
++
++impl<'a> SharedTests<'a> {
++    /// A store for the tests that these finders find. Nothing is read yet.
++    pub fn new(finders: &'a [Finder]) -> Self {
++        Self {
++            finders,
++            read: OnceCell::new(),
++        }
++    }
++
++    /// The tests of the list, as [`read_tests`] gives them. The first call reads them, and a later
++    /// call gives the same answer without opening a file again.
++    ///
++    /// # Errors
++    ///
++    /// The lines for standard error, when there is no answer about the tests.
++    pub fn get(&self, folder: &Path, ids: &HashSet<&str>) -> Result<&Tests, &[String]> {
++        self.read
++            .get_or_init(|| read_tests(folder, ids, self.finders))
++            .as_ref()
++            .map_err(Vec::as_slice)
++    }
++}
++
+ /// The gate question of the folder `chips.approvals`. When there is such a folder, each requirement
+ /// needs an approval whose two fingerprints are those of today, and whose signature a listed person
+ /// made for the purpose `chips-approval`.
+ pub struct Approvals<'a> {
+-    /// The second parts of the commands that find tests, in the order of the build.
+-    pub finders: &'a [Finder],
++    /// The tests of the list, which the build shares with the other gate questions that need them.
++    pub tests: &'a SharedTests<'a>,
+ }
+ 
+ impl GateQuestion for Approvals<'_> {
+@@ -290,10 +327,10 @@ impl GateQuestion for Approvals<'_> {
+         }
+         let signatures = read_signatures(&mut folder);
+         let mut unclear: Vec<String> = folder.problems.into_iter().map(|(_, line)| line).collect();
+-        let tests = match read_tests(input.folder, &ids, self.finders) {
++        let tests = match self.tests.get(input.folder, &ids) {
+             Ok(tests) => tests,
+             Err(lines) => {
+-                unclear.extend(lines);
++                unclear.extend(lines.iter().cloned());
+                 return Answer {
+                     unclear,
+                     ..Answer::default()
+@@ -375,6 +412,30 @@ mod tests {
+     use chips_tests::{Listing, Test};
+     use std::fs;
+     use std::path::PathBuf;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    /// The number of times that [`counting`] has run. Only one test uses it.
++    static READS: AtomicUsize = AtomicUsize::new(0);
++
++    /// A finder that counts its reads, and finds no tests.
++    fn counting(folder: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
++        READS.fetch_add(1, Ordering::SeqCst);
++        no_tests(folder, ids)
++    }
++
++    #[test]
++    fn the_shared_tests_are_read_one_time_for_all_the_questions() {
++        // Two questions ask for the tests of one run: the finder runs once, and both get its answer.
++        let folder = test_folder("shared-once");
++        let finders: [Finder; 1] = [counting];
++        let shared = SharedTests::new(&finders);
++        let ids: HashSet<&str> = ["RQ-one-door"].into_iter().collect();
++        let before = READS.load(Ordering::SeqCst);
++        let first = shared.get(&folder, &ids).ok().unwrap();
++        let second = shared.get(&folder, &ids).ok().unwrap();
++        assert!(!first.has_test("RQ-one-door") && !second.has_test("RQ-one-door"));
++        assert_eq!(READS.load(Ordering::SeqCst) - before, 1);
++    }
+ 
+     #[test]
+     fn a_folder_that_cannot_be_listed_is_an_unclear_line_and_never_no_approval() {
+@@ -383,7 +444,10 @@ mod tests {
+         let folder = test_folder("not-listed").join("no-such-folder");
+         let finders: [Finder; 1] = [no_tests];
+         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+-        let answer = Approvals { finders: &finders }.ask(&input(&folder, &requirements));
++        let answer = Approvals {
++            tests: &SharedTests::new(&finders),
++        }
++        .ask(&input(&folder, &requirements));
+         assert!(
+             answer.findings.is_empty() && answer.yes.is_empty(),
+             "{answer:?}"
+@@ -553,7 +617,9 @@ mod tests {
+         let folder = test_folder("no-folder");
+         let finders: [Finder; 1] = [must_not_run];
+         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+-        let question = Approvals { finders: &finders };
++        let question = Approvals {
++            tests: &SharedTests::new(&finders),
++        };
+         assert_eq!(
+             question.ask(&input(&folder, &requirements)),
+             Answer::default()
+@@ -566,7 +632,9 @@ mod tests {
+         fs::create_dir(folder.join("chips.approvals")).unwrap();
+         let finders: [Finder; 1] = [no_tests];
+         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+-        let question = Approvals { finders: &finders };
++        let question = Approvals {
++            tests: &SharedTests::new(&finders),
++        };
+         let answer = question.ask(&input(&folder, &requirements));
+         assert_eq!(
+             answer.findings,
+@@ -591,7 +659,9 @@ mod tests {
+         fs::write(approvals.join("RQ-one-door.txt"), text).unwrap();
+         let finders: [Finder; 1] = [no_tests];
+         let requirements = [requirement("RQ-one-door", &"0".repeat(64))];
+-        let question = Approvals { finders: &finders };
++        let question = Approvals {
++            tests: &SharedTests::new(&finders),
++        };
+         let answer = question.ask(&input(&folder, &requirements));
+         assert_eq!(
+             answer.findings,
+diff --git a/crates/chips-full-gate/src/lib.rs b/crates/chips-full-gate/src/lib.rs
+index 1bd0822e..acabebe2 100644
+--- a/crates/chips-full-gate/src/lib.rs
++++ b/crates/chips-full-gate/src/lib.rs
+@@ -129,8 +129,13 @@ fn gate(
+     // then the build, then the list of signers.
+     let mut wrong = files.problems();
+     let mut asked = Vec::new();
++    // Two questions can name the same wrong test, because they share the tests. Its line comes
++    // from the first question that gives it, and a later one leaves it out.
++    let mut given: HashSet<String> = HashSet::new();
+     for question in questions {
+         let mut answer = question.ask(&input);
++        answer.unclear.retain(|line| !given.contains(line));
++        given.extend(answer.unclear.iter().cloned());
+         wrong.append(&mut answer.unclear);
+         asked.push((question.folder(), answer));
+     }
+@@ -505,6 +510,31 @@ mod tests {
+         assert!(findings.is_empty());
+     }
+ 
++    #[test]
++    fn a_wrong_test_that_two_questions_name_has_one_line() {
++        // The approvals and the files by hand both read the tests, so both name the same wrong
++        // test. The line comes once, and the other line of the second question stays.
++        let test = "features/z.feature:7: the tag is wrong".to_string();
++        let first = Fake(
++            "chips.first",
++            Answer {
++                unclear: vec![test.clone()],
++                ..Answer::default()
++            },
++        );
++        let second = Fake(
++            "chips.second",
++            Answer {
++                unclear: vec![test.clone(), "chips.second/x: not a file".into()],
++                ..Answer::default()
++            },
++        );
++        let (exit, out, err) = run_with("unclear-twice", &[&first, &second]);
++        assert_eq!(exit, Exit::Error);
++        assert_eq!(out, "");
++        assert_eq!(err, format!("{test}\nchips.second/x: not a file\n"));
++    }
++
+     #[test]
+     fn a_line_of_yes_for_an_id_that_is_not_in_the_list_is_a_no() {
+         let found = all_yes(&[("RQ-a", "ana")]);
+diff --git a/crates/chips-shown/src/lib.rs b/crates/chips-shown/src/lib.rs
+index 7f3e022e..f6085b4f 100644
+--- a/crates/chips-shown/src/lib.rs
++++ b/crates/chips-shown/src/lib.rs
+@@ -8,10 +8,10 @@
+ //! command that finds tests. So the lines are those of `chips tests`, `chips rust-tests`,
+ //! `chips dotnet-tests` and `chips python-tests`.
+ 
+-use chips_approvals::read_listings;
++use chips_approvals::{SharedTests, read_listings};
+ use chips_core::{BY_HAND_MAX, Refusal, read_by_hand};
+ use chips_lock::{Kind, read_folder};
+-use chips_plugin::{Exit, Plugin, report};
++use chips_plugin::{Answer, Exit, GateQuestion, Input, Line, Plugin, report};
+ use chips_tests::Finder;
+ use std::collections::{BTreeMap, HashSet};
+ use std::ffi::OsString;
+@@ -21,6 +21,17 @@ use std::path::Path;
+ /// The words of the command line, as the help and the usage show them.
+ const USAGE: &str = "chips shown <folder>";
+ 
++/// The words after the id of a requirement with neither a test nor a file by hand. The command and
++/// the gate question both print it, so the two never differ.
++const NOT_SHOWN: &str =
++    "shown: no test has its tag, and no file in chips.byhand says how to show it";
++
++/// Whether a test or a file by hand shows a requirement. The command and the gate question both
++/// ask this, so they agree about each requirement.
++pub fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
++    has_test || has_file_by_hand
++}
++
+ /// The kind of the folder `chips.byhand`: one file by hand for each requirement, with no signature.
+ const BY_HAND: Kind<ByHandValues> = Kind {
+     name: "chips.byhand",
+@@ -113,10 +124,8 @@ impl Plugin for Shown<'_> {
+         for row in &rows {
+             let id = row.id.as_str();
+             let hand = by_hand.docs.get(id);
+-            if !test_lines.contains_key(id) && hand.is_none() {
+-                neither.push(format!(
+-                    "{id}: shown: no test has its tag, and no file in chips.byhand says how to show it"
+-                ));
++            if !is_shown(test_lines.contains_key(id), hand.is_some()) {
++                neither.push(format!("{id}: {NOT_SHOWN}"));
+                 continue;
+             }
+             shown.extend(test_lines.get(id).into_iter().flatten().cloned());
+@@ -137,6 +146,75 @@ impl Plugin for Shown<'_> {
+     }
+ }
+ 
++/// The gate question of the folder `chips.byhand`. Each requirement needs a test with its tag or a
++/// file by hand, and each file by hand is a line of a yes. It reads the tests through the store of
++/// the build, so the tests are read one time for all the gate questions.
++pub struct HowShown<'a> {
++    /// The tests of the list, which the approvals read too.
++    pub tests: &'a SharedTests<'a>,
++}
++
++impl GateQuestion for HowShown<'_> {
++    fn folder(&self) -> &'static str {
++        BY_HAND.name
++    }
++
++    /// Reads the folder, then the tests. A wrong test and a wrong file by hand are both in
++    /// `unclear`, because the full gate names all of them. Otherwise each requirement with neither
++    /// is a finding, and each file by hand is a line of a yes.
++    fn ask(&self, input: &Input<'_>) -> Answer {
++        let ids: HashSet<&str> = input
++            .requirements
++            .iter()
++            .map(|req| req.id.as_str())
++            .collect();
++        let by_hand = read_folder(input.folder, &BY_HAND, &ids);
++        if !by_hand.present {
++            return Answer::default();
++        }
++        let mut unclear = Vec::new();
++        let tests = match self.tests.get(input.folder, &ids) {
++            Ok(tests) => Some(tests),
++            Err(lines) => {
++                unclear.extend(lines.iter().cloned());
++                None
++            }
++        };
++        unclear.extend(by_hand.problems.into_iter().map(|(_, line)| line));
++        let tests = match tests {
++            Some(tests) if unclear.is_empty() => tests,
++            _ => {
++                return Answer {
++                    unclear,
++                    ..Answer::default()
++                };
++            }
++        };
++        let (mut findings, mut yes) = (Vec::new(), Vec::new());
++        for req in input.requirements {
++            let id = req.id.as_str();
++            let hand = by_hand.docs.get(id);
++            if !is_shown(tests.has_test(id), hand.is_some()) {
++                findings.push(Line {
++                    id: id.to_string(),
++                    text: NOT_SHOWN.to_string(),
++                });
++            }
++            if let Some(stored) = hand {
++                yes.push(Line {
++                    id: id.to_string(),
++                    text: format!("by hand: {}", stored.values.how),
++                });
++            }
++        }
++        Answer {
++            unclear,
++            findings,
++            yes,
++        }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 2cc95392..ebab12fc 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,7 +13,8 @@ use chips_plugin::{GateQuestion, Plugin};
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    // The second part of each command that finds tests. The approvals read the tests through these,
++    // The second part of each command that finds tests. The approvals and the files by hand read the
++    // tests through these,
+     // so a new language needs its entry here as well, or its tests are missing from each approval.
+     let finders: [chips_tests::Finder; 4] = [
+         chips_tests::tests_for,
+@@ -21,7 +22,10 @@ fn main() -> ExitCode {
+         chips_dotnet_tests::tests_for,
+         chips_python_tests::tests_for,
+     ];
+-    let approvals = chips_approvals::Approvals { finders: &finders };
++    // The tests are read one time, and the two gate questions that need them share the result.
++    let tests = chips_approvals::SharedTests::new(&finders);
++    let approvals = chips_approvals::Approvals { tests: &tests };
++    let how_shown = chips_shown::HowShown { tests: &tests };
+     let approval = chips_approvals::Approval { finders: &finders };
+     let trace = chips_trace::Trace { finders: &finders };
+     let check_trace = chips_trace::CheckTrace { finders: &finders };
+@@ -31,7 +35,7 @@ fn main() -> ExitCode {
+     let audit = chips_audits::Audit { finders: &finders };
+     let shown = chips_shown::Shown { finders: &finders };
+     // The gate questions of this build. The full gate asks each one before it answers.
+-    let questions: [&dyn GateQuestion; 2] = [&chips_debts::Debts, &approvals];
++    let questions: [&dyn GateQuestion; 3] = [&chips_debts::Debts, &approvals, &how_shown];
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-- 
+2.45.1.windows.1
+
+From c783c159e7ff873dc97cc4769088980a9b5e333e Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sun, 3 Jan 2027 05:57:00 +1100
+Subject: [PATCH] Day 30, try 2: tests for the files by hand gate question, and
+ comment repairs
+
+Add unit tests of HowShown::ask: no folder reads no test, an empty folder gives the finding for a
+requirement with neither, a wrong test and a wrong file by hand are both unclear with the test
+first, and a test with a file by hand gives only the line by hand. Each rule was broken once to
+see its test fail, and put back.
+
+Make is_shown private. Name the gate question in the module doc and in the description of
+chips-shown. Return an empty unclear list from the last return of ask. Make the comments of the
+finders, of SharedTests and of Answer::unclear say what they do.
+
+Checks run, all green: cargo fmt --check, cargo clippy --offline --all-targets -- -D warnings,
+cargo test --offline -q --workspace (229 unit tests passed), cargo test --offline -q -p chips
+--test days (all days, exit 0).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-approvals/src/lib.rs |   3 +-
+ crates/chips-plugin/src/lib.rs    |   2 +
+ crates/chips-shown/Cargo.toml     |   2 +-
+ crates/chips-shown/src/lib.rs     | 187 ++++++++++++++++++++++++++++--
+ crates/chips/src/main.rs          |   6 +-
+ 5 files changed, 188 insertions(+), 12 deletions(-)
+
+diff --git a/crates/chips-approvals/src/lib.rs b/crates/chips-approvals/src/lib.rs
+index 1339b4ae..b25c942c 100644
+--- a/crates/chips-approvals/src/lib.rs
++++ b/crates/chips-approvals/src/lib.rs
+@@ -263,7 +263,8 @@ impl Plugin for Approval<'_> {
+ 
+ /// The tests of the list, read at most one time for the gate questions of one run. The first
+ /// question that asks gets the result, and each later one gets the same result, so a file with a
+-/// test is opened one time, and a refused test has its line one time.
++/// test is opened one time. Each question gets the same lines for a refused test, and the full gate
++/// prints each of them one time.
+ ///
+ /// Every question of one run gets the same folder and the same ids, so the result of the first
+ /// question is right for all of them.
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index bacb311f..29580539 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -65,6 +65,8 @@ pub struct Answer {
+     /// The full gate does not sort these lines. It puts the lines of each question after those of
+     /// the question before, in the order of the list of the build, and it keeps the order that each
+     /// question gives. So a question gives its lines in the order that its output needs.
++    /// The full gate also leaves out a line that an earlier gate question gave, so that one wrong
++    /// file has one line, even when two questions read it.
+     pub unclear: Vec<String>,
+     /// Each point that makes the answer no, by the id of its requirement.
+     pub findings: Vec<Line>,
+diff --git a/crates/chips-shown/Cargo.toml b/crates/chips-shown/Cargo.toml
+index a2f5eb85..619f1e39 100644
+--- a/crates/chips-shown/Cargo.toml
++++ b/crates/chips-shown/Cargo.toml
+@@ -1,6 +1,6 @@
+ [package]
+ name = "chips-shown"
+-description = "The command chips shown: for each requirement, its tests and its file by hand; it names each one with neither"
++description = "The command chips shown and the gate question of the folder chips.byhand: for each requirement, its tests and its file by hand; it names each one with neither"
+ version.workspace = true
+ edition.workspace = true
+ publish.workspace = true
+diff --git a/crates/chips-shown/src/lib.rs b/crates/chips-shown/src/lib.rs
+index f6085b4f..3d057596 100644
+--- a/crates/chips-shown/src/lib.rs
++++ b/crates/chips-shown/src/lib.rs
+@@ -1,8 +1,8 @@
+-//! The command `chips shown <folder>`: for each requirement, its tests and its file by hand. A test
+-//! is a scenario, function or method whose tag or marker names the requirement. A file by hand is
+-//! `chips.byhand/<id>.txt`, which a person wrote. A requirement with neither is named, and chips
+-//! ends with 1. chips reads the requirements, the tags and the files by hand. It runs no test and
+-//! reads no receipt.
++//! The command `chips shown <folder>` and the gate question of the folder `chips.byhand`: for each
++//! requirement, its tests and its file by hand. A test is a scenario, function or method whose tag
++//! or marker names the requirement. A file by hand is `chips.byhand/<id>.txt`, which a person
++//! wrote. A requirement with neither is named, and chips ends with 1. chips reads the requirements,
++//! the tags and the files by hand. It runs no test and reads no receipt.
+ //!
+ //! The tests come from [`chips_approvals::read_listings`], which runs the second part of each
+ //! command that finds tests. So the lines are those of `chips tests`, `chips rust-tests`,
+@@ -28,7 +28,7 @@ const NOT_SHOWN: &str =
+ 
+ /// Whether a test or a file by hand shows a requirement. The command and the gate question both
+ /// ask this, so they agree about each requirement.
+-pub fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
++fn is_shown(has_test: bool, has_file_by_hand: bool) -> bool {
+     has_test || has_file_by_hand
+ }
+ 
+@@ -208,7 +208,7 @@ impl GateQuestion for HowShown<'_> {
+             }
+         }
+         Answer {
+-            unclear,
++            unclear: Vec::new(),
+             findings,
+             yes,
+         }
+@@ -307,3 +307,176 @@ mod tests {
+         assert!(err.is_empty());
+     }
+ }
++
++#[cfg(test)]
++mod gate_tests {
++    use super::*;
++    use chips_plugin::Requirement;
++    use chips_tests::{Listing, Test, Wrong};
++    use std::fs;
++    use std::path::PathBuf;
++
++    /// A folder for one test of the gate question, below the target folder of this build. It is
++    /// made empty first, and the folder `chips.byhand` is not made.
++    fn test_folder(name: &str) -> PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shown-gate-tests");
++        let folder = folder.join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    /// A requirement of the list. Its fingerprint is not read by this question.
++    fn requirement(id: &str) -> Requirement {
++        Requirement {
++            id: id.into(),
++            sha256: "0".repeat(64),
++        }
++    }
++
++    fn input<'a>(folder: &'a Path, requirements: &'a [Requirement]) -> Input<'a> {
++        Input {
++            folder,
++            requirements,
++            signers: &[],
++            today: b"2027-03-01",
++        }
++    }
++
++    fn line(id: &str, text: &str) -> Line {
++        Line {
++            id: id.into(),
++            text: text.into(),
++        }
++    }
++
++    /// A finder that finds no test for any requirement.
++    fn no_tests(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
++        Ok(Listing {
++            requirements: ids
++                .iter()
++                .map(|id| chips_tests::Requirement {
++                    id: id.to_string(),
++                    tests: Vec::new(),
++                })
++                .collect(),
++            files: BTreeMap::new(),
++        })
++    }
++
++    /// A finder that finds one test of `RQ-exit-sign`, and none of the other requirements.
++    fn one_test(_: &Path, ids: &HashSet<&str>) -> Result<Listing, Wrong> {
++        let mut listing = no_tests(Path::new("."), ids)?;
++        for req in &mut listing.requirements {
++            if req.id == "RQ-exit-sign" {
++                req.tests.push(Test {
++                    path: "features/sign.feature".into(),
++                    line: 7,
++                });
++            }
++        }
++        Ok(listing)
++    }
++
++    /// A finder that refuses one test file with one line for standard error.
++    fn wrong_test(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        Err(vec![(
++            "features/z.feature:7".into(),
++            "features/z.feature:7: the tag is wrong".into(),
++        )])
++    }
++
++    /// A finder that must not run. A question that reads the tests with no folder breaks here.
++    fn must_not_run(_: &Path, _: &HashSet<&str>) -> Result<Listing, Wrong> {
++        panic!("the tests are read")
++    }
++
++    #[test]
++    fn with_no_folder_the_question_gives_nothing_and_reads_no_test() {
++        let folder = test_folder("no-folder");
++        let finders: [Finder; 1] = [must_not_run];
++        let shared = SharedTests::new(&finders);
++        let requirements = [requirement("RQ-exit-sign")];
++        let question = HowShown { tests: &shared };
++        assert_eq!(
++            question.ask(&input(&folder, &requirements)),
++            Answer::default()
++        );
++    }
++
++    #[test]
++    fn an_empty_folder_gives_the_finding_of_a_requirement_with_neither() {
++        let folder = test_folder("empty-folder");
++        fs::create_dir(folder.join("chips.byhand")).unwrap();
++        let finders: [Finder; 1] = [no_tests];
++        let shared = SharedTests::new(&finders);
++        let requirements = [requirement("RQ-exit-sign")];
++        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
++        assert_eq!(
++            answer.findings,
++            [line("RQ-exit-sign", NOT_SHOWN)],
++            "{answer:?}"
++        );
++        assert!(
++            answer.yes.is_empty() && answer.unclear.is_empty(),
++            "{answer:?}"
++        );
++    }
++
++    #[test]
++    fn a_wrong_test_and_a_wrong_file_by_hand_are_both_unclear_and_the_test_comes_first() {
++        let folder = test_folder("wrong-both");
++        let byhand = folder.join("chips.byhand");
++        fs::create_dir(&byhand).unwrap();
++        fs::write(byhand.join("RQ-back-door.txt"), b"not a file by hand\n").unwrap();
++        let finders: [Finder; 1] = [wrong_test];
++        let shared = SharedTests::new(&finders);
++        let requirements = [requirement("RQ-back-door")];
++        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
++        assert_eq!(answer.unclear.len(), 2, "{answer:?}");
++        assert_eq!(answer.unclear[0], "features/z.feature:7: the tag is wrong");
++        assert!(
++            answer.unclear[1].starts_with("chips.byhand/RQ-back-door.txt:1: "),
++            "{answer:?}"
++        );
++        assert!(
++            answer.findings.is_empty() && answer.yes.is_empty(),
++            "{answer:?}"
++        );
++    }
++
++    #[test]
++    fn a_test_and_a_file_by_hand_give_only_the_line_by_hand() {
++        // RQ-exit-sign has a test and a file by hand, and RQ-back-door has only the file, which
++        // must still give its line.
++        let folder = test_folder("test-and-hand");
++        let byhand = folder.join("chips.byhand");
++        fs::create_dir(&byhand).unwrap();
++        fs::write(
++            byhand.join("RQ-exit-sign.txt"),
++            "by-hand: 1\nrequirement: RQ-exit-sign\nhow: Mia reads the sign\n",
++        )
++        .unwrap();
++        fs::write(
++            byhand.join("RQ-back-door.txt"),
++            "by-hand: 1\nrequirement: RQ-back-door\nhow: Ana checks the door\n",
++        )
++        .unwrap();
++        let finders: [Finder; 1] = [one_test];
++        let shared = SharedTests::new(&finders);
++        let requirements = [requirement("RQ-back-door"), requirement("RQ-exit-sign")];
++        let answer = HowShown { tests: &shared }.ask(&input(&folder, &requirements));
++        assert_eq!(
++            answer.yes,
++            [
++                line("RQ-back-door", "by hand: Ana checks the door"),
++                line("RQ-exit-sign", "by hand: Mia reads the sign"),
++            ],
++            "{answer:?}"
++        );
++        assert!(
++            answer.findings.is_empty() && answer.unclear.is_empty(),
++            "{answer:?}"
++        );
++    }
++}
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index ebab12fc..99446880 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -13,9 +13,9 @@ use chips_plugin::{GateQuestion, Plugin};
+ use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+-    // The second part of each command that finds tests. The approvals and the files by hand read the
+-    // tests through these,
+-    // so a new language needs its entry here as well, or its tests are missing from each approval.
++    // The second part of each command that finds tests. A new language needs its entry here, or
++    // its tests are missing from each approval, from `chips shown`, and from the question of the
++    // folder chips.byhand, which then says that no test has the tag.
+     let finders: [chips_tests::Finder; 4] = [
+         chips_tests::tests_for,
+         chips_rust_tests::tests_for,
+-- 
+2.45.1.windows.1
+
