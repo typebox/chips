@@ -28,7 +28,9 @@ pub fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// The values of an item of evidence that a receipt compares, as the bytes of the file.
+/// The values of an item of evidence, as the bytes of the file. The gate compares the id and the two
+/// fingerprints. The verdict is checked when it is read, and the tool and its version are only
+/// read: nothing compares them, and `chips chain` shows them.
 pub struct Item<'a> {
     /// The id of the requirement, such as `RQ-one-door`.
     pub id: &'a [u8],

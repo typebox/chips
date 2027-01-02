@@ -130,15 +130,6 @@ pub fn sha256_hex(reader: impl Read) -> io::Result<String> {
         .collect())
 }
 
-/// The SHA-256 of `bytes` that are in memory, as 64 lowercase hex digits. It is [`sha256_hex`] for
-/// a slice, and a slice has no read error, so this gives the text and no error.
-pub fn sha256_of(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 /// The hash of everything that `reader` gives, read in parts, so that memory stays small.
 pub(crate) fn hash_of<D: Digest>(mut reader: impl Read) -> io::Result<Vec<u8>> {
     let mut hasher = D::new();
@@ -165,12 +156,6 @@ mod tests {
             sha256_hex(&million[..]).unwrap(),
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
-    }
-
-    #[test]
-    fn a_fingerprint_of_bytes_in_memory_is_the_one_of_the_reader() {
-        let text = b"receipt: 1\n";
-        assert_eq!(sha256_of(text), sha256_hex(&text[..]).unwrap());
     }
 
     #[test]

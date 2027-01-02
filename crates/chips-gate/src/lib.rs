@@ -1,12 +1,15 @@
 //! The command `chips gate <folder> <build> <signers>`: says yes only when each requirement of the
 //! list of `chips find` has a current receipt in the lock of `<folder>`. It reads the files that
-//! chips needs, each one time, and gives the same answer for the same files. The comparison of one
-//! requirement, [`compare_receipt`], and the reading and the answer that it uses, are also those of
-//! `chips gate-with-waivers`.
+//! chips needs, each one time, and gives the same answer for the same files.
+//!
+//! `chips chain` shares [`read_files`], [`compare_receipt`], [`Finding`] and [`write_answer`] with
+//! it. `chips gate-with-waivers` shares [`compare_receipt`], [`Finding`], [`Compared`],
+//! [`read_inputs`], [`check_signed`] and [`write_answer`]. It reads its own lock and waivers in its
+//! own `read_files`, with `read_lock` and `read_signatures`.
 
 use chips_core::{
     Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
-    parse_signers, read_limited, sha256_hex, sha256_of,
+    parse_signers, read_limited, sha256_hex,
 };
 use chips_find::Row;
 use chips_lock::{Folder, ReceiptValues, Stored, read_lock, read_signed};
@@ -237,7 +240,9 @@ pub fn read_inputs_from(
 ) -> Option<Inputs> {
     let build_sha256 = read_build(build);
     let signers = signer_bytes.and_then(|text| {
-        let fingerprint = sha256_of(&text);
+        // The bytes are in memory, so the fingerprint is read from them and no file is opened.
+        let fingerprint =
+            sha256_hex(&text[..]).map_err(|e| format!("{}: {e}", signers.display()))?;
         parse_signer_list(signers, &text).map(|list| (fingerprint, list))
     });
     match (build_sha256, signers) {

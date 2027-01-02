@@ -1,9 +1,10 @@
 //! The command `chips chain <folder> <build> <signers> <id>`: says what stands behind the yes of
 //! `chips gate` for one requirement: the requirement, the build, the receipt, its signature and the
-//! signer. It gives the answer of `chips gate` for this id, and it reads the files with the same
-//! functions, so the two cannot disagree. Each file is opened one time.
+//! signer. It shares with `chips gate` the reading of the files, [`read_files`], and the comparison
+//! of one receipt, [`compare_receipt`]. It has its own search for the requirement and its own lines.
+//! Each file is opened one time.
 
-use chips_core::{is_id, sha256_of};
+use chips_core::{is_id, sha256_hex};
 use chips_find::Row;
 use chips_gate::{Compared, Files, Finding, compare_receipt, read_files, write_answer};
 use chips_plugin::{Exit, Plugin, report};
@@ -114,11 +115,16 @@ fn chain(
         name,
         receipt,
         signature,
-    );
+    )?;
     write_answer(out, err, &yes, &[])
 }
 
-/// The lines of a yes, in the order that `RQ-chain-shows-what-stands-behind-a-yes` gives them.
+/// The lines of a yes, in the order that `RQ-chain-shows-what-stands-behind-a-yes` gives them. The
+/// fingerprints of the receipt and of the signature are taken from the bytes that were read.
+///
+/// # Errors
+///
+/// The error of the fingerprint, which reads the bytes in memory.
 fn lines(
     row: &Row,
     build_sha256: &str,
@@ -126,10 +132,10 @@ fn lines(
     signer: &str,
     receipt: &chips_lock::Stored<chips_lock::ReceiptValues>,
     signature: &chips_lock::Stored<chips_core::Signature>,
-) -> Vec<String> {
+) -> io::Result<Vec<String>> {
     let id = &row.id;
     let lock = chips_lock::LOCK.name;
-    vec![
+    Ok(vec![
         format!("requirement: {id}"),
         format!("requirement-file: {}", row.path),
         format!("requirement-sha256: {}", row.sha256),
@@ -138,12 +144,12 @@ fn lines(
         format!("tool: {}", receipt.values.tool),
         format!("tool-version: {}", receipt.values.tool_version),
         format!("receipt-file: {lock}/{id}.txt"),
-        format!("receipt-sha256: {}", sha256_of(&receipt.bytes)),
+        format!("receipt-sha256: {}", sha256_hex(&receipt.bytes[..])?),
         format!("signature-file: {lock}/{id}.txt.sig"),
-        format!("signature-sha256: {}", sha256_of(&signature.bytes)),
+        format!("signature-sha256: {}", sha256_hex(&signature.bytes[..])?),
         format!("signer: {signer}"),
         format!("signers-sha256: {signers_sha256}"),
-    ]
+    ])
 }
 
 #[cfg(test)]
@@ -151,24 +157,28 @@ mod tests {
     use super::*;
     use std::fs;
 
-    /// A folder for one test, below the target folder of this build. It is removed at the end.
+    /// A folder for one test, below the target folder of this build. A test removes its folder
+    /// only when it passes, so a failing test leaves its files to be read.
     fn test_folder(name: &str) -> std::path::PathBuf {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp-haiku/chain");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/chain-tests");
         folder.join(name)
     }
 
-    /// Makes a folder with one requirement, `RQ-one-door`, an empty lock, a build and a list of
-    /// signers with nobody in it.
-    fn folder_with_a_door(name: &str) -> std::path::PathBuf {
-        let folder = test_folder(name);
-        let _ = fs::remove_dir_all(&folder);
+    /// Writes the requirement `id` below the folder `docs` of `folder`.
+    fn write_requirement(folder: &Path, id: &str) {
         let requirements = folder.join("docs/epics/house/requirements");
         fs::create_dir_all(&requirements).unwrap();
-        fs::write(
-            requirements.join("RQ-one-door.md"),
-            "---\nid: RQ-one-door\ntitle: A Door\n---\nThe house has a door.\n",
-        )
-        .unwrap();
+        let text = format!("---\nid: {id}\ntitle: A Title\n---\nThe house has it.\n");
+        fs::write(requirements.join(format!("{id}.md")), text).unwrap();
+    }
+
+    /// Makes a folder for a test with two requirements, `RQ-one-door` and `RQ-window`, with neither
+    /// receipt. It has an empty lock, a build, and a list of signers with nobody in it.
+    fn folder_with_two_requirements(name: &str) -> std::path::PathBuf {
+        let folder = test_folder(name);
+        let _ = fs::remove_dir_all(&folder);
+        write_requirement(&folder, "RQ-one-door");
+        write_requirement(&folder, "RQ-window");
         fs::create_dir_all(folder.join("chips.lock")).unwrap();
         fs::write(folder.join("app"), "the program\n").unwrap();
         fs::write(folder.join("signers"), "# nobody yet\n").unwrap();
@@ -184,24 +194,26 @@ mod tests {
             folder.join("signers").into_os_string(),
             OsString::from(id),
         ];
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (exit, text(out), text(err))
+        run_with(&args)
     }
 
-    /// Runs the chain with one word only, as `chips chain --help` does.
-    fn call_words(words: &[&str]) -> (Exit, String, String) {
+    /// Runs the chain with these words after `chips chain`, which need not be four. It gives the
+    /// exit, stdout and stderr.
+    fn run_with_words(words: &[&str]) -> (Exit, String, String) {
         let args: Vec<OsString> = words.iter().map(OsString::from).collect();
+        run_with(&args)
+    }
+
+    fn run_with(args: &[OsString]) -> (Exit, String, String) {
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
+        let exit = Chain.run(args, &mut out, &mut err).unwrap();
         let text = |bytes| String::from_utf8(bytes).unwrap();
         (exit, text(out), text(err))
     }
 
     #[test]
     fn help_is_the_usage_with_no_other_word() {
-        let (exit, out, err) = call_words(&["--help"]);
+        let (exit, out, err) = run_with_words(&["--help"]);
         assert_eq!(exit, Exit::Pass);
         assert!(out.starts_with(&format!("Usage: {USAGE}\n")));
         assert_eq!(err, "");
@@ -209,31 +221,35 @@ mod tests {
 
     #[test]
     fn an_id_of_another_form_is_the_only_line_and_no_file_is_read() {
-        let folder = folder_with_a_door("id-form");
+        // This folder, its build and its list do not exist: a read of any of them would fail
+        // with another line, or with exit 3, so the exit 2 shows that none was read.
+        let folder = test_folder("never-made");
+        assert!(!folder.exists());
         let (exit, out, err) = call(&folder, "help");
         assert_eq!(exit, Exit::Usage);
         assert_eq!(out, "");
         assert!(err.starts_with("id: "), "{err}");
         assert_eq!(err.lines().count(), 1);
-        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn an_id_that_is_not_in_the_list_is_one_line_and_no_finding() {
-        let folder = folder_with_a_door("not-in-list");
-        let (exit, out, err) = call(&folder, "RQ-window");
+        let folder = folder_with_two_requirements("not-in-list");
+        let (exit, out, err) = call(&folder, "RQ-back-door");
         assert_eq!(exit, Exit::Error);
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "RQ-window: there is no requirement with this id in the list\n"
+            "RQ-back-door: there is no requirement with this id in the list\n"
         );
         fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
     fn a_requirement_with_no_receipt_names_only_its_own_finding() {
-        let folder = folder_with_a_door("no-receipt");
+        // RQ-window has no receipt either, and its finding must not appear in the answer for
+        // RQ-one-door.
+        let folder = folder_with_two_requirements("no-receipt");
         let (exit, out, err) = call(&folder, "RQ-one-door");
         assert_eq!(exit, Exit::Fail);
         assert_eq!(out, "");
@@ -245,13 +261,19 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_file_of_another_requirement_means_no_answer() {
-        let folder = folder_with_a_door("other-broken");
+    fn a_wrong_receipt_of_another_requirement_means_no_answer() {
+        // RQ-window is in the list, so its receipt is read, and it is refused for its content.
+        // The answer for RQ-one-door has no answer either.
+        let folder = folder_with_two_requirements("other-broken");
         fs::write(folder.join("chips.lock/RQ-window.txt"), "not a receipt\n").unwrap();
         let (exit, out, err) = call(&folder, "RQ-one-door");
         assert_eq!(exit, Exit::Error);
         assert_eq!(out, "");
-        assert!(err.starts_with("chips.lock/RQ-window.txt: "), "{err}");
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            err.starts_with("chips.lock/RQ-window.txt:1: the first line is not receipt: 1"),
+            "{err}"
+        );
         fs::remove_dir_all(&folder).unwrap();
     }
 }

@@ -30,7 +30,8 @@ pub struct Kind<T> {
     pub read: fn(&[u8], &str) -> Result<T, Refusal>,
 }
 
-/// The values of a receipt of the lock, as the gate compares them, and as `chips chain` shows them.
+/// The values of a receipt of the lock. The gate compares only the two fingerprints. `chips chain`
+/// also shows the verdict, the tool and its version.
 pub struct ReceiptValues {
     /// The SHA-256 of the requirement, as 64 lowercase hex digits.
     pub requirement_sha256: String,
@@ -66,8 +67,9 @@ pub struct Folder<T> {
     /// Each document that chips reads with no problem, by the id of its requirement.
     pub docs: BTreeMap<String, Stored<T>>,
     /// The path of each signature that is a regular file with its document next to it, by the id
-    /// of the document. `read_folder` does not open these: [`read_signatures`] does. A kind with no
-    /// signatures has none.
+    /// of the document. `read_folder` does not open these: [`read_signed`] does, and
+    /// [`read_signatures`] calls it and keeps only the signatures. A kind with no signatures has
+    /// none.
     pub signatures: BTreeMap<String, PathBuf>,
     /// Whether `<folder>` has a name of this kind, in any capitals or as a link or a file, or when
     /// chips cannot list `<folder>` to tell. Then there is a problem or a folder of this kind, and a
