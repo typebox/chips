@@ -311,10 +311,20 @@ You learn to use a model as a reader that raises questions. It never opens the g
 - **Needs:** days 20, 21, 23 and 24.
 
 ### Day 26. chips checks chips
-You learn to read the whole chain, from the fingerprint of day 1 to this build.
-- **Requirement:** the gate of the build of day 25 passes on this repository, and a person can check
-  each receipt with only `sha256sum` and `ssh-keygen`.
-- **Cases:** the full chain; one broken link anywhere in it is found and named.
+You learn to read the whole chain, from the fingerprint of day 1 to the person who signed.
+- **Requirement:** `chips chain <folder> <build> <signers> <id>` shows each file, each fingerprint
+  and the signer behind the yes for one requirement. When there is no yes, it shows the findings of
+  the gate for it. `chips gate` says yes exactly when `chips chain` says yes for each id.
+- **On chips itself:** the gate says no on this repository until a person signed a receipt for each
+  requirement, for one build. That yes is only worth something when each verdict is true for that
+  build, and the gate cannot see that. A person can check each receipt with only `sha256sum`, `grep`
+  and `ssh-keygen`.
+- **Cases:** the full chain; each part broken alone; more than one broken part; a broken part of
+  another requirement, which changes nothing; each file that the gate refuses.
+- **Judge:** `sha256sum`, `ssh-keygen` and a second program on random repositories. It also compares
+  the chain of each id with the gate.
+- **No proof:** the comparison has its proof since day 8, and this day adds no second one.
+- **New word:** chain.
 - **Needs:** each day before it.
 
 ---
