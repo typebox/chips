@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-shown-starts-with-the-folder
+requirement-sha256: 89258d37bc7a288caba81af43179e5df8fb94b506693db5df5397ad12c4f802e
+build-sha256: 0aa85a156df85d3edb6b9c934a4e0dbb1ff89ee924c4a90796d1271251e3cc90
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

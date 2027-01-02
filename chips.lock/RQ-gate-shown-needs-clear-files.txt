@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-shown-needs-clear-files
+requirement-sha256: 461b0f08b7f458a10c9eb97a14e237034ff3c9492f7b38bbe7547a4840cb77de
+build-sha256: 0aa85a156df85d3edb6b9c934a4e0dbb1ff89ee924c4a90796d1271251e3cc90
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-shown-opens-each-file-one-time
+requirement-sha256: e7adc84cc7d47bfb623472da57c67c6d0a4e1945e88c1adc2bb1f19ce0ea33ba
+build-sha256: 0aa85a156df85d3edb6b9c934a4e0dbb1ff89ee924c4a90796d1271251e3cc90
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

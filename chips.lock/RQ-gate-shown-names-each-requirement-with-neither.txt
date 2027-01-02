@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-gate-shown-names-each-requirement-with-neither
+requirement-sha256: 64c74fbcc3262a6228436879c362f5ea3aea02e96ca30933fdf83c6930b5ce9b
+build-sha256: 0aa85a156df85d3edb6b9c934a4e0dbb1ff89ee924c4a90796d1271251e3cc90
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
