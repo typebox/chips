@@ -127,7 +127,7 @@ tr:target{background:var(--yellow)}
 .pair,.shelf{list-style:none;padding:0;display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .pair li,.shelf li{display:flex;flex-direction:column;margin:0;padding:18px 20px;border:3px solid var(--navy);border-radius:4px}
 .pair h3,.shelf h2{margin:0}.pair p,.shelf p{margin:.5em 0}.pair li>:last-child{margin-top:auto}.shelf a{display:flex;align-items:center;min-height:44px}
-.ties{margin:28px 0}.ties svg{display:block;width:100%;max-width:480px}.ties figcaption{margin-top:8px}
+.ties{margin:28px 0}.ties svg{display:block;width:100%;max-width:480px;margin:0 auto}.ties figcaption{margin-top:8px}
 .ties svg>rect{fill:var(--white)}.ties rect,.ties path{stroke:var(--navy);stroke-width:3}.ties svg>path{fill:none}.ties .food *{stroke-width:2.5;stroke-linejoin:round}.ties text{fill:var(--navy);font:500 18px var(--text);text-anchor:middle}.ties .food-name{font-size:19px;font-weight:700}.ties svg>rect.tied{fill:var(--yellow)}.ties text.tied{font-weight:700}
 .places{margin-top:32px}
 .demo{white-space:pre-wrap;overflow-wrap:anywhere}
