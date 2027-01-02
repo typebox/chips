@@ -1454,7 +1454,7 @@ fn front(days: &[Day], later: &[Later]) -> String {
 <ol class="missions">
 {rows}</ol>
 <p class="later peeks" hidden>Only this browser knows where you peeked. <button type="button" class="quiet">Clear the "peeked" marks</button></p>
-<p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>, and they have no puzzle yet.</p>
+<p class="later">The days that are not open are <a href="docs/plan.html">in the plan</a>. They are still in the fryer, so they have no puzzle yet.</p>
 </details>
 <p class="small next">Solve one to open the next.</p>
 <p class="small">Take as long as you want. This shop does not close.</p>
@@ -1530,7 +1530,7 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
     );
     let main = format!(
         r##"<h1>How to play</h1>
-<p>Each mission is one day of the plan, and adds one part to your chips. Take as long as you want. A <strong>case</strong> gives your program a command, and says what must come out. There are {cases} cases. When you solve a day, the next one opens.</p>
+<p>Each mission is one day on the menu, and adds one part to your chips. Take as long as you want. A <strong>case</strong> is like a guest with an order: it gives your program a command, and it knows what must come out. There are {cases} cases. When you solve a day, the next one opens.</p>
 <p class="calls"><a class="button" href="{first}/index.html" id="start">Start with day {n}</a> <span id="score" role="status"></span></p>
 <p class="note">Not a coder? <a href="follow/index.html">Follow along</a>. You write no code. You need no account and no tools.</p>
 <nav class="tabs" id="play" aria-label="Two ways to play">
@@ -1573,11 +1573,11 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
 <p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop in <a href="#in-your-fork">Play in your fork</a>.</p>
 </section>
 <section>
-<h2 id="new-days">Get new days</h2>
+<h2 id="new-days">New on the menu</h2>
 <p>When a new day opens, commit your own work first. Then run this in the folder <code>chips-play</code>, with a fork or without one:</p>
 {pull}</section>
 <section class="rules">
-<h2 id="rules">The rules of the game</h2>
+<h2 id="rules">The rules of the house</h2>
 <ul>
 <li><strong>Read the puzzle, then write the code.</strong> Any language is fine, and the cases run with Rust. They check your program from outside.</li>
 <li><strong>An outside tool says what is right.</strong> <code>sha256sum</code>, <code>ssh-keygen</code> and a YAML reader know nothing about chips. When they do not agree with you, look again.</li>
