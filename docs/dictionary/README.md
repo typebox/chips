@@ -30,8 +30,8 @@ words that we do not write for this meaning. A word comes here on its day, and n
 | [finding](finding.md) | 13 | One thing that makes the gate or `chips check-run` say no. It has the id of a requirement, a word for the point that is wrong, and a reason or the place of a test. |
 | [fingerprint](fingerprint.md) | 1 | The SHA-256 of some bytes, as 64 characters. The same bytes always have the same fingerprint. |
 | [flag](flag.md) | 25 | One reason for a doubt, from an audit. It is a question for a person. |
-| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts, and since day 20 for approvals. |
-| [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt and the approval are two gate questions. |
+| [gate](gate.md) | 13 | The question before a release, with yes or no as its answer: does each requirement have a current receipt for this build? The gate of day 18 also takes a current waiver. The full gate of day 19 also asks for late debts, and since day 20 for approvals. Since day 30, it can also ask how each requirement is shown. |
+| [gate question](gate-question.md) | 19 | A question that a part of a build adds to the full gate. It can add a finding, or a line to a yes. It can take nothing away. The debt, the approval and the question of day 30 are gate questions. |
 | [graph](graph.md) | 23 | Each requirement together with its document, its tests and the lines of code that they ran. chips makes it again for each question, and keeps no copy of it. |
 | [hash](hash.md) | 1 | To take the fingerprint of bytes. |
 | [header](header.md) | 4 | The lines at the start of a document, between two lines `---`. They hold the id and the title. |

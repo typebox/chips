@@ -6,7 +6,8 @@ When `<folder>` has a folder `chips.approvals`, `chips full-gate` says yes only 
 requirement has an approval with no finding. This is also true when the folder holds no approval. A
 requirement with no approval has the finding `approval`.
 
-When there is no such folder, the full gate asks for no approval, and it does not read the tests.
+When there is no such folder, the full gate asks for no approval. Then it reads the tests only when
+another gate question needs them.
 
 A waiver or a debt does not replace an approval, and an approval does not replace a receipt. The
 older gates do not look at approvals.

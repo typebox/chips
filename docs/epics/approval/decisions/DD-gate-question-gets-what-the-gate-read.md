@@ -12,5 +12,5 @@ build gives it a list of the parts that find tests, in `main.rs`.
 
 **Why:** chips opens each file one time. A gate question that opens `<signers>` again can see other
 bytes than the gate did. A new language for tests needs two names in `main.rs`: its command, and its
-part for the approvals. When somebody forgets the second one, the approvals do not see those tests,
-and nothing warns.
+part that finds the tests. When somebody forgets the second one, the approvals say nothing about
+those tests, and nothing warns. The question of day 30 then says that they are not there.

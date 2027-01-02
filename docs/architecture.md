@@ -93,8 +93,9 @@ without this gate question refuses it. [It can take nothing
 away](epics/debt/decisions/DD-gate-questions-only-add.md). Your build gives the full gate the list
 of its gate questions, as it gives `main` the list of its plugins.
 
-Since day 20, the gate question for the approvals has a list of its own: the plugins that find
-tests. [When you write one for a new
+Since day 20, a gate question can need the tests. So your build also has a list of the plugins that
+find tests. Two gate questions use it now: the approvals, and since day 30 how each requirement is
+shown. [When you write one for a new
 language](epics/approval/decisions/DD-gate-question-gets-what-the-gate-read.md), put it in that list
 too.
 

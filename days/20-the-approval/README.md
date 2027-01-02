@@ -86,8 +86,8 @@ A requirement with no test has an empty list. Its `tests-sha256` is the fingerpr
 - A test file with a `\` in its path has no clear place in a list, so chips refuses it too. It does
   this only when the four commands refuse nothing. Sort these lines by path, for all languages
   together.
-- **The full gate** reads the tests only when there is a folder `chips.approvals`. A link, a file or
-  a name with a capital in its place counts as the folder here.
+- **The full gate** of this day reads the tests only when there is a folder `chips.approvals`. A
+  link, a file or a name with a capital in its place counts as the folder here.
 - **The files in `chips.approvals`** have the rules of day 18 for a waiver and its signature. So an
   approval with a wrong form is wrong, and so is a signature with a wrong form. Each one has its own
   line, and chips ends with 3. The lines for this folder come directly after those for the debts.

@@ -15,7 +15,9 @@ requirement with the tests that it has now.
 A decision is not a promise. No gate asks for one, and a team can take one back. So chips says
 nothing about it here.
 
-There is one hole. [The folder `chips.approvals` starts the
+There is a hole. [The folder `chips.approvals` starts the
 question](../../approval/decisions/DD-approvals-start-with-the-folder.md) about the approvals. When
 somebody deletes the full folder, the full gate does not ask any more, and `chips lost` does not
-name this. The lines with `approved by` are then gone from the yes.
+name this. The lines with `approved by` are then gone from the yes. Since day 30, it is the same
+with [the folder `chips.byhand`](../../shown/decisions/DD-gate-shown-starts-with-the-folder.md), and
+its lines with `by hand`.
