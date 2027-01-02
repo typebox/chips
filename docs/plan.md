@@ -321,14 +321,18 @@ You learn to read the whole chain, from the fingerprint of day 1 to this build.
 
 ## After day 26
 
-More plugins, in no order yet:
+More plugins, in no order yet. Each one answers a question:
 
-- a list of checks for a pipeline
-- a map of the code as pages
-- probes of a running service
-- notes for AI agents
-- a warning for a decision that already exists
-- a command that moves a repository from an older chips
+- **The verdict and the test run:** the receipt says "pass". Did the test tool say so too?
+- **A promise that is gone:** did a change lose a requirement with no message?
+- **How each promise is shown:** which requirements have no test, and did somebody decide that?
+- **Code with no promise:** which code does no requirement explain?
+- **The rules of the gate:** did a change also change who can sign, or the checks?
+- **Reports of other test tools:** did the tests in Rust, C# or Python pass?
+- **A planted mistake:** the model raised no flag. Is all good, or did it not look?
+- **The life of a decision:** did a later decision replace this one?
+- **One list of checks:** do the developer and the pipeline run the same checks?
+- **Notes for AI agents:** how does an AI agent learn to ask chips before it changes the code?
 
 An idea for the website: a console in which the real chips runs. Rust can compile this repository to
 WebAssembly, and the page gives it a small project in memory. A visitor asks the gate, changes one
