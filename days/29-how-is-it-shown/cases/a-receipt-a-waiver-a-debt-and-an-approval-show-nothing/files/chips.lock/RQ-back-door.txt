@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-back-door
+requirement-sha256: 0af1bbb96aa5b5941c02f064ff10fe67b36ce2315f79279ecf9ce4f2885a7af0
+build-sha256: a172cedcae47474b615c54d510a5d84a8dea3032e958587430b413538be3f333
+verdict: pass
+tool: door-test
+tool-version: 2.1.0

@@ -1,0 +1,3 @@
+by-hand: 1
+requirement: DD-a
+how: Mia reads the sign on the first Monday of each month

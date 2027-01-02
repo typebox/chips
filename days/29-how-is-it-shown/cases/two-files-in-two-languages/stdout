@@ -1,0 +1,4 @@
+RQ-one-door  crates/b.rs:3
+RQ-one-door  src/a.rs:3
+RQ-one-door  src/a.cs:5
+RQ-one-door  test/b.cs:5

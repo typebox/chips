@@ -1,0 +1,3 @@
+by-hand: 1
+requirement: RQ-one-door
+how: #4 is the room

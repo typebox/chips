@@ -1,0 +1,5 @@
+waiver: 1
+requirement: RQ-exit-sign
+requirement-sha256: c6e268c0b2c99c0d2f5a3984b5a1efd0f2ba58e932b4db204d0bf733169e52e0
+reason: the workshop is closed
+last-date: 2000-01-01

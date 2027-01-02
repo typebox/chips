@@ -13,7 +13,7 @@ can run them.
   their lenses (day 9), and to use the dictionary (day 14).
 - **Days 1 to 8** make the core. After day 8 the core is complete.
 - **Day 9** is the first day whose evidence chips records itself, with the build of day 8.
-- **Days 9 to 28** are plugins. You can leave each one out of a build.
+- **Days 9 to 29** are plugins. You can leave each one out of a build.
 
 ---
 
@@ -353,13 +353,27 @@ You learn to ask about a thing that is not there any more, and why a count is no
   weaker.
 - **Needs:** days 9 and 19.
 
+### Day 29. How is it shown?
+You learn to put some lists together, and to ask about each thing that is in none of them.
+- **Requirement:** `chips shown <folder>` says yes only when each requirement has a test with its
+  tag, or a file by hand. In that file, a person wrote how to show the requirement without a test.
+  Else chips names each requirement that has neither.
+- **Cases:** each language alone and together; a file by hand; a requirement with neither; an id
+  that starts another one; each wrong form; the order of the steps.
+- **Judge:** the four commands that find tests, and a second program on random repositories.
+- **What it does not say:** if a test ran or passed, if it fits the requirement, and if somebody did
+  what the file says.
+- **New words:** shown, by hand.
+- **Needs:** days 11, 15 to 17, 19 and 20.
+
 ---
 
-## After day 28
+## After day 29
 
 More plugins, in no order yet. Each one answers a question:
 
-- **How each promise is shown:** which requirements have no test, and did somebody decide that?
+- **The gate asks how:** can the full gate say no when a requirement has neither a test nor a file
+  by hand?
 - **Code with no promise:** which code does no requirement explain?
 - **The rules of the gate:** did a change also change who can sign, or the checks?
 - **Reports of other test tools:** did the tests in Rust, C# or Python pass?
