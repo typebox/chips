@@ -1,6 +1,6 @@
 [package]
 name = "chips-shown"
-description = "The command chips shown: for each requirement, a test or a file by hand that shows how it is shown; it names each one with neither"
+description = "The command chips shown: for each requirement, its tests and its file by hand; it names each one with neither"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

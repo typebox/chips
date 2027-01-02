@@ -1,7 +1,8 @@
 //! Reads a folder that holds one file for each requirement: the lock `chips.lock` of the receipts,
-//! the folder `chips.waivers` of the waivers, the folder `chips.debts` of the debts, and the folder
-//! `chips.approvals` of the approvals. `chips save` reads the lock and writes one receipt into it.
-//! The gates only read.
+//! the folder `chips.waivers` of the waivers, the folder `chips.debts` of the debts, the folder
+//! `chips.approvals` of the approvals, and the folder `chips.byhand` of the files by hand.
+//! `chips save` reads the lock and writes one receipt into it. The gates and `chips shown` only
+//! read.
 
 use chips_core::{
     RECEIPT_MAX, Refusal, check_document, file_bytes, is_id, read_receipt, refusal_message,

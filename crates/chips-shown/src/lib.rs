@@ -1,11 +1,12 @@
-//! The command `chips shown <folder>`: asks for each requirement how it is shown. A test whose tag
-//! names it shows it, and so does a file by hand in the folder `chips.byhand`, which a person wrote.
-//! A requirement with neither is named, and chips ends with 1. chips runs no test and reads no
-//! receipt: it reads only the tags and the files by hand.
+//! The command `chips shown <folder>`: for each requirement, its tests and its file by hand. A test
+//! is a scenario, function or method whose tag or marker names the requirement. A file by hand is
+//! `chips.byhand/<id>.txt`, which a person wrote. A requirement with neither is named, and chips
+//! ends with 1. chips reads the requirements, the tags and the files by hand. It runs no test and
+//! reads no receipt.
 //!
-//! The tests come from the first half of the commands that find tests,
-//! [`chips_approvals::read_listings`], so that the lines are those of `chips tests`,
-//! `chips rust-tests`, `chips dotnet-tests` and `chips python-tests`.
+//! The tests come from [`chips_approvals::read_listings`], which runs the second part of each
+//! command that finds tests. So the lines are those of `chips tests`, `chips rust-tests`,
+//! `chips dotnet-tests` and `chips python-tests`.
 
 use chips_approvals::read_listings;
 use chips_core::{BY_HAND_MAX, Refusal, read_by_hand};
@@ -24,7 +25,7 @@ const USAGE: &str = "chips shown <folder>";
 const BY_HAND: Kind<ByHandValues> = Kind {
     name: "chips.byhand",
     noun: "file by hand",
-    words: "the folder by hand",
+    words: "the folder of the files by hand",
     max: BY_HAND_MAX,
     signed: false,
     read: read_by_hand_values,
@@ -81,7 +82,8 @@ impl Plugin for Shown<'_> {
             Err(lines) => return report(err, &lines),
         };
         let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-        // The tests come second, then the files by hand. Each step stops the command before the next.
+        // The tests come second, then the files by hand. Each step stops the command before the
+        // next.
         let listings = match read_listings(folder, &ids, self.finders) {
             Ok(listings) => listings,
             Err(lines) => return report(err, &lines),
@@ -91,8 +93,9 @@ impl Plugin for Shown<'_> {
             let lines: Vec<String> = by_hand.problems.into_iter().map(|(_, line)| line).collect();
             return report(err, &lines);
         }
-        // The lines of the tests of each requirement, in the order of the commands. Each command
-        // lists its requirements in the order of the bytes of the ids, so this keeps that order.
+        // The lines of the tests of each requirement. Each requirement gets its tests in the order
+        // of the finders, and each list keeps the order of its tests. The map is only read by id,
+        // so the order of the requirements comes from the loop over `rows`, not from the map.
         let mut test_lines: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for listing in &listings {
             for requirement in &listing.requirements {
@@ -104,11 +107,11 @@ impl Plugin for Shown<'_> {
                 }
             }
         }
-        // Nothing is printed until each requirement is known, so a no leaves standard output empty.
-        let mut sorted: Vec<&str> = ids.iter().copied().collect();
-        sorted.sort_unstable();
+        // `rows` is in the order of the bytes of the ids, and each id is there one time. Nothing is
+        // printed until each requirement is known, so a no leaves standard output empty.
         let (mut shown, mut neither) = (Vec::new(), Vec::new());
-        for id in sorted {
+        for row in &rows {
+            let id = row.id.as_str();
             let hand = by_hand.docs.get(id);
             if !test_lines.contains_key(id) && hand.is_none() {
                 neither.push(format!(
@@ -165,6 +168,50 @@ mod tests {
         assert_eq!(
             String::from_utf8(err).unwrap(),
             "chips: usage: chips shown <folder>\n"
+        );
+    }
+
+    #[test]
+    fn a_requirement_with_a_test_and_a_file_by_hand_is_not_named_and_the_one_with_neither_is() {
+        // RQ-exit-sign has a test and a file by hand, and RQ-back-door has neither.
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/shown-tests/test-and-file-and-neither");
+        let _ = std::fs::remove_dir_all(&folder);
+        let files = [
+            (
+                "docs/epics/house/requirements/RQ-exit-sign.md",
+                "---\nid: RQ-exit-sign\ntitle: The Exit Sign\n---\nThe sign at the fire exit is lit.\n",
+            ),
+            (
+                "docs/epics/house/requirements/RQ-back-door.md",
+                "---\nid: RQ-back-door\ntitle: The Back Door\n---\nThe back door has a lock.\n",
+            ),
+            (
+                "features/house.feature",
+                "Feature: The house\n\n  @RQ-exit-sign\n  Scenario: Test 0\n    Given a door\n",
+            ),
+            (
+                "chips.byhand/RQ-exit-sign.txt",
+                "by-hand: 1\nrequirement: RQ-exit-sign\nhow: Mia reads the sign on the first Monday\n",
+            ),
+        ];
+        for (rel, text) in files {
+            let path = folder.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let shown = Shown {
+            finders: &[chips_tests::tests_for],
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = shown
+            .run(&[folder.into_os_string()], &mut out, &mut err)
+            .unwrap();
+        assert_eq!(exit, Exit::Fail);
+        assert!(out.is_empty());
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "RQ-back-door: shown: no test has its tag, and no file in chips.byhand says how to show it\n"
         );
     }
 

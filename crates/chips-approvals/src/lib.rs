@@ -133,14 +133,17 @@ impl Tests {
     }
 }
 
-/// The first half of the tests, for the commands that list them and for the approvals. Each finder
-/// is the second part of one command that finds tests. It gives one list for each finder, in the
-/// order of the finders, and it refuses each file that a list refuses.
+/// Finds the tests of the requirements `ids` with each finder. `ids` holds the ids of the
+/// requirements that `chips find` read. A finder is the second part of one command that finds
+/// tests, and it refuses a file, or a folder, with lines for standard error.
 ///
-/// Each finder runs, even after another one refuses a file, so that the lines of every command are
-/// there. When some command refuses a file, the answer is the lines of the commands in their order.
-/// Two commands that refuse one path give one line, the first one. When no command refuses a file, a
-/// file with a test whose path has a `\` is refused, and these lines are in the order of the paths.
+/// Each finder runs, even after another one refuses, so that the lines of every command are there.
+/// When some finder refuses, the answer is its lines in the order of the finders, and two finders
+/// that refuse one path give one line, the first one. When none refuses, a file with a test whose
+/// path has a `\` is refused, with one line for each such path in the order of the paths.
+///
+/// Otherwise it gives one list for each finder, in the order of the finders. `chips shown` uses
+/// these lists as they are, and [`read_tests`] joins them.
 ///
 /// # Errors
 ///
@@ -183,8 +186,9 @@ pub fn read_listings(
     Ok(listings)
 }
 
-/// Finds the tests and makes [`Tests`] from them: the first half, [`read_listings`], and then
-/// [`Tests::from_listings`].
+/// Finds the tests of the requirements `ids` with each finder, as [`read_listings`] does, and joins
+/// the lists into [`Tests`]. `ids` holds the ids of the requirements that `chips find` read, and
+/// `finders` are the second parts of the commands that find tests, in the order of the build.
 ///
 /// # Errors
 ///
