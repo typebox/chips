@@ -1,0 +1,1029 @@
+From ff8422d762ee8b7ee31ad7366008cc79ae1c8a9a Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 18:39:59 +1100
+Subject: [PATCH 1/2] Day 26, try 1: chips chain shows what stands behind the
+ yes of one requirement
+
+Adds the crate chips-chain and the command `chips chain <folder> <build> <signers> <id>`. It
+prints the requirement, the build, the receipt, its signature and the signer as plain lines, or
+the findings of gate for that id, and it stops at the first unclear file with exit 3.
+
+Shared code: chips-gate gets read_files (the lock, the build and the list of signers, each read
+once) and Inputs.signers_sha256; chips-lock gets read_signed (signatures with their bytes) and
+the verdict, tool and tool-version in ReceiptValues; chips-core gets the tool fields of Item and
+sha256_of for bytes in memory. read_signatures and the answers of gate are unchanged.
+
+Checks run:
+- cargo fmt --check: passed
+- cargo clippy --offline --all-targets -- -D warnings: passed
+- cargo test --offline -q --workspace: passed (chips-chain 5, chips-core, chips-lock and the rest)
+- cargo test --offline -q -p chips --test days with CHIPS_DAY=26: passed
+- cargo test --offline -q -p chips --test days (all days): passed; the cases with linux.sh were
+  skipped, because this computer is Windows
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                       |  12 ++
+ crates/chips-chain/Cargo.toml    |  17 ++
+ crates/chips-chain/src/lib.rs    | 257 +++++++++++++++++++++++++++++++
+ crates/chips-core/src/lib.rs     |  15 ++
+ crates/chips-core/src/receipt.rs |  10 +-
+ crates/chips-gate/src/lib.rs     |  69 +++++++--
+ crates/chips-lock/src/lib.rs     |   2 +-
+ crates/chips-lock/src/lock.rs    |  32 +++-
+ crates/chips/Cargo.toml          |   1 +
+ crates/chips/src/main.rs         |   3 +-
+ 10 files changed, 395 insertions(+), 23 deletions(-)
+ create mode 100644 crates/chips-chain/Cargo.toml
+ create mode 100644 crates/chips-chain/src/lib.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 30f8a217..9ec97050 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -70,6 +70,7 @@ dependencies = [
+  "chips-approvals",
+  "chips-ask",
+  "chips-audits",
++ "chips-chain",
+  "chips-core",
+  "chips-debts",
+  "chips-dotnet-tests",
+@@ -126,6 +127,17 @@ dependencies = [
+  "serde_json",
+ ]
+ 
++[[package]]
++name = "chips-chain"
++version = "0.0.0"
++dependencies = [
++ "chips-core",
++ "chips-find",
++ "chips-gate",
++ "chips-lock",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "chips-core"
+ version = "0.0.0"
+diff --git a/crates/chips-chain/Cargo.toml b/crates/chips-chain/Cargo.toml
+new file mode 100644
+index 00000000..4a82137e
+--- /dev/null
++++ b/crates/chips-chain/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "chips-chain"
++description = "The command chips chain: says what stands behind the yes of one requirement"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-core = { version = "0.0.0", path = "../chips-core" }
++chips-find = { path = "../chips-find" }
++chips-gate = { path = "../chips-gate" }
++chips-lock = { path = "../chips-lock" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-chain/src/lib.rs b/crates/chips-chain/src/lib.rs
+new file mode 100644
+index 00000000..9c599709
+--- /dev/null
++++ b/crates/chips-chain/src/lib.rs
+@@ -0,0 +1,257 @@
++//! The command `chips chain <folder> <build> <signers> <id>`: says what stands behind the yes of
++//! `chips gate` for one requirement: the requirement, the build, the receipt, its signature and the
++//! signer. It gives the answer of `chips gate` for this id, and it reads the files with the same
++//! functions, so the two cannot disagree. Each file is opened one time.
++
++use chips_core::{is_id, sha256_of};
++use chips_find::Row;
++use chips_gate::{Compared, Files, Finding, compare_receipt, read_files, write_answer};
++use chips_plugin::{Exit, Plugin, report};
++use std::collections::HashSet;
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips chain <folder> <build> <signers> <id>";
++
++/// The plugin of `chips chain`.
++pub struct Chain;
++
++impl Plugin for Chain {
++    fn name(&self) -> &'static str {
++        "chain"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Show what stands behind the yes of one requirement: its receipt, its signature and its signer"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [folder, build, signers, id] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        chain(
++            Path::new(folder),
++            Path::new(build),
++            Path::new(signers),
++            id,
++            out,
++            err,
++        )
++    }
++}
++
++/// Gives the answer of the chain for `id`. The steps come in this order, and the first one that
++/// goes wrong ends the answer: the id has the form of an id, `chips find` has a list, the list has
++/// the id, and then the lock, the build and the list of signers are clear. Only then is the receipt
++/// of the id compared, with the same function as `chips gate`.
++fn chain(
++    folder: &Path,
++    build: &Path,
++    signers: &Path,
++    id: &OsString,
++    out: &mut dyn Write,
++    err: &mut dyn Write,
++) -> io::Result<Exit> {
++    // The id is read before any file, so a wrong form is the only line, with no file read.
++    let Some(id) = id
++        .to_str()
++        .filter(|text| is_id(text.as_bytes()))
++        .map(str::to_owned)
++    else {
++        writeln!(err, "id: not the form of an id, such as RQ-one-door")?;
++        return Ok(Exit::Usage);
++    };
++    let rows = match chips_find::find(folder) {
++        Ok(rows) => rows,
++        Err(lines) => return report(err, &lines),
++    };
++    let Some(row) = rows.iter().find(|row| row.id == id) else {
++        let line = format!("{id}: there is no requirement with this id in the list");
++        return report(err, &[line]);
++    };
++    let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
++    let Files {
++        lock,
++        signatures,
++        inputs,
++    } = match read_files(folder, &ids, build, signers) {
++        Ok(files) => files,
++        Err(lines) => return report(err, &lines),
++    };
++    let compared = compare_receipt(
++        row,
++        &inputs.build_sha256,
++        lock.docs.get(&id),
++        signatures.get(&id).map(|signed| &signed.values),
++        &inputs.signers,
++    )?;
++    let name = match compared {
++        Compared::Current(name) => name,
++        Compared::Findings(found) => {
++            let lines: Vec<String> = found.iter().map(Finding::line).collect();
++            return write_answer(out, err, &[], &lines);
++        }
++    };
++    // A current receipt has its document and its signature in the lock, so both are there.
++    let (Some(receipt), Some(signature)) = (lock.docs.get(&id), signatures.get(&id)) else {
++        return Err(io::Error::other(
++            "a current receipt has no receipt or no signature in the lock",
++        ));
++    };
++    let yes = lines(
++        row,
++        &inputs.build_sha256,
++        &inputs.signers_sha256,
++        name,
++        receipt,
++        signature,
++    );
++    write_answer(out, err, &yes, &[])
++}
++
++/// The lines of a yes, in the order that `RQ-chain-shows-what-stands-behind-a-yes` gives them.
++fn lines(
++    row: &Row,
++    build_sha256: &str,
++    signers_sha256: &str,
++    signer: &str,
++    receipt: &chips_lock::Stored<chips_lock::ReceiptValues>,
++    signature: &chips_lock::Stored<chips_core::Signature>,
++) -> Vec<String> {
++    let id = &row.id;
++    let lock = chips_lock::LOCK.name;
++    vec![
++        format!("requirement: {id}"),
++        format!("requirement-file: {}", row.path),
++        format!("requirement-sha256: {}", row.sha256),
++        format!("build-sha256: {build_sha256}"),
++        format!("verdict: {}", receipt.values.verdict),
++        format!("tool: {}", receipt.values.tool),
++        format!("tool-version: {}", receipt.values.tool_version),
++        format!("receipt-file: {lock}/{id}.txt"),
++        format!("receipt-sha256: {}", sha256_of(&receipt.bytes)),
++        format!("signature-file: {lock}/{id}.txt.sig"),
++        format!("signature-sha256: {}", sha256_of(&signature.bytes)),
++        format!("signer: {signer}"),
++        format!("signers-sha256: {signers_sha256}"),
++    ]
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::fs;
++
++    /// A folder for one test, below the target folder of this build. It is removed at the end.
++    fn test_folder(name: &str) -> std::path::PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp-haiku/chain");
++        folder.join(name)
++    }
++
++    /// Makes a folder with one requirement, `RQ-one-door`, an empty lock, a build and a list of
++    /// signers with nobody in it.
++    fn folder_with_a_door(name: &str) -> std::path::PathBuf {
++        let folder = test_folder(name);
++        let _ = fs::remove_dir_all(&folder);
++        let requirements = folder.join("docs/epics/house/requirements");
++        fs::create_dir_all(&requirements).unwrap();
++        fs::write(
++            requirements.join("RQ-one-door.md"),
++            "---\nid: RQ-one-door\ntitle: A Door\n---\nThe house has a door.\n",
++        )
++        .unwrap();
++        fs::create_dir_all(folder.join("chips.lock")).unwrap();
++        fs::write(folder.join("app"), "the program\n").unwrap();
++        fs::write(folder.join("signers"), "# nobody yet\n").unwrap();
++        folder
++    }
++
++    /// Runs the chain on `folder`, with its build and its list of signers, for the id `id`. It gives
++    /// the exit, stdout and stderr.
++    fn call(folder: &Path, id: &str) -> (Exit, String, String) {
++        let args = vec![
++            folder.as_os_str().to_os_string(),
++            folder.join("app").into_os_string(),
++            folder.join("signers").into_os_string(),
++            OsString::from(id),
++        ];
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
++        let text = |bytes| String::from_utf8(bytes).unwrap();
++        (exit, text(out), text(err))
++    }
++
++    /// Runs the chain with one word only, as `chips chain --help` does.
++    fn call_words(words: &[&str]) -> (Exit, String, String) {
++        let args: Vec<OsString> = words.iter().map(OsString::from).collect();
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
++        let text = |bytes| String::from_utf8(bytes).unwrap();
++        (exit, text(out), text(err))
++    }
++
++    #[test]
++    fn help_is_the_usage_with_no_other_word() {
++        let (exit, out, err) = call_words(&["--help"]);
++        assert_eq!(exit, Exit::Pass);
++        assert!(out.starts_with(&format!("Usage: {USAGE}\n")));
++        assert_eq!(err, "");
++    }
++
++    #[test]
++    fn an_id_of_another_form_is_the_only_line_and_no_file_is_read() {
++        let folder = folder_with_a_door("id-form");
++        let (exit, out, err) = call(&folder, "help");
++        assert_eq!(exit, Exit::Usage);
++        assert_eq!(out, "");
++        assert!(err.starts_with("id: "), "{err}");
++        assert_eq!(err.lines().count(), 1);
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn an_id_that_is_not_in_the_list_is_one_line_and_no_finding() {
++        let folder = folder_with_a_door("not-in-list");
++        let (exit, out, err) = call(&folder, "RQ-window");
++        assert_eq!(exit, Exit::Error);
++        assert_eq!(out, "");
++        assert_eq!(
++            err,
++            "RQ-window: there is no requirement with this id in the list\n"
++        );
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn a_requirement_with_no_receipt_names_only_its_own_finding() {
++        let folder = folder_with_a_door("no-receipt");
++        let (exit, out, err) = call(&folder, "RQ-one-door");
++        assert_eq!(exit, Exit::Fail);
++        assert_eq!(out, "");
++        assert_eq!(
++            err,
++            "RQ-one-door: receipt: there is no receipt in the lock\n"
++        );
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn a_wrong_file_of_another_requirement_means_no_answer() {
++        let folder = folder_with_a_door("other-broken");
++        fs::write(folder.join("chips.lock/RQ-window.txt"), "not a receipt\n").unwrap();
++        let (exit, out, err) = call(&folder, "RQ-one-door");
++        assert_eq!(exit, Exit::Error);
++        assert_eq!(out, "");
++        assert!(err.starts_with("chips.lock/RQ-window.txt: "), "{err}");
++        fs::remove_dir_all(&folder).unwrap();
++    }
++}
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index 1779d55e..e7e9f261 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -130,6 +130,15 @@ pub fn sha256_hex(reader: impl Read) -> io::Result<String> {
+         .collect())
+ }
+ 
++/// The SHA-256 of `bytes` that are in memory, as 64 lowercase hex digits. It is [`sha256_hex`] for
++/// a slice, and a slice has no read error, so this gives the text and no error.
++pub fn sha256_of(bytes: &[u8]) -> String {
++    Sha256::digest(bytes)
++        .iter()
++        .map(|b| format!("{b:02x}"))
++        .collect()
++}
++
+ /// The hash of everything that `reader` gives, read in parts, so that memory stays small.
+ pub(crate) fn hash_of<D: Digest>(mut reader: impl Read) -> io::Result<Vec<u8>> {
+     let mut hasher = D::new();
+@@ -158,6 +167,12 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_fingerprint_of_bytes_in_memory_is_the_one_of_the_reader() {
++        let text = b"receipt: 1\n";
++        assert_eq!(sha256_of(text), sha256_hex(&text[..]).unwrap());
++    }
++
+     #[test]
+     fn a_list_is_the_lines_of_its_files_in_the_order_given() {
+         assert_eq!(
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index c97b08a6..b7863d43 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -38,6 +38,10 @@ pub struct Item<'a> {
+     pub build_sha256: &'a [u8],
+     /// The verdict: `pass`, or `fail` when `pass_only` is false.
+     pub verdict: &'a [u8],
++    /// The name of the tool, as the evidence has it.
++    pub tool: &'a [u8],
++    /// The version of the tool, as the evidence has it.
++    pub tool_version: &'a [u8],
+ }
+ 
+ /// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
+@@ -71,8 +75,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
+         "the fingerprint is not 64 characters from 0 to 9 and a to f",
+     )?;
+     let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
+-    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
+-    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
++    let (tool, rest) = line(rest, first + 4, "tool", any, "")?;
++    let (tool_version, rest) = line(rest, first + 5, "tool-version", any, "")?;
+     if !rest.is_empty() {
+         return Err(Refusal::Line {
+             line: first + 6,
+@@ -84,6 +88,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
+         requirement_sha256,
+         build_sha256,
+         verdict,
++        tool,
++        tool_version,
+     })
+ }
+ 
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+index 5aa877e0..70190334 100644
+--- a/crates/chips-gate/src/lib.rs
++++ b/crates/chips-gate/src/lib.rs
+@@ -6,12 +6,12 @@
+ 
+ use chips_core::{
+     Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
+-    parse_signers, read_limited, sha256_hex,
++    parse_signers, read_limited, sha256_hex, sha256_of,
+ };
+ use chips_find::Row;
+-use chips_lock::{ReceiptValues, Stored, read_lock, read_signatures};
++use chips_lock::{Folder, ReceiptValues, Stored, read_lock, read_signed};
+ use chips_plugin::{Exit, Plugin, report};
+-use std::collections::HashSet;
++use std::collections::{BTreeMap, HashSet};
+ use std::ffi::OsString;
+ use std::io::{self, Write};
+ use std::path::Path;
+@@ -85,10 +85,50 @@ pub enum Compared<'a> {
+ pub struct Inputs {
+     /// The SHA-256 of the build, as 64 lowercase hex digits.
+     pub build_sha256: String,
++    /// The SHA-256 of the list of signers, as 64 lowercase hex digits.
++    pub signers_sha256: String,
+     /// The listed persons, with their keys.
+     pub signers: Vec<Signer>,
+ }
+ 
++/// The files that `chips gate` and `chips chain` read after the list of `chips find`: the lock with
++/// its receipts, each good signature with its bytes, and the build and the list of signers.
++pub struct Files {
++    /// The lock, as [`chips_lock::read_lock`] reads it.
++    pub lock: Folder<ReceiptValues>,
++    /// Each good signature of the lock, by the id of its receipt, with its bytes.
++    pub signatures: BTreeMap<String, Stored<Signature>>,
++    /// The build and the list of signers.
++    pub inputs: Inputs,
++}
++
++/// Reads the lock of `folder`, the build and the list of signers, each one time, and gives the
++/// lines for standard error when one of them is wrong. The lines come in the order of `gate`: the
++/// lock first, then the build, then the list of signers. `ids` holds the ids of the list.
++///
++/// # Errors
++///
++/// The lines for standard error, when a file of the lock, the build or the list of signers is wrong.
++pub fn read_files(
++    folder: &Path,
++    ids: &HashSet<&str>,
++    build: &Path,
++    signers: &Path,
++) -> Result<Files, Vec<String>> {
++    let mut lock = read_lock(folder, ids);
++    let signatures = read_signed(&mut lock);
++    // Each wrong file has its line: the lock first, then the build, then the list of signers.
++    let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
++    match read_inputs(build, signers, &mut wrong) {
++        Some(inputs) => Ok(Files {
++            lock,
++            signatures,
++            inputs,
++        }),
++        None => Err(wrong),
++    }
++}
++
+ /// Checks that a listed person signed `file` for `purpose`. The answer is the name of the signer,
+ /// or the reason that nobody did. `noun` names the file in that reason when there is no signature,
+ /// such as `receipt` or `waiver`.
+@@ -196,10 +236,14 @@ pub fn read_inputs_from(
+     wrong: &mut Vec<String>,
+ ) -> Option<Inputs> {
+     let build_sha256 = read_build(build);
+-    let signers = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
++    let signers = signer_bytes.and_then(|text| {
++        let fingerprint = sha256_of(&text);
++        parse_signer_list(signers, &text).map(|list| (fingerprint, list))
++    });
+     match (build_sha256, signers) {
+-        (Ok(build_sha256), Ok(signers)) if wrong.is_empty() => Some(Inputs {
++        (Ok(build_sha256), Ok((signers_sha256, signers))) if wrong.is_empty() => Some(Inputs {
+             build_sha256,
++            signers_sha256,
+             signers,
+         }),
+         (build_sha256, signers) => {
+@@ -284,12 +328,13 @@ fn gate(
+         Err(lines) => return report(err, &lines),
+     };
+     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+-    let mut lock = read_lock(folder, &ids);
+-    let signatures = read_signatures(&mut lock);
+-    // Each wrong file has its line: the lock first, then the build, then the list of signers.
+-    let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
+-    let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
+-        return report(err, &wrong);
++    let Files {
++        lock,
++        signatures,
++        inputs,
++    } = match read_files(folder, &ids, build, signers) {
++        Ok(files) => files,
++        Err(lines) => return report(err, &lines),
+     };
+     let mut findings = Vec::new();
+     let mut yes = Vec::new();
+@@ -299,7 +344,7 @@ fn gate(
+             row,
+             &inputs.build_sha256,
+             lock.docs.get(id),
+-            signatures.get(id),
++            signatures.get(id).map(|signed| &signed.values),
+             &inputs.signers,
+         )? {
+             Compared::Current(name) => yes.push(format!("{id}  {name}")),
+diff --git a/crates/chips-lock/src/lib.rs b/crates/chips-lock/src/lib.rs
+index e22a5b55..962c767c 100644
+--- a/crates/chips-lock/src/lib.rs
++++ b/crates/chips-lock/src/lib.rs
+@@ -5,7 +5,7 @@
+ mod lock;
+ 
+ pub use lock::{
+-    Folder, Kind, LOCK, ReceiptValues, Stored, read_folder, read_lock, read_signatures,
++    Folder, Kind, LOCK, ReceiptValues, Stored, read_folder, read_lock, read_signatures, read_signed,
+ };
+ 
+ use chips_core::{RECEIPT_MAX, check_document, file_bytes, read_receipt, refusal_message};
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 8c45baa8..96861c76 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -30,12 +30,18 @@ pub struct Kind<T> {
+     pub read: fn(&[u8], &str) -> Result<T, Refusal>,
+ }
+ 
+-/// The values of a receipt of the lock, as the gate compares them.
++/// The values of a receipt of the lock, as the gate compares them, and as `chips chain` shows them.
+ pub struct ReceiptValues {
+     /// The SHA-256 of the requirement, as 64 lowercase hex digits.
+     pub requirement_sha256: String,
+     /// The SHA-256 of the build, as 64 lowercase hex digits.
+     pub build_sha256: String,
++    /// The verdict of the receipt. It is `pass`, because a receipt has no other.
++    pub verdict: String,
++    /// The name of the tool of the receipt.
++    pub tool: String,
++    /// The version of the tool of the receipt.
++    pub tool_version: String,
+ }
+ 
+ /// The kind of the lock: one receipt for each requirement.
+@@ -280,6 +286,9 @@ fn read_receipt_values(text: &[u8], id: &str) -> Result<ReceiptValues, Refusal>
+         Ok(ReceiptValues {
+             requirement_sha256: String::from_utf8_lossy(item.requirement_sha256).into_owned(),
+             build_sha256: String::from_utf8_lossy(item.build_sha256).into_owned(),
++            verdict: String::from_utf8_lossy(item.verdict).into_owned(),
++            tool: String::from_utf8_lossy(item.tool).into_owned(),
++            tool_version: String::from_utf8_lossy(item.tool_version).into_owned(),
+         })
+     })
+ }
+@@ -292,8 +301,8 @@ fn refuse<T>(dir: &mut Folder<T>, rel: &str, reason: &str) {
+ 
+ /// Reads each signature that the folder names, and parses it. A signature that chips does not read
+ /// becomes a problem of the folder, and the problems stay in the order of the path and then of the
+-/// line. The result holds each good signature by the id of its document.
+-pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::Signature> {
++/// line. The result holds each good signature by the id of its document, with its bytes.
++pub fn read_signed<T>(dir: &mut Folder<T>) -> BTreeMap<String, Stored<chips_core::Signature>> {
+     let mut signatures = BTreeMap::new();
+     for (id, path) in &dir.signatures {
+         let rel = format!("{}/{id}.txt.sig", dir.name);
+@@ -308,11 +317,20 @@ pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::S
+     signatures
+ }
+ 
++/// The same as [`read_signed`], without the bytes: each good signature by the id of its document.
++pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::Signature> {
++    read_signed(dir)
++        .into_iter()
++        .map(|(id, signature)| (id, signature.values))
++        .collect()
++}
++
+ /// Reads the signature at `path` and parses it. The error is the reason for standard error.
+-fn read_signature(path: &Path) -> Result<chips_core::Signature, String> {
+-    let text = chips_core::read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
+-    chips_core::parse_signature(&text)
+-        .ok_or_else(|| "not an SSH signature of the form chips reads".to_string())
++fn read_signature(path: &Path) -> Result<Stored<chips_core::Signature>, String> {
++    let bytes = chips_core::read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
++    let values = chips_core::parse_signature(&bytes)
++        .ok_or_else(|| "not an SSH signature of the form chips reads".to_string())?;
++    Ok(Stored { bytes, values })
+ }
+ 
+ /// How many names a save tries for its new file. A name that a stopped save left is skipped.
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index 536bd82f..a4ebc475 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -15,6 +15,7 @@ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
+ chips-lock = { path = "../chips-lock" }
+ chips-gate = { path = "../chips-gate" }
++chips-chain = { path = "../chips-chain" }
+ chips-waivers = { path = "../chips-waivers" }
+ chips-debts = { path = "../chips-debts" }
+ chips-approvals = { path = "../chips-approvals" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index 1b74d1ad..3ba10fe5 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -34,7 +34,7 @@ fn main() -> ExitCode {
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 28] = [
++    let plugins: [&dyn Plugin; 29] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -46,6 +46,7 @@ fn main() -> ExitCode {
+         &chips_find::Find,
+         &chips_lock::Save,
+         &chips_gate::Gate,
++        &chips_chain::Chain,
+         &chips_waivers::GateWithWaivers,
+         &full_gate,
+         &chips_tests::Tests,
+-- 
+2.45.1.windows.1
+
+From 9eb8215d6ad5e57dd26153f53f44f340a1d8e17b Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 19:00:40 +1100
+Subject: [PATCH 2/2] Day 26, try 2: repairs of the review of try 1
+
+The chain command has no "stops at the first unclear file" problem in its message: when the lock,
+the build or the list of signers is wrong, chips chain names each wrong file, as chips gate does,
+in the order of the gate, and ends with 3. Only the steps before it stop at the first error.
+
+Changes:
+- chips-core: sha256_of is removed. chips-chain and chips-gate use sha256_hex on the bytes in
+  memory, and pass its error on.
+- chips-chain: the tests use the folder target/chain-tests, and a test removes its folder only
+  when it passes. Two tests now have a second requirement, RQ-window, so that the wrong receipt
+  and the missing receipt really belong to another requirement. The id-form test runs on a folder
+  that does not exist. The comments are corrected.
+- Comments: what the gate, gate-with-waivers and chain share; the verdict, tool and tool-version
+  are only read; read_signed opens the signatures and read_signatures calls it; the same fix in
+  the plugin hook.
+
+Checks run:
+- cargo fmt --check: passed
+- cargo clippy --offline --all-targets -- -D warnings: passed
+- cargo test --offline -q --workspace: passed
+- cargo test --offline -q -p chips --test days (all days, includes CHIPS_DAY=26 cases): passed;
+  the linux.sh cases were skipped, because this computer is Windows
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-chain/src/lib.rs    | 100 +++++++++++++++++++------------
+ crates/chips-core/src/lib.rs     |  15 -----
+ crates/chips-core/src/receipt.rs |   4 +-
+ crates/chips-gate/src/lib.rs     |  15 +++--
+ crates/chips-lock/src/lock.rs    |   8 ++-
+ crates/chips-plugin/src/lib.rs   |   3 +-
+ 6 files changed, 81 insertions(+), 64 deletions(-)
+
+diff --git a/crates/chips-chain/src/lib.rs b/crates/chips-chain/src/lib.rs
+index 9c599709..6263914b 100644
+--- a/crates/chips-chain/src/lib.rs
++++ b/crates/chips-chain/src/lib.rs
+@@ -1,9 +1,10 @@
+ //! The command `chips chain <folder> <build> <signers> <id>`: says what stands behind the yes of
+ //! `chips gate` for one requirement: the requirement, the build, the receipt, its signature and the
+-//! signer. It gives the answer of `chips gate` for this id, and it reads the files with the same
+-//! functions, so the two cannot disagree. Each file is opened one time.
++//! signer. It shares with `chips gate` the reading of the files, [`read_files`], and the comparison
++//! of one receipt, [`compare_receipt`]. It has its own search for the requirement and its own lines.
++//! Each file is opened one time.
+ 
+-use chips_core::{is_id, sha256_of};
++use chips_core::{is_id, sha256_hex};
+ use chips_find::Row;
+ use chips_gate::{Compared, Files, Finding, compare_receipt, read_files, write_answer};
+ use chips_plugin::{Exit, Plugin, report};
+@@ -114,11 +115,16 @@ fn chain(
+         name,
+         receipt,
+         signature,
+-    );
++    )?;
+     write_answer(out, err, &yes, &[])
+ }
+ 
+-/// The lines of a yes, in the order that `RQ-chain-shows-what-stands-behind-a-yes` gives them.
++/// The lines of a yes, in the order that `RQ-chain-shows-what-stands-behind-a-yes` gives them. The
++/// fingerprints of the receipt and of the signature are taken from the bytes that were read.
++///
++/// # Errors
++///
++/// The error of the fingerprint, which reads the bytes in memory.
+ fn lines(
+     row: &Row,
+     build_sha256: &str,
+@@ -126,10 +132,10 @@ fn lines(
+     signer: &str,
+     receipt: &chips_lock::Stored<chips_lock::ReceiptValues>,
+     signature: &chips_lock::Stored<chips_core::Signature>,
+-) -> Vec<String> {
++) -> io::Result<Vec<String>> {
+     let id = &row.id;
+     let lock = chips_lock::LOCK.name;
+-    vec![
++    Ok(vec![
+         format!("requirement: {id}"),
+         format!("requirement-file: {}", row.path),
+         format!("requirement-sha256: {}", row.sha256),
+@@ -138,12 +144,12 @@ fn lines(
+         format!("tool: {}", receipt.values.tool),
+         format!("tool-version: {}", receipt.values.tool_version),
+         format!("receipt-file: {lock}/{id}.txt"),
+-        format!("receipt-sha256: {}", sha256_of(&receipt.bytes)),
++        format!("receipt-sha256: {}", sha256_hex(&receipt.bytes[..])?),
+         format!("signature-file: {lock}/{id}.txt.sig"),
+-        format!("signature-sha256: {}", sha256_of(&signature.bytes)),
++        format!("signature-sha256: {}", sha256_hex(&signature.bytes[..])?),
+         format!("signer: {signer}"),
+         format!("signers-sha256: {signers_sha256}"),
+-    ]
++    ])
+ }
+ 
+ #[cfg(test)]
+@@ -151,24 +157,28 @@ mod tests {
+     use super::*;
+     use std::fs;
+ 
+-    /// A folder for one test, below the target folder of this build. It is removed at the end.
++    /// A folder for one test, below the target folder of this build. A test removes its folder
++    /// only when it passes, so a failing test leaves its files to be read.
+     fn test_folder(name: &str) -> std::path::PathBuf {
+-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp-haiku/chain");
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/chain-tests");
+         folder.join(name)
+     }
+ 
+-    /// Makes a folder with one requirement, `RQ-one-door`, an empty lock, a build and a list of
+-    /// signers with nobody in it.
+-    fn folder_with_a_door(name: &str) -> std::path::PathBuf {
+-        let folder = test_folder(name);
+-        let _ = fs::remove_dir_all(&folder);
++    /// Writes the requirement `id` below the folder `docs` of `folder`.
++    fn write_requirement(folder: &Path, id: &str) {
+         let requirements = folder.join("docs/epics/house/requirements");
+         fs::create_dir_all(&requirements).unwrap();
+-        fs::write(
+-            requirements.join("RQ-one-door.md"),
+-            "---\nid: RQ-one-door\ntitle: A Door\n---\nThe house has a door.\n",
+-        )
+-        .unwrap();
++        let text = format!("---\nid: {id}\ntitle: A Title\n---\nThe house has it.\n");
++        fs::write(requirements.join(format!("{id}.md")), text).unwrap();
++    }
++
++    /// Makes a folder for a test with two requirements, `RQ-one-door` and `RQ-window`, with neither
++    /// receipt. It has an empty lock, a build, and a list of signers with nobody in it.
++    fn folder_with_two_requirements(name: &str) -> std::path::PathBuf {
++        let folder = test_folder(name);
++        let _ = fs::remove_dir_all(&folder);
++        write_requirement(&folder, "RQ-one-door");
++        write_requirement(&folder, "RQ-window");
+         fs::create_dir_all(folder.join("chips.lock")).unwrap();
+         fs::write(folder.join("app"), "the program\n").unwrap();
+         fs::write(folder.join("signers"), "# nobody yet\n").unwrap();
+@@ -184,24 +194,26 @@ mod tests {
+             folder.join("signers").into_os_string(),
+             OsString::from(id),
+         ];
+-        let (mut out, mut err) = (Vec::new(), Vec::new());
+-        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
+-        let text = |bytes| String::from_utf8(bytes).unwrap();
+-        (exit, text(out), text(err))
++        run_with(&args)
+     }
+ 
+-    /// Runs the chain with one word only, as `chips chain --help` does.
+-    fn call_words(words: &[&str]) -> (Exit, String, String) {
++    /// Runs the chain with these words after `chips chain`, which need not be four. It gives the
++    /// exit, stdout and stderr.
++    fn run_with_words(words: &[&str]) -> (Exit, String, String) {
+         let args: Vec<OsString> = words.iter().map(OsString::from).collect();
++        run_with(&args)
++    }
++
++    fn run_with(args: &[OsString]) -> (Exit, String, String) {
+         let (mut out, mut err) = (Vec::new(), Vec::new());
+-        let exit = Chain.run(&args, &mut out, &mut err).unwrap();
++        let exit = Chain.run(args, &mut out, &mut err).unwrap();
+         let text = |bytes| String::from_utf8(bytes).unwrap();
+         (exit, text(out), text(err))
+     }
+ 
+     #[test]
+     fn help_is_the_usage_with_no_other_word() {
+-        let (exit, out, err) = call_words(&["--help"]);
++        let (exit, out, err) = run_with_words(&["--help"]);
+         assert_eq!(exit, Exit::Pass);
+         assert!(out.starts_with(&format!("Usage: {USAGE}\n")));
+         assert_eq!(err, "");
+@@ -209,31 +221,35 @@ mod tests {
+ 
+     #[test]
+     fn an_id_of_another_form_is_the_only_line_and_no_file_is_read() {
+-        let folder = folder_with_a_door("id-form");
++        // This folder, its build and its list do not exist: a read of any of them would fail
++        // with another line, or with exit 3, so the exit 2 shows that none was read.
++        let folder = test_folder("never-made");
++        assert!(!folder.exists());
+         let (exit, out, err) = call(&folder, "help");
+         assert_eq!(exit, Exit::Usage);
+         assert_eq!(out, "");
+         assert!(err.starts_with("id: "), "{err}");
+         assert_eq!(err.lines().count(), 1);
+-        fs::remove_dir_all(&folder).unwrap();
+     }
+ 
+     #[test]
+     fn an_id_that_is_not_in_the_list_is_one_line_and_no_finding() {
+-        let folder = folder_with_a_door("not-in-list");
+-        let (exit, out, err) = call(&folder, "RQ-window");
++        let folder = folder_with_two_requirements("not-in-list");
++        let (exit, out, err) = call(&folder, "RQ-back-door");
+         assert_eq!(exit, Exit::Error);
+         assert_eq!(out, "");
+         assert_eq!(
+             err,
+-            "RQ-window: there is no requirement with this id in the list\n"
++            "RQ-back-door: there is no requirement with this id in the list\n"
+         );
+         fs::remove_dir_all(&folder).unwrap();
+     }
+ 
+     #[test]
+     fn a_requirement_with_no_receipt_names_only_its_own_finding() {
+-        let folder = folder_with_a_door("no-receipt");
++        // RQ-window has no receipt either, and its finding must not appear in the answer for
++        // RQ-one-door.
++        let folder = folder_with_two_requirements("no-receipt");
+         let (exit, out, err) = call(&folder, "RQ-one-door");
+         assert_eq!(exit, Exit::Fail);
+         assert_eq!(out, "");
+@@ -245,13 +261,19 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_wrong_file_of_another_requirement_means_no_answer() {
+-        let folder = folder_with_a_door("other-broken");
++    fn a_wrong_receipt_of_another_requirement_means_no_answer() {
++        // RQ-window is in the list, so its receipt is read, and it is refused for its content.
++        // The answer for RQ-one-door has no answer either.
++        let folder = folder_with_two_requirements("other-broken");
+         fs::write(folder.join("chips.lock/RQ-window.txt"), "not a receipt\n").unwrap();
+         let (exit, out, err) = call(&folder, "RQ-one-door");
+         assert_eq!(exit, Exit::Error);
+         assert_eq!(out, "");
+-        assert!(err.starts_with("chips.lock/RQ-window.txt: "), "{err}");
++        assert_eq!(err.lines().count(), 1, "{err}");
++        assert!(
++            err.starts_with("chips.lock/RQ-window.txt:1: the first line is not receipt: 1"),
++            "{err}"
++        );
+         fs::remove_dir_all(&folder).unwrap();
+     }
+ }
+diff --git a/crates/chips-core/src/lib.rs b/crates/chips-core/src/lib.rs
+index e7e9f261..1779d55e 100644
+--- a/crates/chips-core/src/lib.rs
++++ b/crates/chips-core/src/lib.rs
+@@ -130,15 +130,6 @@ pub fn sha256_hex(reader: impl Read) -> io::Result<String> {
+         .collect())
+ }
+ 
+-/// The SHA-256 of `bytes` that are in memory, as 64 lowercase hex digits. It is [`sha256_hex`] for
+-/// a slice, and a slice has no read error, so this gives the text and no error.
+-pub fn sha256_of(bytes: &[u8]) -> String {
+-    Sha256::digest(bytes)
+-        .iter()
+-        .map(|b| format!("{b:02x}"))
+-        .collect()
+-}
+-
+ /// The hash of everything that `reader` gives, read in parts, so that memory stays small.
+ pub(crate) fn hash_of<D: Digest>(mut reader: impl Read) -> io::Result<Vec<u8>> {
+     let mut hasher = D::new();
+@@ -167,12 +158,6 @@ mod tests {
+         );
+     }
+ 
+-    #[test]
+-    fn a_fingerprint_of_bytes_in_memory_is_the_one_of_the_reader() {
+-        let text = b"receipt: 1\n";
+-        assert_eq!(sha256_of(text), sha256_hex(&text[..]).unwrap());
+-    }
+-
+     #[test]
+     fn a_list_is_the_lines_of_its_files_in_the_order_given() {
+         assert_eq!(
+diff --git a/crates/chips-core/src/receipt.rs b/crates/chips-core/src/receipt.rs
+index b7863d43..44ce3558 100644
+--- a/crates/chips-core/src/receipt.rs
++++ b/crates/chips-core/src/receipt.rs
+@@ -28,7 +28,9 @@ pub fn check_document(text: &[u8], max: usize) -> Result<(), Refusal> {
+     Ok(())
+ }
+ 
+-/// The values of an item of evidence that a receipt compares, as the bytes of the file.
++/// The values of an item of evidence, as the bytes of the file. The gate compares the id and the two
++/// fingerprints. The verdict is checked when it is read, and the tool and its version are only
++/// read: nothing compares them, and `chips chain` shows them.
+ pub struct Item<'a> {
+     /// The id of the requirement, such as `RQ-one-door`.
+     pub id: &'a [u8],
+diff --git a/crates/chips-gate/src/lib.rs b/crates/chips-gate/src/lib.rs
+index 70190334..d0cf83c2 100644
+--- a/crates/chips-gate/src/lib.rs
++++ b/crates/chips-gate/src/lib.rs
+@@ -1,12 +1,15 @@
+ //! The command `chips gate <folder> <build> <signers>`: says yes only when each requirement of the
+ //! list of `chips find` has a current receipt in the lock of `<folder>`. It reads the files that
+-//! chips needs, each one time, and gives the same answer for the same files. The comparison of one
+-//! requirement, [`compare_receipt`], and the reading and the answer that it uses, are also those of
+-//! `chips gate-with-waivers`.
++//! chips needs, each one time, and gives the same answer for the same files.
++//!
++//! `chips chain` shares [`read_files`], [`compare_receipt`], [`Finding`] and [`write_answer`] with
++//! it. `chips gate-with-waivers` shares [`compare_receipt`], [`Finding`], [`Compared`],
++//! [`read_inputs`], [`check_signed`] and [`write_answer`]. It reads its own lock and waivers in its
++//! own `read_files`, with `read_lock` and `read_signatures`.
+ 
+ use chips_core::{
+     Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
+-    parse_signers, read_limited, sha256_hex, sha256_of,
++    parse_signers, read_limited, sha256_hex,
+ };
+ use chips_find::Row;
+ use chips_lock::{Folder, ReceiptValues, Stored, read_lock, read_signed};
+@@ -237,7 +240,9 @@ pub fn read_inputs_from(
+ ) -> Option<Inputs> {
+     let build_sha256 = read_build(build);
+     let signers = signer_bytes.and_then(|text| {
+-        let fingerprint = sha256_of(&text);
++        // The bytes are in memory, so the fingerprint is read from them and no file is opened.
++        let fingerprint =
++            sha256_hex(&text[..]).map_err(|e| format!("{}: {e}", signers.display()))?;
+         parse_signer_list(signers, &text).map(|list| (fingerprint, list))
+     });
+     match (build_sha256, signers) {
+diff --git a/crates/chips-lock/src/lock.rs b/crates/chips-lock/src/lock.rs
+index 96861c76..bfb6816f 100644
+--- a/crates/chips-lock/src/lock.rs
++++ b/crates/chips-lock/src/lock.rs
+@@ -30,7 +30,8 @@ pub struct Kind<T> {
+     pub read: fn(&[u8], &str) -> Result<T, Refusal>,
+ }
+ 
+-/// The values of a receipt of the lock, as the gate compares them, and as `chips chain` shows them.
++/// The values of a receipt of the lock. The gate compares only the two fingerprints. `chips chain`
++/// also shows the verdict, the tool and its version.
+ pub struct ReceiptValues {
+     /// The SHA-256 of the requirement, as 64 lowercase hex digits.
+     pub requirement_sha256: String,
+@@ -66,8 +67,9 @@ pub struct Folder<T> {
+     /// Each document that chips reads with no problem, by the id of its requirement.
+     pub docs: BTreeMap<String, Stored<T>>,
+     /// The path of each signature that is a regular file with its document next to it, by the id
+-    /// of the document. `read_folder` does not open these: [`read_signatures`] does. A kind with no
+-    /// signatures has none.
++    /// of the document. `read_folder` does not open these: [`read_signed`] does, and
++    /// [`read_signatures`] calls it and keeps only the signatures. A kind with no signatures has
++    /// none.
+     pub signatures: BTreeMap<String, PathBuf>,
+     /// Whether `<folder>` has a name of this kind, in any capitals or as a link or a file, or when
+     /// chips cannot list `<folder>` to tell. Then there is a problem or a folder of this kind, and a
+diff --git a/crates/chips-plugin/src/lib.rs b/crates/chips-plugin/src/lib.rs
+index 51f67080..bacb311f 100644
+--- a/crates/chips-plugin/src/lib.rs
++++ b/crates/chips-plugin/src/lib.rs
+@@ -126,7 +126,8 @@ pub trait GateQuestion {
+     /// - a file that cannot be read, or that has the wrong form, is a line in `unclear`.
+     ///
+     /// A folder with signatures is read in two steps. `read_folder` names each signature and does
+-    /// not open it, and `chips_lock::read_signatures` opens each one and gives its problems too.
++    /// not open it. `chips_lock::read_signed` opens each one and gives its problems too, and
++    /// `chips_lock::read_signatures` calls it and keeps only the signatures.
+     /// A question that checks a signature uses `chips_gate::check_signed`, as the receipts and the
+     /// waivers do.
+     ///
+-- 
+2.45.1.windows.1
+
