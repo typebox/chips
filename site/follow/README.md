@@ -23,5 +23,7 @@ chips, and those are mostly about doors. The shop has a back door, so you meet i
 **What about the underlined words?** Some words have one exact meaning here. The first time that a
 page uses such a word, it has a link to [the dictionary](../../docs/dictionary/README.md).
 
-**Who is Haiku?** Haiku is a small AI model. It got the same puzzles as the people who code. We kept
-a record of each mistake, and you can learn as much from those as from the answers.
+**Who is Haiku?** Haiku is a small AI model. Each day is a task, and people who write code can solve
+it too. Haiku got the same tasks. A **case** is one small test of its work: a command, and what must
+come out. We kept a record of each mistake, and you can learn as much from those as from the
+answers.
