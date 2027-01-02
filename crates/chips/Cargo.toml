@@ -13,6 +13,7 @@ workspace = true
 chips-core = { version = "0.0.0", path = "../chips-core" }
 chips-plugin = { path = "../chips-plugin" }
 chips-find = { path = "../chips-find" }
+chips-lost = { path = "../chips-lost" }
 chips-lock = { path = "../chips-lock" }
 chips-gate = { path = "../chips-gate" }
 chips-chain = { path = "../chips-chain" }

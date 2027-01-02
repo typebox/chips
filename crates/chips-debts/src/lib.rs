@@ -6,6 +6,7 @@ use chips_core::{DEBT_MAX, Refusal, is_past, read_debt};
 use chips_lock::{Kind, read_folder};
 use chips_plugin::{Answer, GateQuestion, Input, Line};
 use std::collections::HashSet;
+use std::path::Path;
 
 /// The gate question of the folder `chips.debts`.
 pub struct Debts;
@@ -57,6 +58,24 @@ impl GateQuestion for Debts {
             yes,
         }
     }
+}
+
+/// The ids of the debts of `folder`, in the order of the bytes, when the question refuses none of
+/// its files. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines that
+/// the full gate writes for the refused files, and each line starts with the path of its file.
+///
+/// A debt that is past its due date is no refusal here, as it is no line of the question for
+/// `unclear`. So the answer does not depend on the day on which it is asked.
+///
+/// # Errors
+///
+/// The lines for standard error, when a file of the folder is refused.
+pub fn debt_ids(folder: &Path, ids: &HashSet<&str>) -> Result<Vec<String>, Vec<String>> {
+    let debts = read_folder(folder, &DEBTS, ids);
+    if !debts.problems.is_empty() {
+        return Err(debts.problems.into_iter().map(|(_, line)| line).collect());
+    }
+    Ok(debts.docs.into_keys().collect())
 }
 
 /// The values of a debt, read from its bytes. The debt must be for the requirement `id`.
@@ -173,6 +192,35 @@ mod tests {
         fs::remove_dir(folder.join("chips.debts")).unwrap();
         let ids: HashSet<&str> = ["RQ-one-door"].into();
         assert_eq!(ask(&folder, &ids, b"2027-07-01"), Answer::default());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn debt_ids_gives_the_ids_in_the_order_of_the_bytes() {
+        let folder = test_folder("ids");
+        fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
+        let other: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2027-06-30\n";
+        fs::write(folder.join("chips.debts/RQ-a-door.txt"), other).unwrap();
+        let ids: HashSet<&str> = ["RQ-one-door", "RQ-a-door"].into();
+        // The due date is 2027-06-30, and `debt_ids` asks no date, so no day changes the answer.
+        assert_eq!(
+            debt_ids(&folder, &ids),
+            Ok(vec!["RQ-a-door".into(), "RQ-one-door".into()])
+        );
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn debt_ids_gives_the_lines_of_a_refused_debt_with_its_path() {
+        let folder = test_folder("ids-refused");
+        fs::write(folder.join("chips.debts/RQ-gone.txt"), DEBT).unwrap();
+        let ids: HashSet<&str> = ["RQ-one-door"].into();
+        let lines = debt_ids(&folder, &ids).unwrap_err();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].starts_with("chips.debts/RQ-gone.txt: "),
+            "{lines:?}"
+        );
         fs::remove_dir_all(&folder).unwrap();
     }
 }

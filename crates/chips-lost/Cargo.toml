@@ -1,0 +1,15 @@
+[package]
+name = "chips-lost"
+description = "The command chips lost: names each requirement and each debt of an older folder that a newer folder does not have"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-debts = { path = "../chips-debts" }
+chips-find = { path = "../chips-find" }
+chips-plugin = { path = "../chips-plugin" }

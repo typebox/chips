@@ -80,6 +80,7 @@ dependencies = [
  "chips-gate",
  "chips-graph",
  "chips-lock",
+ "chips-lost",
  "chips-plugin",
  "chips-python-tests",
  "chips-rust-tests",
@@ -221,6 +222,15 @@ name = "chips-lock"
 version = "0.0.0"
 dependencies = [
  "chips-core",
+ "chips-find",
+ "chips-plugin",
+]
+
+[[package]]
+name = "chips-lost"
+version = "0.0.0"
+dependencies = [
+ "chips-debts",
  "chips-find",
  "chips-plugin",
 ]

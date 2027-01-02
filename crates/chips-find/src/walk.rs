@@ -8,6 +8,28 @@ use chips_core::{
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+/// One line that `find` refuses, with what it is about. A caller that prints the lines of two
+/// folders needs this, because only a file line starts with a path below the folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// About the folder itself, such as `there is no folder docs`. The line starts with the folder
+    /// as the caller named it, and `: `.
+    Folder(String),
+    /// About a file below `docs`. The line starts with the path of the file in the list, such as
+    /// `docs/epics/house/requirements/RQ-one-door.md:2: `.
+    File(String),
+}
+
+impl Problem {
+    /// The line for standard error, as `find` has always written it.
+    #[must_use]
+    pub fn line(&self) -> &str {
+        match self {
+            Problem::Folder(line) | Problem::File(line) => line,
+        }
+    }
+}
+
 /// A requirement of the list: its id, its path, the SHA-256 of the bytes that `find` read, and the
 /// path on the disk of the same file, so that a caller reads the file without searching for it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,6 +77,15 @@ struct Doc {
 ///
 /// The lines for standard error, when chips cannot give a list.
 pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+    list(folder).map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
+}
+
+/// The same as [`find`], but each line says whether it is about the folder or about a file.
+///
+/// # Errors
+///
+/// The problems, when chips cannot give a list. They are in the order that `find` prints them.
+pub fn list(folder: &Path) -> Result<Vec<Row>, Vec<Problem>> {
     check_folder(folder).map(|(_, rows)| rows)
 }
 
@@ -66,16 +97,26 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
 ///
 /// The same lines for standard error as [`find`].
 pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
-    check_folder(folder).map(|(docs, _)| docs)
+    check_folder(folder)
+        .map(|(docs, _)| docs)
+        .map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
 }
 
 /// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
-fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>> {
+fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>> {
     let shown = folder.display();
     let docs = match entry_named(folder, "docs") {
         Ok(Some(path)) if path.is_dir() => path,
-        Ok(_) => return Err(vec![format!("{shown}: there is no folder docs")]),
-        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
+        Ok(_) => {
+            return Err(vec![Problem::Folder(format!(
+                "{shown}: there is no folder docs"
+            ))]);
+        }
+        Err(e) => {
+            return Err(vec![Problem::Folder(format!(
+                "{shown}: cannot read the folder: {e}"
+            ))]);
+        }
     };
     let Tree { files, mut wrong } = walk_tree(&docs, "docs");
     let mut list = Vec::new();
@@ -122,10 +163,15 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>>
     }
     if !wrong.is_empty() {
         wrong.sort();
-        return Err(wrong.into_iter().map(|(_, line)| line).collect());
+        return Err(wrong
+            .into_iter()
+            .map(|(_, line)| Problem::File(line))
+            .collect());
     }
     if rows.is_empty() {
-        return Err(vec![format!("{shown}: there is no requirement below docs")]);
+        return Err(vec![Problem::Folder(format!(
+            "{shown}: there is no requirement below docs"
+        ))]);
     }
     let mut docs: Vec<Document> = list
         .iter()
@@ -192,4 +238,45 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<Row>, String> {
 /// The name of a file without `.md`. It is the id of a document.
 fn stem(name: &str) -> &str {
     name.strip_suffix(".md").unwrap_or(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// A folder for one test, below the target folder of this build. It is made empty first.
+    fn test_folder(name: &str) -> PathBuf {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/find-tests");
+        let folder = folder.join(name);
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn a_folder_without_docs_is_a_problem_of_the_folder_itself() {
+        let folder = test_folder("no-docs");
+        assert_eq!(
+            list(&folder),
+            Err(vec![Problem::Folder(format!(
+                "{}: there is no folder docs",
+                folder.display()
+            ))])
+        );
+    }
+
+    #[test]
+    fn a_wrong_file_below_docs_is_a_problem_of_a_file() {
+        let folder = test_folder("wrong-file");
+        let requirements = folder.join("docs/epics/house/requirements");
+        fs::create_dir_all(&requirements).unwrap();
+        fs::write(requirements.join("RQ-one-door.md"), "no header here\n").unwrap();
+        let problems = list(&folder).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            matches!(&problems[0], Problem::File(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
+            "{problems:?}"
+        );
+    }
 }
