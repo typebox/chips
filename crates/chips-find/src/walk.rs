@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 /// only some lines start with a path of the folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Problem {
-    /// About the folder that the caller named, as a whole: it has no `docs`, or `docs` cannot be
-    /// read, or it has no requirement. The line starts with the folder as the caller wrote it, such
-    /// as `before: there is no folder docs`.
+    /// About the folder that the caller named, as a whole: the folder itself cannot be read, it has
+    /// no folder `docs`, or it has no requirement below `docs`. The line starts with the folder as
+    /// the caller wrote it, such as `before: there is no folder docs`.
     Named(String),
-    /// About a file or a folder below `docs`, which `find` refuses. The line starts with the path
-    /// in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `. A folder below
-    /// `docs` is named this way too.
+    /// About a file or a folder below `docs`, or about `docs` itself, which `find` refuses. The line
+    /// starts with the path in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `
+    /// or `docs: cannot read the folder: ...`.
     Below(String),
 }
 

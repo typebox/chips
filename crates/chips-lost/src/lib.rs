@@ -1,13 +1,13 @@
 //! The command `chips lost <before> <after>`: names each requirement and each debt of the older
 //! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It does not
 //! say why a thing is gone: a person must decide that, and no gate reads this answer. It opens no
-//! receipt, no waiver, no approval and no signature. The requirements and the debts are the only
-//! files that it reads, and the gates read them too.
+//! receipt, no waiver, no approval and no signature. It reads the documents below `docs` of each
+//! folder, as `chips find` reads them, and the debts, which the gates read too.
 //!
 //! Each folder is checked in two steps, first `<before>` and then `<after>`. The steps stop at the
-//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`
-//! gets the folder as it was typed in front of its path. A line about the folder that was named
-//! stays as it is.
+//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`, or
+//! about `docs` itself, gets the folder as it was typed in front of its path. A line about the
+//! folder that was named stays as it is.
 
 use chips_debts::debt_ids;
 use chips_find::{Problem, Row, list};
@@ -79,7 +79,8 @@ fn check(folder: &Path) -> Result<Checked, Vec<Vec<u8>>> {
 }
 
 /// The line of a problem of `find` as chips shows it: a line about the folder that was named stays
-/// as it is, and a line about a file or folder below `docs` gets the folder in front of its path.
+/// as it is, and a line about a file or folder below `docs`, or about `docs` itself, gets the folder
+/// in front of its path.
 fn shown(folder: &Path, problem: &Problem) -> Vec<u8> {
     match problem {
         Problem::Named(line) => line.as_bytes().to_vec(),
