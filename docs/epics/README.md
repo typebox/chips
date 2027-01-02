@@ -42,5 +42,5 @@ document can move to another epic and keep its id.
 | [The Chain](chain/README.md) | 26 | What stands behind the yes for one requirement? chips shows each file, its fingerprint and the signer, or the findings of the gate. |
 | [The Receipt and the Test Run](check-run/README.md) | 27 | The receipt says `pass`. Did the test tool say so too? chips compares each receipt with the report, and names each point that does not agree. |
 | [The Promise That Is Gone](lost/README.md) | 28 | The gate cannot ask about a requirement that is not there any more. chips compares two folders, and names each requirement and each debt that is gone. |
-| [How Each Requirement Is Shown](shown/README.md) | 29 | A requirement can have no test, and nobody knows if somebody forgot it. chips puts the tests of four languages together with the files in which a person wrote how to show a requirement without a test. |
+| [How Each Requirement Is Shown](shown/README.md) | 29, 30 | A requirement can have no test, and nobody knows if somebody forgot it. chips puts the tests of four languages together with the files in which a person wrote how to show a requirement without a test. Since day 30, the full gate can ask for this too. |
 | [Foundations](foundations/README.md) | all | The choices for all of chips and for this repository: who the judge is, what is in a build, and how we write. |
