@@ -1,0 +1,1023 @@
+From 2da6a697afd93f86cbe113b5b514a741b3a37d48 Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 23:20:37 +1100
+Subject: [PATCH] Day 28, try 1: chips lost names each requirement and debt
+ that is gone
+
+Add the crate chips-lost and the command `chips lost <before> <after>`. It checks each
+folder in two steps, the list of requirements by chips find and then the folder of
+debts, and names each id of `before` that `after` does not have: the requirement, or
+its debt. With nothing gone it prints the ids of `before` and ends with 0.
+
+- chips-find: add `list`, which gives each refused line as a Problem, either about
+  the folder itself or about a file. `find` and `documents` keep their lines.
+- chips-debts: add `debt_ids`, the ids of the debts when the question refuses no
+  file, otherwise the lines it refuses. A late debt is no refusal.
+
+Checks run: cargo fmt --check, cargo clippy --offline --all-targets -D warnings, cargo
+test --offline -q --workspace, cargo test --offline -q -p chips --test days (all days,
+including day 28). A hand check with comm on the gate-says-yes case agrees with lost.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                    |  10 ++
+ crates/chips-debts/src/lib.rs |  48 +++++++
+ crates/chips-find/src/lib.rs  |   2 +-
+ crates/chips-find/src/walk.rs |  99 +++++++++++++-
+ crates/chips-lost/Cargo.toml  |  15 ++
+ crates/chips-lost/src/lib.rs  | 249 ++++++++++++++++++++++++++++++++++
+ crates/chips/Cargo.toml       |   1 +
+ crates/chips/src/main.rs      |   3 +-
+ 8 files changed, 419 insertions(+), 8 deletions(-)
+ create mode 100644 crates/chips-lost/Cargo.toml
+ create mode 100644 crates/chips-lost/src/lib.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 831c2f6a..9b0e9c0d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -80,6 +80,7 @@ dependencies = [
+  "chips-gate",
+  "chips-graph",
+  "chips-lock",
++ "chips-lost",
+  "chips-plugin",
+  "chips-python-tests",
+  "chips-rust-tests",
+@@ -225,6 +226,15 @@ dependencies = [
+  "chips-plugin",
+ ]
+ 
++[[package]]
++name = "chips-lost"
++version = "0.0.0"
++dependencies = [
++ "chips-debts",
++ "chips-find",
++ "chips-plugin",
++]
++
+ [[package]]
+ name = "chips-plugin"
+ version = "0.0.0"
+diff --git a/crates/chips-debts/src/lib.rs b/crates/chips-debts/src/lib.rs
+index 67ac785d..4c832f9f 100644
+--- a/crates/chips-debts/src/lib.rs
++++ b/crates/chips-debts/src/lib.rs
+@@ -6,6 +6,7 @@ use chips_core::{DEBT_MAX, Refusal, is_past, read_debt};
+ use chips_lock::{Kind, read_folder};
+ use chips_plugin::{Answer, GateQuestion, Input, Line};
+ use std::collections::HashSet;
++use std::path::Path;
+ 
+ /// The gate question of the folder `chips.debts`.
+ pub struct Debts;
+@@ -59,6 +60,24 @@ impl GateQuestion for Debts {
+     }
+ }
+ 
++/// The ids of the debts of `folder`, in the order of the bytes, when the question refuses none of
++/// its files. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines that
++/// the full gate writes for the refused files, and each line starts with the path of its file.
++///
++/// A debt that is past its due date is no refusal here, as it is no line of the question for
++/// `unclear`. So the answer does not depend on the day on which it is asked.
++///
++/// # Errors
++///
++/// The lines for standard error, when a file of the folder is refused.
++pub fn debt_ids(folder: &Path, ids: &HashSet<&str>) -> Result<Vec<String>, Vec<String>> {
++    let debts = read_folder(folder, &DEBTS, ids);
++    if !debts.problems.is_empty() {
++        return Err(debts.problems.into_iter().map(|(_, line)| line).collect());
++    }
++    Ok(debts.docs.into_keys().collect())
++}
++
+ /// The values of a debt, read from its bytes. The debt must be for the requirement `id`.
+ fn read_debt_values(text: &[u8], id: &str) -> Result<DebtValues, Refusal> {
+     let debt = read_debt(text)?;
+@@ -175,4 +194,33 @@ mod tests {
+         assert_eq!(ask(&folder, &ids, b"2027-07-01"), Answer::default());
+         fs::remove_dir_all(&folder).unwrap();
+     }
++
++    #[test]
++    fn debt_ids_gives_the_ids_in_the_order_of_the_bytes() {
++        let folder = test_folder("ids");
++        fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
++        let other: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2027-06-30\n";
++        fs::write(folder.join("chips.debts/RQ-a-door.txt"), other).unwrap();
++        let ids: HashSet<&str> = ["RQ-one-door", "RQ-a-door"].into();
++        // The due date is 2027-06-30, and `debt_ids` asks no date, so no day changes the answer.
++        assert_eq!(
++            debt_ids(&folder, &ids),
++            Ok(vec!["RQ-a-door".into(), "RQ-one-door".into()])
++        );
++        fs::remove_dir_all(&folder).unwrap();
++    }
++
++    #[test]
++    fn debt_ids_gives_the_lines_of_a_refused_debt_with_its_path() {
++        let folder = test_folder("ids-refused");
++        fs::write(folder.join("chips.debts/RQ-gone.txt"), DEBT).unwrap();
++        let ids: HashSet<&str> = ["RQ-one-door"].into();
++        let lines = debt_ids(&folder, &ids).unwrap_err();
++        assert_eq!(lines.len(), 1, "{lines:?}");
++        assert!(
++            lines[0].starts_with("chips.debts/RQ-gone.txt: "),
++            "{lines:?}"
++        );
++        fs::remove_dir_all(&folder).unwrap();
++    }
+ }
+diff --git a/crates/chips-find/src/lib.rs b/crates/chips-find/src/lib.rs
+index 94af3fa1..b6fd2dc0 100644
+--- a/crates/chips-find/src/lib.rs
++++ b/crates/chips-find/src/lib.rs
+@@ -3,7 +3,7 @@
+ 
+ mod walk;
+ 
+-pub use walk::{Document, Row, documents, find};
++pub use walk::{Document, Problem, Row, documents, find, list};
+ 
+ use chips_plugin::{Exit, Plugin, report};
+ use std::ffi::OsString;
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index ba2e259d..ca5bca81 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -8,6 +8,28 @@ use chips_core::{
+ use std::collections::{HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ 
++/// One line that `find` refuses, with what it is about. A caller that prints the lines of two
++/// folders needs this, because only a file line starts with a path below the folder.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Problem {
++    /// About the folder itself, such as `there is no folder docs`. The line starts with the folder
++    /// as the caller named it, and `: `.
++    Folder(String),
++    /// About a file below `docs`. The line starts with the path of the file in the list, such as
++    /// `docs/epics/house/requirements/RQ-one-door.md:2: `.
++    File(String),
++}
++
++impl Problem {
++    /// The line for standard error, as `find` has always written it.
++    #[must_use]
++    pub fn line(&self) -> &str {
++        match self {
++            Problem::Folder(line) | Problem::File(line) => line,
++        }
++    }
++}
++
+ /// A requirement of the list: its id, its path, the SHA-256 of the bytes that `find` read, and the
+ /// path on the disk of the same file, so that a caller reads the file without searching for it.
+ #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+@@ -55,6 +77,15 @@ struct Doc {
+ ///
+ /// The lines for standard error, when chips cannot give a list.
+ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
++    list(folder).map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
++}
++
++/// The same as [`find`], but each line says whether it is about the folder or about a file.
++///
++/// # Errors
++///
++/// The problems, when chips cannot give a list. They are in the order that `find` prints them.
++pub fn list(folder: &Path) -> Result<Vec<Row>, Vec<Problem>> {
+     check_folder(folder).map(|(_, rows)| rows)
+ }
+ 
+@@ -66,16 +97,26 @@ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+ ///
+ /// The same lines for standard error as [`find`].
+ pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
+-    check_folder(folder).map(|(docs, _)| docs)
++    check_folder(folder)
++        .map(|(docs, _)| docs)
++        .map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
+ }
+ 
+ /// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
+-fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>> {
++fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>> {
+     let shown = folder.display();
+     let docs = match entry_named(folder, "docs") {
+         Ok(Some(path)) if path.is_dir() => path,
+-        Ok(_) => return Err(vec![format!("{shown}: there is no folder docs")]),
+-        Err(e) => return Err(vec![format!("{shown}: cannot read the folder: {e}")]),
++        Ok(_) => {
++            return Err(vec![Problem::Folder(format!(
++                "{shown}: there is no folder docs"
++            ))]);
++        }
++        Err(e) => {
++            return Err(vec![Problem::Folder(format!(
++                "{shown}: cannot read the folder: {e}"
++            ))]);
++        }
+     };
+     let Tree { files, mut wrong } = walk_tree(&docs, "docs");
+     let mut list = Vec::new();
+@@ -122,10 +163,15 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<String>>
+     }
+     if !wrong.is_empty() {
+         wrong.sort();
+-        return Err(wrong.into_iter().map(|(_, line)| line).collect());
++        return Err(wrong
++            .into_iter()
++            .map(|(_, line)| Problem::File(line))
++            .collect());
+     }
+     if rows.is_empty() {
+-        return Err(vec![format!("{shown}: there is no requirement below docs")]);
++        return Err(vec![Problem::Folder(format!(
++            "{shown}: there is no requirement below docs"
++        ))]);
+     }
+     let mut docs: Vec<Document> = list
+         .iter()
+@@ -193,3 +239,44 @@ fn check(doc: &Doc, names: &HashSet<&str>) -> Result<Option<Row>, String> {
+ fn stem(name: &str) -> &str {
+     name.strip_suffix(".md").unwrap_or(name)
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::fs;
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/find-tests");
++        let folder = folder.join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    #[test]
++    fn a_folder_without_docs_is_a_problem_of_the_folder_itself() {
++        let folder = test_folder("no-docs");
++        assert_eq!(
++            list(&folder),
++            Err(vec![Problem::Folder(format!(
++                "{}: there is no folder docs",
++                folder.display()
++            ))])
++        );
++    }
++
++    #[test]
++    fn a_wrong_file_below_docs_is_a_problem_of_a_file() {
++        let folder = test_folder("wrong-file");
++        let requirements = folder.join("docs/epics/house/requirements");
++        fs::create_dir_all(&requirements).unwrap();
++        fs::write(requirements.join("RQ-one-door.md"), "no header here\n").unwrap();
++        let problems = list(&folder).unwrap_err();
++        assert_eq!(problems.len(), 1, "{problems:?}");
++        assert!(
++            matches!(&problems[0], Problem::File(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
++            "{problems:?}"
++        );
++    }
++}
+diff --git a/crates/chips-lost/Cargo.toml b/crates/chips-lost/Cargo.toml
+new file mode 100644
+index 00000000..3726c6e0
+--- /dev/null
++++ b/crates/chips-lost/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "chips-lost"
++description = "The command chips lost: names each requirement and each debt of an older folder that a newer folder does not have"
++version.workspace = true
++edition.workspace = true
++publish.workspace = true
++license.workspace = true
++
++[lints]
++workspace = true
++
++[dependencies]
++chips-debts = { path = "../chips-debts" }
++chips-find = { path = "../chips-find" }
++chips-plugin = { path = "../chips-plugin" }
+diff --git a/crates/chips-lost/src/lib.rs b/crates/chips-lost/src/lib.rs
+new file mode 100644
+index 00000000..8f3386d0
+--- /dev/null
++++ b/crates/chips-lost/src/lib.rs
+@@ -0,0 +1,249 @@
++//! The command `chips lost <before> <after>`: names each requirement and each debt of the older
++//! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It asks no
++//! question about why, and it reads no file that the gates read for their answer.
++//!
++//! Each folder is checked in two steps, first `<before>` and then `<after>`. The steps stop at the
++//! first that goes wrong: there is then no answer, and the lines say which file is wrong, with the
++//! folder as it was typed in front of its path.
++
++use chips_debts::debt_ids;
++use chips_find::{Problem, Row, list};
++use chips_plugin::{Exit, Plugin};
++use std::collections::HashSet;
++use std::ffi::OsString;
++use std::io::{self, Write};
++use std::path::Path;
++
++/// The words of the command line, as the help and the usage show them.
++const USAGE: &str = "chips lost <before> <after>";
++
++/// The plugin of `chips lost`.
++pub struct Lost;
++
++impl Plugin for Lost {
++    fn name(&self) -> &'static str {
++        "lost"
++    }
++
++    fn summary(&self) -> &'static str {
++        "Name each requirement and each debt of an older folder that a newer folder does not have"
++    }
++
++    fn run(&self, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++        if let [arg] = args
++            && arg == "--help"
++        {
++            writeln!(out, "Usage: {USAGE}\n\n{}", self.summary())?;
++            return Ok(Exit::Pass);
++        }
++        let [before, after] = args else {
++            writeln!(err, "chips: usage: {USAGE}")?;
++            return Ok(Exit::Usage);
++        };
++        lost(Path::new(before), Path::new(after), out, err)
++    }
++}
++
++/// The requirements and the debts of one folder, after its two steps went well.
++struct Checked {
++    /// Each requirement of the list, in the order of the bytes of the ids.
++    requirements: Vec<Row>,
++    /// The id of each debt, in the order of the bytes.
++    debts: Vec<String>,
++}
++
++/// One line that is gone, with the id that it is about. The order of the lines is the order of the
++/// id, and then `requirement` before `debt`, so the tuple keeps it when it is sorted.
++type Gone = (String, u8, String);
++
++/// Runs the checks of one folder: its list of requirements, then its folder of debts. Each line of
++/// a refusal starts with the folder as it was typed.
++fn check(folder: &Path) -> Result<Checked, Vec<Vec<u8>>> {
++    let requirements = match list(folder) {
++        Ok(rows) => rows,
++        Err(problems) => return Err(problems.iter().map(|p| shown(folder, p)).collect()),
++    };
++    let ids: HashSet<&str> = requirements.iter().map(|row| row.id.as_str()).collect();
++    let debts = match debt_ids(folder, &ids) {
++        Ok(debts) => debts,
++        Err(lines) => return Err(lines.iter().map(|line| prefixed(folder, line)).collect()),
++    };
++    Ok(Checked {
++        requirements,
++        debts,
++    })
++}
++
++/// The line of a problem of `find` as chips shows it: a line about the folder itself stays as it
++/// is, and a line about a file gets the folder in front of its path.
++fn shown(folder: &Path, problem: &Problem) -> Vec<u8> {
++    match problem {
++        Problem::Folder(line) => line.as_bytes().to_vec(),
++        Problem::File(line) => prefixed(folder, line),
++    }
++}
++
++/// The folder as it was typed, then `/`, then the line. When the folder ends with `/`, the line has
++/// two of them, and that is as typed. The folder is bytes, because a name can be no UTF-8.
++fn prefixed(folder: &Path, line: &str) -> Vec<u8> {
++    let mut bytes = folder.as_os_str().as_encoded_bytes().to_vec();
++    bytes.push(b'/');
++    bytes.extend_from_slice(line.as_bytes());
++    bytes
++}
++
++/// Compares the two folders. Each requirement and each debt of `before` that `after` does not have
++/// by its id is gone. With nothing gone, standard output has the id of each requirement of
++/// `before`, and the answer is yes. Otherwise standard error has one line for each gone thing.
++fn lost(before: &Path, after: &Path, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
++    let older = match check(before) {
++        Ok(checked) => checked,
++        Err(lines) => return report(err, &lines),
++    };
++    let newer = match check(after) {
++        Ok(checked) => checked,
++        Err(lines) => return report(err, &lines),
++    };
++    let newer_requirements: HashSet<&str> = newer
++        .requirements
++        .iter()
++        .map(|row| row.id.as_str())
++        .collect();
++    let newer_debts: HashSet<&str> = newer.debts.iter().map(String::as_str).collect();
++    let mut gone: Vec<Gone> = Vec::new();
++    for row in &older.requirements {
++        if !newer_requirements.contains(row.id.as_str()) {
++            let line = format!("{}: requirement: {}", row.id, row.path);
++            gone.push((row.id.clone(), 0, line));
++        }
++    }
++    for id in &older.debts {
++        if !newer_debts.contains(id.as_str()) {
++            let line = format!("{id}: debt: chips.debts/{id}.txt");
++            gone.push((id.clone(), 1, line));
++        }
++    }
++    if gone.is_empty() {
++        for row in &older.requirements {
++            writeln!(out, "{}", row.id)?;
++        }
++        return Ok(Exit::Pass);
++    }
++    gone.sort();
++    for (_, _, line) in &gone {
++        writeln!(err, "{line}")?;
++    }
++    Ok(Exit::Fail)
++}
++
++/// Writes each line to standard error, as bytes, and gives the exit of a step with no answer.
++fn report(err: &mut dyn Write, lines: &[Vec<u8>]) -> io::Result<Exit> {
++    for line in lines {
++        err.write_all(line)?;
++        err.write_all(b"\n")?;
++    }
++    Ok(Exit::Error)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::fs;
++    use std::path::PathBuf;
++
++    /// A folder for one test, below the target folder of this build. It is made empty first.
++    fn test_folder(name: &str) -> PathBuf {
++        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lost-tests");
++        let folder = folder.join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        folder
++    }
++
++    /// Writes the requirement `id` below the folder `docs` of `folder`, with one line of text.
++    fn write_requirement(folder: &Path, id: &str) {
++        let requirements = folder.join("docs/epics/house/requirements");
++        fs::create_dir_all(&requirements).unwrap();
++        let text = format!("---\nid: {id}\ntitle: A door\n---\nThe door opens.\n");
++        fs::write(requirements.join(format!("{id}.md")), text).unwrap();
++    }
++
++    /// Runs `lost` on the two folders. It gives the exit, the standard output and the standard error.
++    fn run_lost(before: &Path, after: &Path) -> (Exit, Vec<u8>, Vec<u8>) {
++        let (mut out, mut err) = (Vec::new(), Vec::new());
++        let exit = lost(before, after, &mut out, &mut err).unwrap();
++        (exit, out, err)
++    }
++
++    #[test]
++    fn a_folder_with_a_slash_at_the_end_has_two_slashes_before_a_file_line() {
++        let line = prefixed(Path::new("before/"), "docs/x.md:2: a reason");
++        assert_eq!(line, b"before//docs/x.md:2: a reason");
++    }
++
++    #[test]
++    fn a_line_about_the_folder_stays_and_a_line_about_a_file_gets_the_folder() {
++        let folder = Path::new("before");
++        let about_folder = Problem::Folder("before: there is no folder docs".into());
++        assert_eq!(
++            shown(folder, &about_folder),
++            b"before: there is no folder docs"
++        );
++        let about_file = Problem::File("docs/x.md: a reason".into());
++        assert_eq!(shown(folder, &about_file), b"before/docs/x.md: a reason");
++    }
++
++    #[test]
++    fn a_requirement_and_its_debt_that_are_gone_give_two_lines_and_the_yes_is_not_printed() {
++        let before = test_folder("gone-both-before");
++        let after = test_folder("gone-both-after");
++        for id in ["RQ-back-door", "RQ-fire-exit"] {
++            write_requirement(&before, id);
++        }
++        write_requirement(&after, "RQ-back-door");
++        fs::create_dir_all(before.join("chips.debts")).unwrap();
++        let debt = "debt: 1\nrequirement: RQ-fire-exit\nowed: a lock\ndue-date: 2027-06-30\n";
++        fs::write(before.join("chips.debts/RQ-fire-exit.txt"), debt).unwrap();
++        fs::create_dir_all(after.join("chips.debts")).unwrap();
++
++        let (exit, out, err) = run_lost(&before, &after);
++        assert_eq!(exit, Exit::Fail);
++        assert!(out.is_empty());
++        assert_eq!(
++            String::from_utf8(err).unwrap(),
++            "RQ-fire-exit: requirement: docs/epics/house/requirements/RQ-fire-exit.md\n\
++             RQ-fire-exit: debt: chips.debts/RQ-fire-exit.txt\n"
++        );
++    }
++
++    #[test]
++    fn a_new_requirement_and_a_gone_one_are_still_one_gone() {
++        // A count would say nothing is gone here, because both folders have one requirement.
++        let before = test_folder("count-before");
++        let after = test_folder("count-after");
++        write_requirement(&before, "RQ-old-door");
++        write_requirement(&after, "RQ-new-door");
++
++        let (exit, out, err) = run_lost(&before, &after);
++        assert_eq!(exit, Exit::Fail);
++        assert!(out.is_empty());
++        assert_eq!(
++            String::from_utf8(err).unwrap(),
++            "RQ-old-door: requirement: docs/epics/house/requirements/RQ-old-door.md\n"
++        );
++    }
++
++    #[test]
++    fn with_nothing_gone_standard_output_has_the_ids_in_the_order_of_the_bytes() {
++        let before = test_folder("yes-before");
++        let after = test_folder("yes-after");
++        for folder in [&before, &after] {
++            write_requirement(folder, "RQ-b-door");
++            write_requirement(folder, "RQ-a-door");
++        }
++        let (exit, out, err) = run_lost(&before, &after);
++        assert_eq!(exit, Exit::Pass);
++        assert_eq!(String::from_utf8(out).unwrap(), "RQ-a-door\nRQ-b-door\n");
++        assert!(err.is_empty());
++    }
++}
+diff --git a/crates/chips/Cargo.toml b/crates/chips/Cargo.toml
+index bf61f74c..91822369 100644
+--- a/crates/chips/Cargo.toml
++++ b/crates/chips/Cargo.toml
+@@ -13,6 +13,7 @@ workspace = true
+ chips-core = { version = "0.0.0", path = "../chips-core" }
+ chips-plugin = { path = "../chips-plugin" }
+ chips-find = { path = "../chips-find" }
++chips-lost = { path = "../chips-lost" }
+ chips-lock = { path = "../chips-lock" }
+ chips-gate = { path = "../chips-gate" }
+ chips-chain = { path = "../chips-chain" }
+diff --git a/crates/chips/src/main.rs b/crates/chips/src/main.rs
+index bae7f567..61f9e350 100644
+--- a/crates/chips/src/main.rs
++++ b/crates/chips/src/main.rs
+@@ -34,7 +34,7 @@ fn main() -> ExitCode {
+     let full_gate = chips_full_gate::FullGate {
+         questions: &questions,
+     };
+-    let plugins: [&dyn Plugin; 30] = [
++    let plugins: [&dyn Plugin; 31] = [
+         &hash::Hash,
+         &hash_list::HashList,
+         &verify::Verify,
+@@ -44,6 +44,7 @@ fn main() -> ExitCode {
+         &verify_receipt::VerifyReceipt,
+         &check::CheckCommand,
+         &chips_find::Find,
++        &chips_lost::Lost,
+         &chips_lock::Save,
+         &chips_gate::Gate,
+         &chips_chain::Chain,
+-- 
+2.45.1.windows.1
+
+From ea49706f828d4e3ad81ed57402ac43b22fbda79e Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sat, 2 Jan 2027 23:56:01 +1100
+Subject: [PATCH] Day 28, try 2: repairs of the review of chips lost
+
+No answer of chips changes. The repairs are in the comments, in the names and in
+the tests:
+
+- chips-lost: the top comment says what is read and what is not: no receipt, no
+  waiver, no approval and no signature, and no reason is asked. Report why the
+  lines are bytes. Gone names a requirement or a debt, not a line.
+- chips-find: Problem is now Named (about the folder that was named) and Below
+  (about a file or a folder below docs). The public line method is removed, and
+  one private function gives the texts for find and documents. The local variable
+  that had the name of list is now candidates.
+- chips-debts: debt_ids says that a refused thing can be the folder itself. Its
+  test has a debt due on 2000-01-01, and it speaks of dates, not days.
+- chips-lost: a test gives a gone debt and a gone requirement in an order that a
+  missing sort would fail. The sort was removed for a moment and the test failed;
+  the sort is back.
+
+Checks run: cargo fmt --check (pass), cargo clippy --offline --all-targets -D
+warnings (pass), cargo test --offline -q --workspace (pass), cargo test --offline -q
+-p chips --test days with all days (pass).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-debts/src/lib.rs | 15 ++++----
+ crates/chips-find/src/walk.rs | 67 ++++++++++++++++++-----------------
+ crates/chips-lost/src/lib.rs  | 55 +++++++++++++++++++++-------
+ 3 files changed, 84 insertions(+), 53 deletions(-)
+
+diff --git a/crates/chips-debts/src/lib.rs b/crates/chips-debts/src/lib.rs
+index 4c832f9f..7f5708e2 100644
+--- a/crates/chips-debts/src/lib.rs
++++ b/crates/chips-debts/src/lib.rs
+@@ -61,11 +61,12 @@ impl GateQuestion for Debts {
+ }
+ 
+ /// The ids of the debts of `folder`, in the order of the bytes, when the question refuses none of
+-/// its files. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines that
+-/// the full gate writes for the refused files, and each line starts with the path of its file.
++/// its things. `ids` holds the ids of the requirements of the list. Otherwise it gives the lines
++/// that the full gate writes for what it refuses. A refused thing is a file in the folder, or the
++/// folder `chips.debts` itself, for example when it is a file. Each line starts with its path.
+ ///
+-/// A debt that is past its due date is no refusal here, as it is no line of the question for
+-/// `unclear`. So the answer does not depend on the day on which it is asked.
++/// A debt whose due date is past is not a refusal: the full gate says no for it, but it does not
++/// refuse it. So the answer is the same on every date.
+ ///
+ /// # Errors
+ ///
+@@ -199,10 +200,10 @@ mod tests {
+     fn debt_ids_gives_the_ids_in_the_order_of_the_bytes() {
+         let folder = test_folder("ids");
+         fs::write(folder.join("chips.debts/RQ-one-door.txt"), DEBT).unwrap();
+-        let other: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2027-06-30\n";
+-        fs::write(folder.join("chips.debts/RQ-a-door.txt"), other).unwrap();
++        // Its due date is 2000-01-01, which is past on every date, and `debt_ids` is still no refusal.
++        let late: &[u8] = b"debt: 1\nrequirement: RQ-a-door\nowed: a lock\ndue-date: 2000-01-01\n";
++        fs::write(folder.join("chips.debts/RQ-a-door.txt"), late).unwrap();
+         let ids: HashSet<&str> = ["RQ-one-door", "RQ-a-door"].into();
+-        // The due date is 2027-06-30, and `debt_ids` asks no date, so no day changes the answer.
+         assert_eq!(
+             debt_ids(&folder, &ids),
+             Ok(vec!["RQ-a-door".into(), "RQ-one-door".into()])
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index ca5bca81..183dfad7 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -8,26 +8,29 @@ use chips_core::{
+ use std::collections::{HashMap, HashSet};
+ use std::path::{Path, PathBuf};
+ 
+-/// One line that `find` refuses, with what it is about. A caller that prints the lines of two
+-/// folders needs this, because only a file line starts with a path below the folder.
++/// One reason that `find` gives for no list. Its line says what is wrong, and the variant says
++/// what the line is about. A caller that prints the lines of two folders needs to know this, since
++/// only some lines start with a path of the folder.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum Problem {
+-    /// About the folder itself, such as `there is no folder docs`. The line starts with the folder
+-    /// as the caller named it, and `: `.
+-    Folder(String),
+-    /// About a file below `docs`. The line starts with the path of the file in the list, such as
+-    /// `docs/epics/house/requirements/RQ-one-door.md:2: `.
+-    File(String),
++    /// About the folder that the caller named, as a whole: it has no `docs`, or `docs` cannot be
++    /// read, or it has no requirement. The line starts with the folder as the caller wrote it, such
++    /// as `before: there is no folder docs`.
++    Named(String),
++    /// About a file or a folder below `docs`, which `find` refuses. The line starts with the path
++    /// in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `. A folder below
++    /// `docs` is named this way too.
++    Below(String),
+ }
+ 
+-impl Problem {
+-    /// The line for standard error, as `find` has always written it.
+-    #[must_use]
+-    pub fn line(&self) -> &str {
+-        match self {
+-            Problem::Folder(line) | Problem::File(line) => line,
+-        }
+-    }
++/// The lines of the problems, in their order, for standard error.
++fn texts(problems: Vec<Problem>) -> Vec<String> {
++    problems
++        .into_iter()
++        .map(|problem| match problem {
++            Problem::Named(line) | Problem::Below(line) => line,
++        })
++        .collect()
+ }
+ 
+ /// A requirement of the list: its id, its path, the SHA-256 of the bytes that `find` read, and the
+@@ -77,10 +80,10 @@ struct Doc {
+ ///
+ /// The lines for standard error, when chips cannot give a list.
+ pub fn find(folder: &Path) -> Result<Vec<Row>, Vec<String>> {
+-    list(folder).map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
++    list(folder).map_err(texts)
+ }
+ 
+-/// The same as [`find`], but each line says whether it is about the folder or about a file.
++/// The same as [`find`], but each reason says what it is about. See [`Problem`].
+ ///
+ /// # Errors
+ ///
+@@ -97,9 +100,7 @@ pub fn list(folder: &Path) -> Result<Vec<Row>, Vec<Problem>> {
+ ///
+ /// The same lines for standard error as [`find`].
+ pub fn documents(folder: &Path) -> Result<Vec<Document>, Vec<String>> {
+-    check_folder(folder)
+-        .map(|(docs, _)| docs)
+-        .map_err(|problems| problems.iter().map(|p| p.line().to_string()).collect())
++    check_folder(folder).map(|(docs, _)| docs).map_err(texts)
+ }
+ 
+ /// Checks each document below `docs` of `folder`, and gives the documents and the requirements.
+@@ -108,24 +109,24 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
+     let docs = match entry_named(folder, "docs") {
+         Ok(Some(path)) if path.is_dir() => path,
+         Ok(_) => {
+-            return Err(vec![Problem::Folder(format!(
++            return Err(vec![Problem::Named(format!(
+                 "{shown}: there is no folder docs"
+             ))]);
+         }
+         Err(e) => {
+-            return Err(vec![Problem::Folder(format!(
++            return Err(vec![Problem::Named(format!(
+                 "{shown}: cannot read the folder: {e}"
+             ))]);
+         }
+     };
+     let Tree { files, mut wrong } = walk_tree(&docs, "docs");
+-    let mut list = Vec::new();
++    let mut candidates = Vec::new();
+     for file in files {
+         if !file.name.ends_with(".md") {
+             continue;
+         }
+         match kind_of(&file.rel) {
+-            Some(kind) => list.push(Doc { file, kind }),
++            Some(kind) => candidates.push(Doc { file, kind }),
+             None if file.name.starts_with("RQ-") || file.name.starts_with("DD-") => {
+                 let line = format!(
+                     "{}: no folder requirements, decisions or lenses above it",
+@@ -138,17 +139,17 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
+     }
+ 
+     // A lens needs a requirement or a decision with the same file name, wrong or not.
+-    let names: HashSet<&str> = list
++    let names: HashSet<&str> = candidates
+         .iter()
+         .filter(|d| d.kind != Kind::Lens)
+         .map(|d| d.file.name.as_str())
+         .collect();
+     let mut ids: HashMap<&str, usize> = HashMap::new();
+-    for doc in list.iter().filter(|d| d.kind != Kind::Lens) {
++    for doc in candidates.iter().filter(|d| d.kind != Kind::Lens) {
+         *ids.entry(stem(&doc.file.name)).or_default() += 1;
+     }
+     let mut rows = Vec::new();
+-    for doc in &list {
++    for doc in &candidates {
+         let shared =
+             doc.kind != Kind::Lens && ids.get(stem(&doc.file.name)).is_some_and(|n| *n > 1);
+         let rel = &doc.file.rel;
+@@ -165,15 +166,15 @@ fn check_folder(folder: &Path) -> Result<(Vec<Document>, Vec<Row>), Vec<Problem>
+         wrong.sort();
+         return Err(wrong
+             .into_iter()
+-            .map(|(_, line)| Problem::File(line))
++            .map(|(_, line)| Problem::Below(line))
+             .collect());
+     }
+     if rows.is_empty() {
+-        return Err(vec![Problem::Folder(format!(
++        return Err(vec![Problem::Named(format!(
+             "{shown}: there is no requirement below docs"
+         ))]);
+     }
+-    let mut docs: Vec<Document> = list
++    let mut docs: Vec<Document> = candidates
+         .iter()
+         .map(|doc| Document {
+             path: doc.file.rel.clone(),
+@@ -259,7 +260,7 @@ mod tests {
+         let folder = test_folder("no-docs");
+         assert_eq!(
+             list(&folder),
+-            Err(vec![Problem::Folder(format!(
++            Err(vec![Problem::Named(format!(
+                 "{}: there is no folder docs",
+                 folder.display()
+             ))])
+@@ -275,7 +276,7 @@ mod tests {
+         let problems = list(&folder).unwrap_err();
+         assert_eq!(problems.len(), 1, "{problems:?}");
+         assert!(
+-            matches!(&problems[0], Problem::File(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
++            matches!(&problems[0], Problem::Below(line) if line.starts_with("docs/epics/house/requirements/RQ-one-door.md")),
+             "{problems:?}"
+         );
+     }
+diff --git a/crates/chips-lost/src/lib.rs b/crates/chips-lost/src/lib.rs
+index 8f3386d0..c960a265 100644
+--- a/crates/chips-lost/src/lib.rs
++++ b/crates/chips-lost/src/lib.rs
+@@ -1,10 +1,13 @@
+ //! The command `chips lost <before> <after>`: names each requirement and each debt of the older
+-//! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It asks no
+-//! question about why, and it reads no file that the gates read for their answer.
++//! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It does not
++//! say why a thing is gone: a person must decide that, and no gate reads this answer. It opens no
++//! receipt, no waiver, no approval and no signature. The requirements and the debts are the only
++//! files that it reads, and the gates read them too.
+ //!
+ //! Each folder is checked in two steps, first `<before>` and then `<after>`. The steps stop at the
+-//! first that goes wrong: there is then no answer, and the lines say which file is wrong, with the
+-//! folder as it was typed in front of its path.
++//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`
++//! gets the folder as it was typed in front of its path. A line about the folder that was named
++//! stays as it is.
+ 
+ use chips_debts::debt_ids;
+ use chips_find::{Problem, Row, list};
+@@ -52,8 +55,9 @@ struct Checked {
+     debts: Vec<String>,
+ }
+ 
+-/// One line that is gone, with the id that it is about. The order of the lines is the order of the
+-/// id, and then `requirement` before `debt`, so the tuple keeps it when it is sorted.
++/// One requirement or debt that is gone: its id, its kind (`0` for a requirement, `1` for a debt)
++/// and the line that names it. Sorted, the tuples are in the order of the id, and then
++/// `requirement` comes before `debt`.
+ type Gone = (String, u8, String);
+ 
+ /// Runs the checks of one folder: its list of requirements, then its folder of debts. Each line of
+@@ -74,12 +78,12 @@ fn check(folder: &Path) -> Result<Checked, Vec<Vec<u8>>> {
+     })
+ }
+ 
+-/// The line of a problem of `find` as chips shows it: a line about the folder itself stays as it
+-/// is, and a line about a file gets the folder in front of its path.
++/// The line of a problem of `find` as chips shows it: a line about the folder that was named stays
++/// as it is, and a line about a file or folder below `docs` gets the folder in front of its path.
+ fn shown(folder: &Path, problem: &Problem) -> Vec<u8> {
+     match problem {
+-        Problem::Folder(line) => line.as_bytes().to_vec(),
+-        Problem::File(line) => prefixed(folder, line),
++        Problem::Named(line) => line.as_bytes().to_vec(),
++        Problem::Below(line) => prefixed(folder, line),
+     }
+ }
+ 
+@@ -136,7 +140,9 @@ fn lost(before: &Path, after: &Path, out: &mut dyn Write, err: &mut dyn Write) -
+     Ok(Exit::Fail)
+ }
+ 
+-/// Writes each line to standard error, as bytes, and gives the exit of a step with no answer.
++/// Writes each line to standard error, and gives the exit of a step with no answer. The lines are
++/// bytes and not the strings of `chips_plugin::report`, because the name of a folder in a line can
++/// be no UTF-8.
+ fn report(err: &mut dyn Write, lines: &[Vec<u8>]) -> io::Result<Exit> {
+     for line in lines {
+         err.write_all(line)?;
+@@ -184,12 +190,12 @@ mod tests {
+     #[test]
+     fn a_line_about_the_folder_stays_and_a_line_about_a_file_gets_the_folder() {
+         let folder = Path::new("before");
+-        let about_folder = Problem::Folder("before: there is no folder docs".into());
++        let about_folder = Problem::Named("before: there is no folder docs".into());
+         assert_eq!(
+             shown(folder, &about_folder),
+             b"before: there is no folder docs"
+         );
+-        let about_file = Problem::File("docs/x.md: a reason".into());
++        let about_file = Problem::Below("docs/x.md: a reason".into());
+         assert_eq!(shown(folder, &about_file), b"before/docs/x.md: a reason");
+     }
+ 
+@@ -216,6 +222,29 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_gone_debt_comes_before_a_gone_requirement_with_a_later_id() {
++        // The requirement RQ-b is gone and the debt of RQ-a is gone. The requirement is found
++        // first, so without the sort its line would come first, and the order of the ids fails.
++        let before = test_folder("order-before");
++        let after = test_folder("order-after");
++        write_requirement(&before, "RQ-a");
++        write_requirement(&before, "RQ-b");
++        write_requirement(&after, "RQ-a");
++        fs::create_dir_all(before.join("chips.debts")).unwrap();
++        let debt = "debt: 1\nrequirement: RQ-a\nowed: a lock\ndue-date: 2027-06-30\n";
++        fs::write(before.join("chips.debts/RQ-a.txt"), debt).unwrap();
++
++        let (exit, out, err) = run_lost(&before, &after);
++        assert_eq!(exit, Exit::Fail);
++        assert!(out.is_empty());
++        assert_eq!(
++            String::from_utf8(err).unwrap(),
++            "RQ-a: debt: chips.debts/RQ-a.txt\n\
++             RQ-b: requirement: docs/epics/house/requirements/RQ-b.md\n"
++        );
++    }
++
+     #[test]
+     fn a_new_requirement_and_a_gone_one_are_still_one_gone() {
+         // A count would say nothing is gone here, because both folders have one requirement.
+-- 
+2.45.1.windows.1
+
+From ffde352d5f940609217eaf3c804a6d9cdeca47ff Mon Sep 17 00:00:00 2001
+From: Haiku builder <builder@example.invalid>
+Date: Sun, 3 Jan 2027 00:00:11 +1100
+Subject: [PATCH] Day 28, try 3: comments of chips lost and chips find say what
+ is read
+
+Comments only, no code change:
+
+- chips-lost: it reads the documents below docs, as chips find reads them, and the
+  debts. A line about docs itself counts as a line about a file below docs.
+- chips-find: Named is the folder itself that cannot be read, no folder docs, or no
+  requirement. A line about docs itself, such as "docs: cannot read the folder", is
+  Below.
+
+Checks run: cargo fmt --check (pass), cargo clippy --offline --all-targets -D warnings
+(pass), cargo test --offline -p chips-lost -p chips-find (pass), CHIPS_DAY=28 cargo
+test --offline -q -p chips --test days (pass).
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ crates/chips-find/src/walk.rs | 12 ++++++------
+ crates/chips-lost/src/lib.rs  | 13 +++++++------
+ 2 files changed, 13 insertions(+), 12 deletions(-)
+
+diff --git a/crates/chips-find/src/walk.rs b/crates/chips-find/src/walk.rs
+index 183dfad7..472191bf 100644
+--- a/crates/chips-find/src/walk.rs
++++ b/crates/chips-find/src/walk.rs
+@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
+ /// only some lines start with a path of the folder.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum Problem {
+-    /// About the folder that the caller named, as a whole: it has no `docs`, or `docs` cannot be
+-    /// read, or it has no requirement. The line starts with the folder as the caller wrote it, such
+-    /// as `before: there is no folder docs`.
++    /// About the folder that the caller named, as a whole: the folder itself cannot be read, it has
++    /// no folder `docs`, or it has no requirement below `docs`. The line starts with the folder as
++    /// the caller wrote it, such as `before: there is no folder docs`.
+     Named(String),
+-    /// About a file or a folder below `docs`, which `find` refuses. The line starts with the path
+-    /// in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `. A folder below
+-    /// `docs` is named this way too.
++    /// About a file or a folder below `docs`, or about `docs` itself, which `find` refuses. The line
++    /// starts with the path in the list, such as `docs/epics/house/requirements/RQ-one-door.md:2: `
++    /// or `docs: cannot read the folder: ...`.
+     Below(String),
+ }
+ 
+diff --git a/crates/chips-lost/src/lib.rs b/crates/chips-lost/src/lib.rs
+index c960a265..5a8f427e 100644
+--- a/crates/chips-lost/src/lib.rs
++++ b/crates/chips-lost/src/lib.rs
+@@ -1,13 +1,13 @@
+ //! The command `chips lost <before> <after>`: names each requirement and each debt of the older
+ //! folder `<before>` that the newer folder `<after>` does not have. Only the id counts. It does not
+ //! say why a thing is gone: a person must decide that, and no gate reads this answer. It opens no
+-//! receipt, no waiver, no approval and no signature. The requirements and the debts are the only
+-//! files that it reads, and the gates read them too.
++//! receipt, no waiver, no approval and no signature. It reads the documents below `docs` of each
++//! folder, as `chips find` reads them, and the debts, which the gates read too.
+ //!
+ //! Each folder is checked in two steps, first `<before>` and then `<after>`. The steps stop at the
+-//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`
+-//! gets the folder as it was typed in front of its path. A line about the folder that was named
+-//! stays as it is.
++//! first that goes wrong: there is then no answer. A line about a file or a folder below `docs`, or
++//! about `docs` itself, gets the folder as it was typed in front of its path. A line about the
++//! folder that was named stays as it is.
+ 
+ use chips_debts::debt_ids;
+ use chips_find::{Problem, Row, list};
+@@ -79,7 +79,8 @@ fn check(folder: &Path) -> Result<Checked, Vec<Vec<u8>>> {
+ }
+ 
+ /// The line of a problem of `find` as chips shows it: a line about the folder that was named stays
+-/// as it is, and a line about a file or folder below `docs` gets the folder in front of its path.
++/// as it is, and a line about a file or folder below `docs`, or about `docs` itself, gets the folder
++/// in front of its path.
+ fn shown(folder: &Path, problem: &Problem) -> Vec<u8> {
+     match problem {
+         Problem::Named(line) => line.as_bytes().to_vec(),
+-- 
+2.45.1.windows.1
+
