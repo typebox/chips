@@ -6,7 +6,9 @@
 
 mod colors;
 
-use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{
+    CodeBlockKind, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::{fs, process};
@@ -484,6 +486,20 @@ fn markdown(from: &str, text: &str, docs: &Docs, lost: &mut Vec<String>) -> Stri
                 html::push_html(&mut html_text, inside.into_iter());
                 Event::Html(format!("<{level} id=\"{name}\">{html_text}</{level}>\n").into())
             }
+            // The language after the three signs says which words of the code get a color.
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(language)))
+                if colors::kinds(&language, "").is_some() =>
+            {
+                let mut code = String::new();
+                for e in events.by_ref() {
+                    match e {
+                        Event::End(TagEnd::CodeBlock) => break,
+                        Event::Text(t) => code.push_str(&t),
+                        _ => {}
+                    }
+                }
+                Event::Html(block(&language, &code).into())
+            }
             // `<!-- show path.md -->` puts the document itself there, so no page has an old copy.
             Event::Html(line) => {
                 match line
@@ -813,7 +829,7 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
             ));
         }
         let whole = git(root, &["show", &format!("{commit}:{path}")])?;
-        let kinds = colors::kinds(&whole);
+        let kinds = colors::kinds("rust", &whole).unwrap_or_default();
         let code: Vec<&str> = whole.lines().collect();
         let (first, last) = range
             .split_once('-')
@@ -854,7 +870,25 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
     Ok(out)
 }
 
-/// One line of code as HTML. `kinds` has the class of each byte.
+/// The command that runs the cases of day `n`, in PowerShell and in each other shell.
+fn run_cases(n: usize) -> [String; 2] {
+    let test = "cargo test -p chips --test days";
+    [
+        block("powershell", &format!("$env:CHIPS_DAY = {n}; {test}")),
+        block("sh", &format!("CHIPS_DAY={n} {test}")),
+    ]
+}
+
+/// A block of code in a language that has colors.
+fn block(language: &str, code: &str) -> String {
+    let html = match colors::kinds(language, code) {
+        Some(kinds) => color(code, &kinds),
+        None => escape(code),
+    };
+    format!("<pre><code class=\"language-{language}\">{html}</code></pre>\n")
+}
+
+/// Some code as HTML. `kinds` has the class of each byte.
 fn color(line: &str, kinds: &[&str]) -> String {
     let mut out = String::new();
     let mut from = 0;
@@ -927,6 +961,8 @@ fn mission(
     } else {
         format!("git add -A\ngit commit -m \"Day {n}\"")
     };
+    let push = block("sh", &format!("{commit}\ngit push"));
+    let [in_power, in_sh] = run_cases(n);
     let link = |d: &Day, class: &str, word: &str| {
         format!(
             "<a class=\"{class}\" href=\"{up}{}/index.html\"><small>{word}</small>Day {}: {}</a>",
@@ -965,19 +1001,15 @@ fn mission(
 <section class="after-puzzle open">
 <h2 id="cases">{count} cases say when you are done</h2>
 {untested}<p>Write the code in the folder <code>crates</code> of your copy, <a href="{up}how-to-play.html">chips-play</a>. Then run the cases of this day in that folder, in PowerShell:</p>
-<pre><code>$env:CHIPS_DAY = {n}; cargo test -p chips --test days</code></pre>
-<p>Or in another shell:</p>
-<pre><code>CHIPS_DAY={n} cargo test -p chips --test days</code></pre>
-<p>Do you have no Rust on this computer? <a class="codespace" href="https://codespaces.new/typebox/chips-play?quickstart=1" target="_blank" rel="noopener">Code in the browser</a> with GitHub Codespaces, and use the second command there.</p>
+{in_power}<p>Or in another shell:</p>
+{in_sh}<p>Do you have no Rust on this computer? <a class="codespace" href="https://codespaces.new/typebox/chips-play?quickstart=1" target="_blank" rel="noopener">Code in the browser</a> with GitHub Codespaces, and use the second command there.</p>
 <p>Without <code>CHIPS_DAY</code>, the cases of all days run. Is your program in another language? Then set <code>CHIPS_BIN</code> to its full path first.</p>
 <details><summary>Show the {count} cases</summary>
 <div class="wide"><table class="cases"><thead><tr><th>Case</th><th>Command</th><th>Exit code</th></tr></thead><tbody>
 {rows}</tbody></table></div></details>
 {files}<div class="push">
 <h3>All cases pass? Push it</h3>
-<pre><code>{commit}
-git push</code></pre>
-<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved, and the next one opens. Is there no such job? Then a case fails there, and the page of the pipeline says which one.</p>
+{push}<p>The pipeline of your fork runs the cases again. When its job "Day {n}" is green, this day is solved, and the next one opens. Is there no such job? Then a case fails there, and the page of the pipeline says which one.</p>
 </div>
 <div class="by-fork" role="status"></div>
 <p class="ask" hidden><button type="button" class="quiet">Ask GitHub again</button></p>
@@ -1419,6 +1451,20 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
             )
         })
         .collect();
+    let clone_of = |name: &str| {
+        let code = format!("git clone https://github.com/{name}.git chips-play\ncd chips-play");
+        block("sh", &code)
+    };
+    let clone = clone_of("typebox/chips-play");
+    // `fork.js` puts the name of the fork in this place.
+    let name = "YOUR-NAME/chips-play";
+    let clone_fork =
+        clone_of(name).replace(name, &format!("<span class=\"fork-name\">{name}</span>"));
+    let [in_power, in_sh] = run_cases(0);
+    let pull = block(
+        "sh",
+        "git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main",
+    );
     let main = format!(
         r##"<h1>How to play</h1>
 <p>Each mission is one day of the plan, and adds one part to your chips. Take as long as you want. A <strong>case</strong> gives your program a command, and says what must come out. There are {cases} cases. When you solve a day, the next one opens.</p>
@@ -1443,8 +1489,7 @@ fn how_to_play(days: &[Day], docs: &Docs) -> String {
 <p class="calls"><a class="button codespace" href="https://codespaces.new/typebox/chips-play?quickstart=1" target="_blank" rel="noopener">Code in the browser</a></p>
 <p class="note">This is GitHub Codespaces. The time counts on your own account, and <a href="https://docs.github.com/en/billing/concepts/product-billing/github-codespaces">GitHub says how much is free</a>. Stop the codespace when you finish. Did you make your fork some time ago? Then press "Sync fork" on its first page before you start, or Rust is not there.</p>
 <p><strong>On your own computer.</strong> Get the files. <span class="own">Write your name on GitHub in place of <code>YOUR-NAME</code>:</span>
-<pre><code>git clone https://github.com/<span class="fork-name">YOUR-NAME/chips-play</span>.git chips-play
-cd chips-play</code></pre></li>
+{clone_fork}</li>
 <li>Open day 0 on this website and press "Start coding, step by step". Days 0 and 1 lead you through each step. From day 2 on, read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Do all cases of the day pass? Commit, and run <code>git push</code>. When the job of that day is green, the day is solved, and the next one opens.</li>
 </ol>
@@ -1455,13 +1500,11 @@ cd chips-play</code></pre></li>
 <p>You need <a href="https://git-scm.com">Git</a> and <a href="https://rustup.rs">Rust</a>, and no account. All happens on your own computer.</p>
 <ol>
 <li>Get the files:
-<pre><code>git clone https://github.com/typebox/chips-play.git chips-play
-cd chips-play</code></pre></li>
+{clone}</li>
 <li>Open day 0 on this website. Read the puzzle, and write the code in the folder <code>crates</code>.</li>
 <li>Run the cases of the day in the folder <code>chips-play</code>. This is for day 0, in PowerShell:
-<pre><code>$env:CHIPS_DAY = 0; cargo test -p chips --test days</code></pre>
-And in each other shell:
-<pre><code>CHIPS_DAY=0 cargo test -p chips --test days</code></pre></li>
+{in_power}And in each other shell:
+{in_sh}</li>
 <li>Do all cases pass? At the end of the page of the day, press "I play without a fork", and mark the day. Then the next one opens.</li>
 </ol>
 <p class="note">Nobody runs the cases for you, so this page believes you. This browser remembers your marks, and nobody else sees them. While you follow a fork, only its pipeline counts. Your own marks come back when you press Stop in <a href="#in-your-fork">Play in your fork</a>.</p>
@@ -1469,8 +1512,7 @@ And in each other shell:
 <section>
 <h2 id="new-days">Get new days</h2>
 <p>When a new day opens, commit your own work first. Then run this in the folder <code>chips-play</code>, with a fork or without one:</p>
-<pre><code>git pull --no-rebase --no-edit https://github.com/typebox/chips-play.git main</code></pre>
-</section>
+{pull}</section>
 <section class="rules">
 <h2 id="rules">The rules of the game</h2>
 <ul>

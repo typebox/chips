@@ -49,12 +49,18 @@ it is made.
 - `<!-- code path 12-34 -->` on a line of its own shows these lines of that commit, with a link to them
   on GitHub. The site takes away the spaces that all these lines start with, and changes nothing else.
   It stops when there are no such lines. Do not type code yourself.
-- `src/colors.rs` gives the code its colors while the site is made. It knows only Rust, so the site stops
-  at a file in another language.
+- The code of a piece must be Rust. The site stops at a file in another language.
 - Say only what you can point to in the code or in a document. Are you not sure? Write
   `**TODO for the author:**` and the question, and the page shows it.
 - The browser keeps which parts are open, and shows the mark "peeked" at the day. Nothing else reads
   that list, so to peek solves no day and locks no day.
+
+## The colors of code
+
+`src/colors.rs` gives code its colors while the site is made, so no page needs a script for it. In a
+document, write the language after the three signs: `sh`, `powershell`, `rust`, `csharp`, `python`,
+`json`, `toml`, `gherkin` or `diff`. A block with another word, or with none, has no colors.
+`cargo test --manifest-path site/Cargo.toml` tests this file.
 
 ## Make the site
 
