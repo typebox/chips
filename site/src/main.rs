@@ -812,8 +812,18 @@ fn pieces(root: &Path, file: &str, commit: &str, text: &str) -> Result<String, S
             .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
             .filter(|(a, b)| 1 <= *a && a <= b && *b <= code.len())
             .ok_or(format!("{file}: {path} has no lines {range}"))?;
+        // The spaces that each line starts with go away, so a phone shows the start of the code. The code
+        // keeps its own form, because each line loses the same number.
+        let code = &code[first - 1..last];
+        let extra = code
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| l.len() - l.trim_start_matches(' ').len())
+            .min()
+            .unwrap_or(0);
+        let code: Vec<&str> = code.iter().map(|l| l.get(extra..).unwrap_or("")).collect();
         // An empty line would end the block for the reader of Markdown, so each line end is a sign.
-        let code = escape(&code[first - 1..last].join("\n")).replace('\n', "&#10;");
+        let code = escape(&code.join("\n")).replace('\n', "&#10;");
         out += &format!(
             "<p class=\"from\"><a class=\"line\" href=\"https://github.com/typebox/chips/blob/{commit}/{path}#L{first}-L{last}\">{path}, lines {first} to {last}</a></p>\n<pre class=\"piece\" tabindex=\"0\" role=\"group\" aria-label=\"Code of {path}, lines {first} to {last}\"><code>{code}</code></pre>\n"
         );

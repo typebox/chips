@@ -47,7 +47,8 @@ it is made.
 - There are three parts, in this order: `## A nudge`, `## The approach` and `## The code`. The nudge has
   no code, and no name of a function or a crate.
 - `<!-- code path 12-34 -->` on a line of its own shows these lines of that commit, with a link to them
-  on GitHub. The site stops when there are no such lines. Do not type code yourself.
+  on GitHub. The site takes away the spaces that all these lines start with, and changes nothing else.
+  It stops when there are no such lines. Do not type code yourself.
 - Say only what you can point to in the code or in a document. Are you not sure? Write
   `**TODO for the author:**` and the question, and the page shows it.
 - The browser keeps which parts are open, and shows the mark "peeked" at the day. Nothing else reads
