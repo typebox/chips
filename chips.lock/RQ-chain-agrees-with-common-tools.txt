@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-agrees-with-common-tools
+requirement-sha256: fc8f4d6e989628038f34f4b567071ce3961116adce5cddd194d3726463d178c8
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

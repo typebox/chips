@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-has-no-answer-for-unclear-files
+requirement-sha256: 7d4e65a61ea3e09b7d8361644695ff2ef04e79d1b20a5a4f4aeff933d71de520
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

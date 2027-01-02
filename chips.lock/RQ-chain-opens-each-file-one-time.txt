@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-opens-each-file-one-time
+requirement-sha256: c3ddd69911ee2baf8110dfe9f2073008d3da359bb5b2f835f1d55af753fa8b99
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-answer-comes-from-the-files
+requirement-sha256: 2bbe06839c2c87d7411dd9b37198c916e6da59c286f7f39a0b71921dd626fac9
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

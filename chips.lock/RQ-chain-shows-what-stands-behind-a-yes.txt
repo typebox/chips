@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-shows-what-stands-behind-a-yes
+requirement-sha256: 1258a70d8b613e3361d5a5d340cc7af19884330f0ce4ee48f281a2b7ce61d97a
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

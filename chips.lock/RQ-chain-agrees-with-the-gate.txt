@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-agrees-with-the-gate
+requirement-sha256: f5157a480a85443a0b4aad6ee93c9aea7c1b0f2b93ce709ee7d1c90306d50de5
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

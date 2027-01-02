@@ -1,7 +1,7 @@
 receipt: 1
 requirement: RQ-save-takes-two-words
-requirement-sha256: 0b9246bff342fd0fe594e3909d18781acb54fab731746c1eee17518ac89920a5
-build-sha256: 61117ad26601ecc6acbabc664cfdb1c45fb79749c7230490ce9480978bc55978
+requirement-sha256: 2965d28c1aba14b626724f8921d18a417e68717dbaf2f52c55696d2c38c9a63e
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
 verdict: pass
 tool: cargo-test
 tool-version: 1.100.1

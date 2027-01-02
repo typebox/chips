@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-takes-four-words
+requirement-sha256: ab3cf486f6b8844e8fc5f3427ebd3d7919870e4c3889707771b181971512c13e
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1

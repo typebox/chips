@@ -1,0 +1,7 @@
+receipt: 1
+requirement: RQ-chain-names-the-findings-of-its-requirement
+requirement-sha256: 5dcc98e6d39398496596a9138e8912496e25a676bb6daa5cc99ce2112bdbef03
+build-sha256: 1c102aeca50328dcce7b6e8f66d4025e7f450a29d54301918d6cb59dac770654
+verdict: pass
+tool: cargo-test
+tool-version: 1.100.1
