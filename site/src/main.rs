@@ -785,7 +785,7 @@ fn kitchen(root: &Path, day: &Day, docs: &Docs, lost: &mut Vec<String>) -> Resul
         );
     }
     lost.extend(broken.iter().map(|l| l.replacen(&page, &file, 1)));
-    let inside = link_terms(&inside, &up(&page), docs);
+    let inside = link_terms(&inside, &up(&page), docs, day.number);
     Ok(format!(
         "<details class=\"kitchen\" id=\"kitchen\" data-step=\"kitchen\"><summary><h2>Peek in the kitchen</h2> <span>This shows how the example solves the day. It gives the answer away.</span></summary>\n{inside}</details>\n"
     ))
@@ -1069,15 +1069,20 @@ fn first_term(text: &str, terms: &[(String, String)]) -> Option<(usize, usize, u
 }
 
 /// Gives the first use of each word of the dictionary a link to its page. It changes no heading, no
-/// link and no example. "Day" and "rule" have their common meaning in these pages.
-fn link_terms(page: &str, up: &str, docs: &Docs) -> String {
+/// link and no example. "Day" and "rule" have their common meaning in these pages. A word of a day after
+/// `last` gets no link, because a page of an earlier day uses it with its common meaning too.
+fn link_terms(page: &str, up: &str, docs: &Docs, last: usize) -> String {
     let mut terms: Vec<(String, String)> = Vec::new();
     for (path, text) in docs
         .iter()
         .filter(|(p, _)| p.starts_with("docs/dictionary/"))
     {
-        if let Some((_, term)) = split(text).0.iter().find(|(n, _)| *n == "term")
-            && !["day", "rule"].contains(term)
+        let header = split(text).0;
+        let field = |name| header.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
+        let day: usize = field("day").and_then(|d| d.parse().ok()).unwrap_or(0);
+        if let Some(term) = field("term")
+            && !["day", "rule"].contains(&term)
+            && day <= last
         {
             terms.push((term.to_lowercase(), page_of(path)));
         }
@@ -1198,7 +1203,7 @@ fn follow_day(
 <p class="note">Do you write code? <a href="{up}{folder}/index.html">Build day {n} yourself</a>.</p>{kitchen}"#,
         title = escape(&day.title),
         asks = escape(&asks),
-        text = link_terms(&format!("{text}{record}{LEGEND}"), &up, docs),
+        text = link_terms(&format!("{text}{record}{LEGEND}"), &up, docs, usize::MAX),
         folder = day.folder,
     );
     Ok(shell(
@@ -1214,7 +1219,7 @@ fn follow_index(days: &[Day], docs: &Docs, lost: &mut Vec<String>) -> Result<Str
     let path = "site/follow/README.md";
     let text = docs.get(path).ok_or(format!("there is no {path}"))?;
     let text = markdown(path, text, docs, lost);
-    let text = link_terms(&text, &up(path), docs).replace("<!-- diagram -->", DIAGRAM);
+    let text = link_terms(&text, &up(path), docs, usize::MAX).replace("<!-- diagram -->", DIAGRAM);
     let mut rows = String::new();
     for day in days {
         rows += &format!(
