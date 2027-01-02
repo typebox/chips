@@ -30,12 +30,18 @@ pub struct Kind<T> {
     pub read: fn(&[u8], &str) -> Result<T, Refusal>,
 }
 
-/// The values of a receipt of the lock, as the gate compares them.
+/// The values of a receipt of the lock, as the gate compares them, and as `chips chain` shows them.
 pub struct ReceiptValues {
     /// The SHA-256 of the requirement, as 64 lowercase hex digits.
     pub requirement_sha256: String,
     /// The SHA-256 of the build, as 64 lowercase hex digits.
     pub build_sha256: String,
+    /// The verdict of the receipt. It is `pass`, because a receipt has no other.
+    pub verdict: String,
+    /// The name of the tool of the receipt.
+    pub tool: String,
+    /// The version of the tool of the receipt.
+    pub tool_version: String,
 }
 
 /// The kind of the lock: one receipt for each requirement.
@@ -280,6 +286,9 @@ fn read_receipt_values(text: &[u8], id: &str) -> Result<ReceiptValues, Refusal> 
         Ok(ReceiptValues {
             requirement_sha256: String::from_utf8_lossy(item.requirement_sha256).into_owned(),
             build_sha256: String::from_utf8_lossy(item.build_sha256).into_owned(),
+            verdict: String::from_utf8_lossy(item.verdict).into_owned(),
+            tool: String::from_utf8_lossy(item.tool).into_owned(),
+            tool_version: String::from_utf8_lossy(item.tool_version).into_owned(),
         })
     })
 }
@@ -292,8 +301,8 @@ fn refuse<T>(dir: &mut Folder<T>, rel: &str, reason: &str) {
 
 /// Reads each signature that the folder names, and parses it. A signature that chips does not read
 /// becomes a problem of the folder, and the problems stay in the order of the path and then of the
-/// line. The result holds each good signature by the id of its document.
-pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::Signature> {
+/// line. The result holds each good signature by the id of its document, with its bytes.
+pub fn read_signed<T>(dir: &mut Folder<T>) -> BTreeMap<String, Stored<chips_core::Signature>> {
     let mut signatures = BTreeMap::new();
     for (id, path) in &dir.signatures {
         let rel = format!("{}/{id}.txt.sig", dir.name);
@@ -308,11 +317,20 @@ pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::S
     signatures
 }
 
+/// The same as [`read_signed`], without the bytes: each good signature by the id of its document.
+pub fn read_signatures<T>(dir: &mut Folder<T>) -> BTreeMap<String, chips_core::Signature> {
+    read_signed(dir)
+        .into_iter()
+        .map(|(id, signature)| (id, signature.values))
+        .collect()
+}
+
 /// Reads the signature at `path` and parses it. The error is the reason for standard error.
-fn read_signature(path: &Path) -> Result<chips_core::Signature, String> {
-    let text = chips_core::read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
-    chips_core::parse_signature(&text)
-        .ok_or_else(|| "not an SSH signature of the form chips reads".to_string())
+fn read_signature(path: &Path) -> Result<Stored<chips_core::Signature>, String> {
+    let bytes = chips_core::read_limited(path).map_err(|e| format!("cannot read the file: {e}"))?;
+    let values = chips_core::parse_signature(&bytes)
+        .ok_or_else(|| "not an SSH signature of the form chips reads".to_string())?;
+    Ok(Stored { bytes, values })
 }
 
 /// How many names a save tries for its new file. A name that a stopped save left is skipped.

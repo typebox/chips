@@ -38,6 +38,10 @@ pub struct Item<'a> {
     pub build_sha256: &'a [u8],
     /// The verdict: `pass`, or `fail` when `pass_only` is false.
     pub verdict: &'a [u8],
+    /// The name of the tool, as the evidence has it.
+    pub tool: &'a [u8],
+    /// The version of the tool, as the evidence has it.
+    pub tool_version: &'a [u8],
 }
 
 /// Reads the six lines of an item of evidence, in the order that `chips evidence` writes them, and
@@ -71,8 +75,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
         "the fingerprint is not 64 characters from 0 to 9 and a to f",
     )?;
     let (verdict, rest) = line(rest, first + 3, "verdict", verdict_ok, verdict_reason)?;
-    let (_, rest) = line(rest, first + 4, "tool", any, "")?;
-    let (_, rest) = line(rest, first + 5, "tool-version", any, "")?;
+    let (tool, rest) = line(rest, first + 4, "tool", any, "")?;
+    let (tool_version, rest) = line(rest, first + 5, "tool-version", any, "")?;
     if !rest.is_empty() {
         return Err(Refusal::Line {
             line: first + 6,
@@ -84,6 +88,8 @@ pub fn read_item(text: &[u8], first: usize, pass_only: bool) -> Result<Item<'_>,
         requirement_sha256,
         build_sha256,
         verdict,
+        tool,
+        tool_version,
     })
 }
 

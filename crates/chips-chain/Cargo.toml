@@ -1,0 +1,17 @@
+[package]
+name = "chips-chain"
+description = "The command chips chain: says what stands behind the yes of one requirement"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chips-core = { version = "0.0.0", path = "../chips-core" }
+chips-find = { path = "../chips-find" }
+chips-gate = { path = "../chips-gate" }
+chips-lock = { path = "../chips-lock" }
+chips-plugin = { path = "../chips-plugin" }

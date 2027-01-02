@@ -15,6 +15,7 @@ chips-plugin = { path = "../chips-plugin" }
 chips-find = { path = "../chips-find" }
 chips-lock = { path = "../chips-lock" }
 chips-gate = { path = "../chips-gate" }
+chips-chain = { path = "../chips-chain" }
 chips-waivers = { path = "../chips-waivers" }
 chips-debts = { path = "../chips-debts" }
 chips-approvals = { path = "../chips-approvals" }

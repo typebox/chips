@@ -34,7 +34,7 @@ fn main() -> ExitCode {
     let full_gate = chips_full_gate::FullGate {
         questions: &questions,
     };
-    let plugins: [&dyn Plugin; 28] = [
+    let plugins: [&dyn Plugin; 29] = [
         &hash::Hash,
         &hash_list::HashList,
         &verify::Verify,
@@ -46,6 +46,7 @@ fn main() -> ExitCode {
         &chips_find::Find,
         &chips_lock::Save,
         &chips_gate::Gate,
+        &chips_chain::Chain,
         &chips_waivers::GateWithWaivers,
         &full_gate,
         &chips_tests::Tests,

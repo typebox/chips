@@ -70,6 +70,7 @@ dependencies = [
  "chips-approvals",
  "chips-ask",
  "chips-audits",
+ "chips-chain",
  "chips-core",
  "chips-debts",
  "chips-dotnet-tests",
@@ -124,6 +125,17 @@ dependencies = [
  "chips-tests",
  "chips-trace",
  "serde_json",
+]
+
+[[package]]
+name = "chips-chain"
+version = "0.0.0"
+dependencies = [
+ "chips-core",
+ "chips-find",
+ "chips-gate",
+ "chips-lock",
+ "chips-plugin",
 ]
 
 [[package]]

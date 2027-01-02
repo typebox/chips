@@ -6,12 +6,12 @@
 
 use chips_core::{
     Check, Points, RECEIPT_PURPOSE, Signature, Signer, agreement, check_signature, open_regular,
-    parse_signers, read_limited, sha256_hex,
+    parse_signers, read_limited, sha256_hex, sha256_of,
 };
 use chips_find::Row;
-use chips_lock::{ReceiptValues, Stored, read_lock, read_signatures};
+use chips_lock::{Folder, ReceiptValues, Stored, read_lock, read_signed};
 use chips_plugin::{Exit, Plugin, report};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::Path;
@@ -85,8 +85,48 @@ pub enum Compared<'a> {
 pub struct Inputs {
     /// The SHA-256 of the build, as 64 lowercase hex digits.
     pub build_sha256: String,
+    /// The SHA-256 of the list of signers, as 64 lowercase hex digits.
+    pub signers_sha256: String,
     /// The listed persons, with their keys.
     pub signers: Vec<Signer>,
+}
+
+/// The files that `chips gate` and `chips chain` read after the list of `chips find`: the lock with
+/// its receipts, each good signature with its bytes, and the build and the list of signers.
+pub struct Files {
+    /// The lock, as [`chips_lock::read_lock`] reads it.
+    pub lock: Folder<ReceiptValues>,
+    /// Each good signature of the lock, by the id of its receipt, with its bytes.
+    pub signatures: BTreeMap<String, Stored<Signature>>,
+    /// The build and the list of signers.
+    pub inputs: Inputs,
+}
+
+/// Reads the lock of `folder`, the build and the list of signers, each one time, and gives the
+/// lines for standard error when one of them is wrong. The lines come in the order of `gate`: the
+/// lock first, then the build, then the list of signers. `ids` holds the ids of the list.
+///
+/// # Errors
+///
+/// The lines for standard error, when a file of the lock, the build or the list of signers is wrong.
+pub fn read_files(
+    folder: &Path,
+    ids: &HashSet<&str>,
+    build: &Path,
+    signers: &Path,
+) -> Result<Files, Vec<String>> {
+    let mut lock = read_lock(folder, ids);
+    let signatures = read_signed(&mut lock);
+    // Each wrong file has its line: the lock first, then the build, then the list of signers.
+    let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
+    match read_inputs(build, signers, &mut wrong) {
+        Some(inputs) => Ok(Files {
+            lock,
+            signatures,
+            inputs,
+        }),
+        None => Err(wrong),
+    }
 }
 
 /// Checks that a listed person signed `file` for `purpose`. The answer is the name of the signer,
@@ -196,10 +236,14 @@ pub fn read_inputs_from(
     wrong: &mut Vec<String>,
 ) -> Option<Inputs> {
     let build_sha256 = read_build(build);
-    let signers = signer_bytes.and_then(|text| parse_signer_list(signers, &text));
+    let signers = signer_bytes.and_then(|text| {
+        let fingerprint = sha256_of(&text);
+        parse_signer_list(signers, &text).map(|list| (fingerprint, list))
+    });
     match (build_sha256, signers) {
-        (Ok(build_sha256), Ok(signers)) if wrong.is_empty() => Some(Inputs {
+        (Ok(build_sha256), Ok((signers_sha256, signers))) if wrong.is_empty() => Some(Inputs {
             build_sha256,
+            signers_sha256,
             signers,
         }),
         (build_sha256, signers) => {
@@ -284,12 +328,13 @@ fn gate(
         Err(lines) => return report(err, &lines),
     };
     let ids: HashSet<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let mut lock = read_lock(folder, &ids);
-    let signatures = read_signatures(&mut lock);
-    // Each wrong file has its line: the lock first, then the build, then the list of signers.
-    let mut wrong: Vec<String> = lock.problems.iter().map(|(_, line)| line.clone()).collect();
-    let Some(inputs) = read_inputs(build, signers, &mut wrong) else {
-        return report(err, &wrong);
+    let Files {
+        lock,
+        signatures,
+        inputs,
+    } = match read_files(folder, &ids, build, signers) {
+        Ok(files) => files,
+        Err(lines) => return report(err, &lines),
     };
     let mut findings = Vec::new();
     let mut yes = Vec::new();
@@ -299,7 +344,7 @@ fn gate(
             row,
             &inputs.build_sha256,
             lock.docs.get(id),
-            signatures.get(id),
+            signatures.get(id).map(|signed| &signed.values),
             &inputs.signers,
         )? {
             Compared::Current(name) => yes.push(format!("{id}  {name}")),
