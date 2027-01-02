@@ -53,7 +53,8 @@ it is made.
 - Say only what you can point to in the code or in a document. Are you not sure? Write
   `**TODO for the author:**` and the question, and the page shows it.
 - The browser keeps which parts are open, and shows the mark "peeked" at the day. Nothing else reads
-  that list, so to peek solves no day and locks no day.
+  that list, so to peek solves no day and locks no day. `node site/tests/kitchen.js` tests this in a
+  browser.
 
 ## The colors of code
 
